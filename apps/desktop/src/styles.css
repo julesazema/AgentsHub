@@ -1328,15 +1328,60 @@ button svg {
   max-height: 55vh;
   overflow-y: auto;
 }
-.conv-list li {
+.conv-list ul {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0 0 0 22px;
+}
+.conv-folder {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--panel);
+  text-align: left;
+  color: var(--text);
+}
+.conv-folder:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.conv-folder:disabled {
+  cursor: default;
+}
+.conv-folder svg {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.conv-folder-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.conv-folder .conv-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.conv-folder-count {
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.conv-item {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   cursor: pointer;
 }
-.conv-list li.selected {
+.conv-item.selected {
   background: var(--panel-2);
 }
 .conv-list .agent-badge {
