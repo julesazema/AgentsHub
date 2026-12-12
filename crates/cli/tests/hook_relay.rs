@@ -98,6 +98,24 @@ async fn hook_binary_updates_status_silently() {
     let texts: Vec<_> = history.iter().map(|e| e.text.as_str()).collect();
     assert!(texts.contains(&"Edit: src/a.rs") && texts.contains(&"Run the tests…"), "{texts:?}");
     assert!(!format!("{history:?}").contains("secret"), "tool inputs stay out of the daemon");
+
+    // /clear: claude starts a new conversation in the same process.
+    let out = tokio::task::spawn_blocking({
+        let (socket, id) = (socket.clone(), id.clone());
+        move || run_hook(&socket, Some(&id), "SessionStart", r#"{"session_id":"conv-2","source":"clear"}"#)
+    })
+    .await
+    .unwrap();
+    assert_silent_success(&out);
+    let info = client.list().await.unwrap().remove(0);
+    assert_eq!(info.agent_session_id.as_deref(), Some("conv-2"), "resume must reopen the new conversation");
+    assert_eq!(info.status, SessionStatus::Idle);
+    assert!(info.last_prompt.is_none() && info.activity.is_none() && info.turn_started_ms.is_none());
+    let history = match client.request(Request::History { session: s.id }).await.unwrap() {
+        agentshub_protocol::Reply::History { events } => events,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert!(history.last().unwrap().text.contains("/clear"), "{history:?}");
     client.request(Request::Kill { session: s.id }).await.unwrap();
 }
 

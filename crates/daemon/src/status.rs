@@ -154,16 +154,39 @@ pub fn on_hook(s: &Session, _agent: AgentKind, event: &str, payload: &serde_json
     s.set_hooked();
     let text = |key: &str| payload.get(key).and_then(|v| v.as_str()).map(str::to_owned);
     match event {
+        // Also fires mid-session: claude's /clear starts a new conversation (new id,
+        // source "clear"), and /compact keeps it (source "compact").
         "SessionStart" => {
             let conversation = text("session_id").or_else(|| text("conversationId"));
+            let source = text("source");
+            let mut replaced = false;
             s.update(|i| {
-                if conversation.is_some() {
-                    i.agent_session_id = conversation;
+                if let Some(c) = conversation {
+                    replaced = i.agent_session_id.as_deref().is_some_and(|old| old != c);
+                    i.agent_session_id = Some(c);
+                }
+                if replaced {
+                    // What we showed was about the previous conversation.
+                    i.last_prompt = None;
+                    i.activity = None;
+                    i.detail = None;
+                    i.turn_started_ms = None;
+                    i.last_turn_ms = None;
+                    i.attention = false;
+                    if i.status != SessionStatus::Exited {
+                        i.status = SessionStatus::Idle;
+                    }
                 }
                 if i.status == SessionStatus::Starting {
                     i.status = SessionStatus::Idle;
                 }
             });
+            if replaced {
+                let why = if source.as_deref() == Some("clear") { "Cleared (/clear): new conversation" } else { "New conversation" };
+                s.record(HistoryKind::Start, why.into());
+            } else if source.as_deref() == Some("compact") {
+                s.record(HistoryKind::Start, "Context compacted".into());
+            }
         }
         "UserPromptSubmit" => {
             let prompt = text_of(payload, &["prompt", "userPrompt"]).map(|p| one_line(&p, 200));
