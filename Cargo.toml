@@ -9,3 +9,10 @@ license = "MIT"
 
 [profile.release]
 lto = "thin"
+
+# Keep the debug build small: line tables for our code, no debug info for deps.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
