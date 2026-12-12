@@ -209,10 +209,13 @@ async fn shutdown() -> Result<ExitCode> {
             println!("agentshubd (pid {pid}, other version: {why}) stopped");
             return Ok(ExitCode::SUCCESS);
         }
-        Err(_) => {
+        Err(ClientError::Io(e))
+            if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) =>
+        {
             println!("agentshubd is not running");
             return Ok(ExitCode::SUCCESS);
         }
+        Err(e) => return Err(e.into()),
     };
     drop(rx);
     let running = client.list().await?.iter().filter(|s| s.status != SessionStatus::Exited).count();

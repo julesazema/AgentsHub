@@ -82,8 +82,9 @@ impl Client {
                     "daemon speaks protocol v{protocol}, this client v{PROTOCOL_VERSION}; restart agentshubd"
                 )))
             }
+            // The daemon refuses a hello only when protocol versions differ.
             ServerMsg::Response { result: Reply::Error { message }, .. } => {
-                return Err(ClientError::Daemon(message))
+                return Err(ClientError::Protocol(message))
             }
             other => return Err(ClientError::Protocol(format!("unexpected handshake reply {other:?}"))),
         };

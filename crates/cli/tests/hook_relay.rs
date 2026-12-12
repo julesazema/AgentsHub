@@ -82,3 +82,28 @@ fn hook_outside_agentshub_or_without_daemon_is_a_silent_noop() {
 fn uuid_like() -> String {
     "6f1c2a4e-0000-4000-8000-000000000000".into()
 }
+
+/// A daemon speaking another protocol version rejects the hello with an error reply;
+/// the client must report that as a version problem (it drives the upgrade path).
+#[tokio::test]
+async fn version_mismatch_is_reported_as_protocol_error() {
+    use agentshub_protocol::{
+        client::ClientError,
+        frame::{read_frame, write_frame},
+        Frame, Reply, ServerMsg,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("old.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _hello = read_frame(&mut stream).await.unwrap();
+        let reject = ServerMsg::Response { id: 0, result: Reply::Error { message: "agentshubd speaks protocol v1".into() } };
+        write_frame(&mut stream, &Frame::json(&reject)).await.unwrap();
+    });
+    match Client::connect(&socket, "test").await {
+        Err(ClientError::Protocol(m)) => assert!(m.contains("v1")),
+        Err(other) => panic!("expected a protocol error, got {other}"),
+        Ok(_) => panic!("expected a protocol error, got a connection"),
+    }
+}
