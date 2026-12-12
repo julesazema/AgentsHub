@@ -68,6 +68,26 @@ export function TerminalPane({ id, visible }: Props) {
       // No WebGL here: the DOM renderer is used.
     }
 
+    // Accented keys under IBus (WebKitGTK): every key, even "é", goes through an input
+    // method composition. xterm.js sends the text its hidden textarea gained since the
+    // composition started, but that textarea keeps every character typed so far and
+    // the start offset doesn't line up, so "é" came out as "é", "éé", "éééé"… Keeping
+    // the textarea empty makes each composition send exactly what it produced.
+    const textarea = t.textarea;
+    const clearTextarea = () => {
+      if (textarea) textarea.value = "";
+    };
+    // Capture phase on the host: runs before xterm records the start offset.
+    const onCompositionStart = () => clearTextarea();
+    // Queued after xterm's own zero-delay read of the composed text.
+    const onCompositionEnd = () => window.setTimeout(clearTextarea, 0);
+    const onInput = (e: Event) => {
+      if (!(e as InputEvent).isComposing) window.setTimeout(clearTextarea, 0);
+    };
+    host.current!.addEventListener("compositionstart", onCompositionStart, true);
+    textarea?.addEventListener("compositionend", onCompositionEnd);
+    textarea?.addEventListener("input", onInput);
+
     // Terminal-style copy/paste; plain Ctrl+C/Ctrl+V go to the program.
     t.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown" || !e.ctrlKey || !e.shiftKey) return true;
@@ -96,7 +116,11 @@ export function TerminalPane({ id, visible }: Props) {
     fit.current = f;
     terminals.set(id, t);
 
+    const hostEl = host.current!;
     return () => {
+      hostEl.removeEventListener("compositionstart", onCompositionStart, true);
+      textarea?.removeEventListener("compositionend", onCompositionEnd);
+      textarea?.removeEventListener("input", onInput);
       terminals.delete(id);
       unsink();
       input.dispose();
