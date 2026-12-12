@@ -30,7 +30,8 @@ export function WorktreeDialog({ path }: { path: string }) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => useApp.setState({ worktreeDialog: null }), []);
+  // Next queued worktree, if several were left by closing a tab.
+  const close = useCallback(() => useApp.setState((s) => ({ worktreeQueue: s.worktreeQueue.slice(1) })), []);
 
   const load = useCallback(async () => {
     try {
@@ -175,7 +176,7 @@ export function WorktreeDialog({ path }: { path: string }) {
 
 /** All worktrees AgentsHub created, with their state. */
 export function Worktrees() {
-  const dialog = useApp((s) => s.worktreeDialog);
+  const dialog = useApp((s) => s.worktreeQueue[0] ?? null);
   const sessions = useApp((s) => s.sessions);
   const [list, setList] = useState<WorktreeInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -230,16 +231,23 @@ export function Worktrees() {
               </div>
               <div className="worktree-actions">
                 {tab ? (
-                  <button onClick={() => useApp.setState({ active: tab, worktreesOpen: false })}>Go to session</button>
+                  <button
+                    onClick={() => {
+                      useApp.setState({ worktreesOpen: false });
+                      useApp.getState().activate(tab);
+                    }}
+                  >
+                    Go to session
+                  </button>
                 ) : (
                   w.exists && (
-                    <button onClick={() => useApp.setState({ worktreesOpen: false, launcherOpen: true, launcherCwd: w.path })}>
+                    <button onClick={() => useApp.setState({ worktreesOpen: false, launcherOpen: true, launcherPreset: { cwd: w.path } })}>
                       New session here
                     </button>
                   )
                 )}
                 {w.exists && (
-                  <button disabled={w.sessions.length > 0} onClick={() => useApp.setState({ worktreeDialog: w.path })}>
+                  <button disabled={w.sessions.length > 0} onClick={() => useApp.setState({ worktreeQueue: [w.path] })}>
                     Merge / delete…
                   </button>
                 )}

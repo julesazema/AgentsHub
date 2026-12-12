@@ -107,7 +107,7 @@ export function TerminalPane({ id, visible }: Props) {
     };
   }, [id]);
 
-  // Attach (again after every daemon reconnection). Hidden tabs keep the session's
+  // Attach (again after every daemon reconnection). Hidden panes keep the session's
   // current size so they don't shrink the PTY; they are fitted when shown.
   useEffect(() => {
     const t = term.current;
@@ -144,7 +144,8 @@ export function TerminalPane({ id, visible }: Props) {
     refit();
     // Make sure the PTY matches this view even if another client resized it.
     request({ method: "resize", params: { session: id, cols: t.cols, rows: t.rows } }).catch(() => {});
-    t.focus();
+    // Several panes become visible together: only the focused one takes the keyboard.
+    if (useApp.getState().active === id) t.focus();
     return () => {
       observer.disconnect();
       window.clearTimeout(timer);

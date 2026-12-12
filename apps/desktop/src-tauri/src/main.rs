@@ -39,7 +39,7 @@ fn main() {
             bridge::daemon_request,
             bridge::send_input,
             bridge::restart_daemon,
-            bridge::set_active_session,
+            bridge::set_visible_sessions,
             bridge::get_settings,
             bridge::set_settings
         ])

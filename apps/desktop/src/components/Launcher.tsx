@@ -28,11 +28,12 @@ function shortPath(path: string): string {
 export function Launcher() {
   const profiles = useApp((s) => s.profiles);
   const profilesError = useApp((s) => s.profilesError);
+  const [preset] = useState(() => useApp.getState().launcherPreset);
   const [selected, setSelected] = useState(() => {
-    const last = lastProfileName();
-    return Math.max(0, profiles.findIndex((p) => p.name === last));
+    const wanted = preset?.profile ?? lastProfileName();
+    return Math.max(0, profiles.findIndex((p) => p.name === wanted));
   });
-  const presetCwd = useApp.getState().launcherCwd;
+  const presetCwd = preset?.cwd;
   const [dirs, setDirs] = useState<RecentDir[]>([]);
   const [cwd, setCwd] = useState(presetCwd ?? "");
   const [repo, setRepo] = useState<RepoInfo | null>(null);
@@ -54,7 +55,7 @@ export function Launcher() {
       })
       .catch(() => {});
     cwdInput.current?.focus();
-    useApp.setState({ launcherCwd: null });
+    useApp.setState({ launcherPreset: null });
   }, []);
 
   // Is the folder in a git repository? (debounced while typing)
@@ -85,6 +86,11 @@ export function Launcher() {
   const worktree = repo && useWorktree ? { branch: branch.trim() || suggestedBranch, base: base || null } : null;
   const spec = profile ? { ...profileSpec(profile, cwd.trim(), splitArgs(extra)), worktree } : null;
   const close = () => useApp.setState({ launcherOpen: false });
+  const placement = preset?.placement;
+  const modalTitle =
+    placement?.kind === "split"
+      ? `New session — split ${placement.side === "right" || placement.side === "left" ? "side by side" : "below"}`
+      : "New session";
   const toggleWorktree = (on: boolean) => {
     setUseWorktree(on);
     localStorage.setItem(WORKTREE_KEY, on ? "1" : "0");
@@ -104,7 +110,7 @@ export function Launcher() {
     setBusy(true);
     setError(null);
     try {
-      await launch({ ...spec, name: name.trim() || null });
+      await launch({ ...spec, name: name.trim() || null }, preset?.placement);
     } catch (e) {
       setError(String(e));
       setBusy(false);
@@ -128,7 +134,7 @@ export function Launcher() {
   };
 
   return (
-    <Modal title="New session" onClose={close}>
+    <Modal title={modalTitle} onClose={close}>
       <form
         className="launcher"
         onKeyDown={onKeyDown}

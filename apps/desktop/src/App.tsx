@@ -9,10 +9,9 @@ import { Palette } from "./components/Palette";
 import { ProfilesEditor } from "./components/ProfilesEditor";
 import { Settings } from "./components/Settings";
 import { WorktreeDialog, Worktrees } from "./components/Worktrees";
-import { EmptyState, ExitedBanner } from "./components/Placeholders";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
-import { TerminalPane } from "./components/TerminalPane";
+import { Workspace } from "./components/Workspace";
 
 /** Clears the attention flag of the session the user is looking at. */
 function useAttentionAck() {
@@ -37,14 +36,12 @@ function useAttentionAck() {
 }
 
 export function App() {
-  const order = useApp((s) => s.order);
-  const sessions = useApp((s) => s.sessions);
   const active = useApp((s) => s.active);
   const launcherOpen = useApp((s) => s.launcherOpen);
   const profilesOpen = useApp((s) => s.profilesOpen);
   const settingsOpen = useApp((s) => s.settingsOpen);
   const worktreesOpen = useApp((s) => s.worktreesOpen);
-  const worktreeDialog = useApp((s) => s.worktreeDialog);
+  const worktreeDialog = useApp((s) => s.worktreeQueue[0] ?? null);
   const paletteOpen = useApp((s) => s.paletteOpen);
   const overlay = useApp(overlayOpen);
 
@@ -61,25 +58,17 @@ export function App() {
     if (!overlay) focusTerminal(active);
   }, [overlay, active]);
 
-  const activeInfo = active ? sessions[active] : undefined;
-  const tabs = order.filter((id) => sessions[id]);
 
   return (
     <div className="app">
       <TabBar />
-      <main className="workspace">
-        {tabs.map((id) => (
-          <TerminalPane key={id} id={id} visible={id === active} />
-        ))}
-        {activeInfo?.status === "exited" && <ExitedBanner info={activeInfo} />}
-        {tabs.length === 0 && <EmptyState />}
-      </main>
+      <Workspace />
       <StatusBar />
       {launcherOpen && <Launcher />}
       {profilesOpen && <ProfilesEditor />}
       {settingsOpen && <Settings />}
       {worktreesOpen && <Worktrees />}
-      {worktreeDialog && <WorktreeDialog path={worktreeDialog} />}
+      {worktreeDialog && <WorktreeDialog key={worktreeDialog} path={worktreeDialog} />}
       {paletteOpen && <Palette />}
       <ConfirmDialog />
     </div>

@@ -107,8 +107,9 @@ export function restartDaemon(): Promise<void> {
   return invoke("restart_daemon");
 }
 
-export function setActiveSession(session: SessionId | null): Promise<void> {
-  return invoke("set_active_session", { session });
+/** Sessions on screen: no notifications for them while the window has focus. */
+export function setVisibleSessions(sessions: SessionId[]): Promise<void> {
+  return invoke("set_visible_sessions", { sessions });
 }
 
 export function getSettings(): Promise<AppSettings> {

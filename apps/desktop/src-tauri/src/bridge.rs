@@ -45,8 +45,8 @@ struct Inner {
     settings_path: OnceLock<Option<PathBuf>>,
     settings: Mutex<AppSettings>,
     sessions: Mutex<HashMap<SessionId, SessionInfo>>,
-    /// The tab the user has selected in the UI.
-    active: Mutex<Option<SessionId>>,
+    /// Sessions on screen in the UI (the panes of the selected tab).
+    visible: Mutex<Vec<SessionId>>,
     tray_signature: Mutex<String>,
 }
 
@@ -148,7 +148,7 @@ impl Inner {
         };
         window.is_visible().unwrap_or(false)
             && window.is_focused().unwrap_or(false)
-            && *self.active.lock().unwrap() == Some(id)
+            && self.visible.lock().unwrap().contains(&id)
     }
 
     fn refresh_tray(&self) {
@@ -213,7 +213,7 @@ pub fn show_main(app: &AppHandle) {
 pub fn show_session(app: &AppHandle, id: SessionId) {
     show_main(app);
     let bridge = app.state::<Bridge>();
-    *bridge.0.active.lock().unwrap() = Some(id);
+    *bridge.0.visible.lock().unwrap() = vec![id]; // until the UI reports its layout
     bridge.0.emit_json(json!({ "kind": "activate_session", "id": id }));
 }
 
@@ -259,10 +259,10 @@ pub async fn restart_daemon() -> Result<(), String> {
     terminate_daemon(&paths::socket_path()).await.map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// The UI's selected tab: no notification for it while the window has focus.
+/// The sessions on screen: no notification for them while the window has focus.
 #[tauri::command]
-pub fn set_active_session(bridge: State<'_, Bridge>, session: Option<SessionId>) {
-    *bridge.0.active.lock().unwrap() = session;
+pub fn set_visible_sessions(bridge: State<'_, Bridge>, sessions: Vec<SessionId>) {
+    *bridge.0.visible.lock().unwrap() = sessions;
 }
 
 #[tauri::command]

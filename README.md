@@ -20,6 +20,7 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
 ```sh
 cargo build -p agentshubd -p ahub     # the app starts target/debug/agentshubd itself
 cd apps/desktop && npm install && npx tauri dev
+npm test                              # UI logic tests (split-pane layout), from apps/desktop
 ```
 
 Closing the window keeps AgentsHub in the tray (configurable in Settings); quitting from the tray menu leaves the sessions running in the daemon, and the next launch reattaches to them. Desktop notifications tell you when an agent finishes or waits for you; click one to open the session. If the window stays blank on Wayland, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 npx tauri dev`.

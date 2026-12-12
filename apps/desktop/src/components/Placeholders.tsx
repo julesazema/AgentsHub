@@ -32,7 +32,7 @@ export function ExitedBanner({ info }: { info: SessionInfo }) {
       <button className="primary" onClick={() => restartSession(info.id)}>
         {canResume ? "Resume conversation" : "Restart"}
       </button>
-      <button onClick={() => closeSession(info.id)}>Close tab</button>
+      <button onClick={() => closeSession(info.id)}>Close</button>
     </div>
   );
 }

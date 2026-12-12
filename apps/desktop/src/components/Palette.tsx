@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { closeSession, cycleTabs, nextAttention, quickLaunch, restartSession } from "../actions";
+import {
+  bringBeside,
+  closeSession,
+  cycleTabs,
+  movePaneToNewTab,
+  nextAttention,
+  quickLaunch,
+  restartSession,
+  splitPane,
+  toggleZoom,
+} from "../actions";
+import { allSessions, findTab, leaves } from "../layout";
 import { AGENT_LABEL } from "../protocol";
 import { useApp } from "../store";
 import { StatusDot, statusLabel } from "./StatusDot";
@@ -35,7 +46,7 @@ export function Palette() {
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const sessions = useApp((s) => s.sessions);
-  const order = useApp((s) => s.order);
+  const tabs = useApp((s) => s.tabs);
   const active = useApp((s) => s.active);
   const profiles = useApp((s) => s.profiles);
 
@@ -64,6 +75,23 @@ export function Palette() {
         { id: "rename", label: `Rename “${activeInfo.name}”`, hint: "F2", run: () => useApp.setState({ renaming: activeInfo.id }) },
         { id: "close", label: `Close “${activeInfo.name}”`, hint: "Ctrl+Shift+W", run: () => closeSession(activeInfo.id) },
       );
+      commands.push(
+        { id: "split-right", label: "Split: new pane side by side", hint: "Ctrl+Shift+E", run: () => splitPane("right") },
+        { id: "split-down", label: "Split: new pane below", hint: "Ctrl+Shift+O", run: () => splitPane("down") },
+      );
+      const tab = findTab(tabs, activeInfo.id);
+      if (tab && leaves(tab.root).length > 1) {
+        commands.push(
+          { id: "zoom", label: tab.zoomed ? "Show all panes" : "Zoom pane", hint: "Ctrl+Shift+Z", run: () => void toggleZoom() },
+          { id: "unsplit", label: `Move “${activeInfo.name}” to its own tab`, run: () => movePaneToNewTab(activeInfo.id) },
+        );
+      }
+      // Sessions from other tabs, to show beside this one.
+      for (const id of allSessions(tabs)) {
+        const other = sessions[id];
+        if (!other || (tab && leaves(tab.root).includes(id))) continue;
+        commands.push({ id: `beside-${id}`, label: `Show “${other.name}” beside this pane`, run: () => bringBeside(id) });
+      }
       if (activeInfo.status === "exited") {
         commands.push({
           id: "restart",
@@ -72,7 +100,7 @@ export function Palette() {
         });
       }
     }
-    const goTo: Item[] = order
+    const goTo: Item[] = allSessions(tabs)
       .map((id) => sessions[id])
       .filter(Boolean)
       .map((s) => ({
@@ -83,7 +111,7 @@ export function Palette() {
         run: () => useApp.getState().activate(s.id),
       }));
     return [...goTo, ...commands];
-  }, [sessions, order, active, profiles]);
+  }, [sessions, tabs, active, profiles]);
 
   const filtered = useMemo(
     () =>

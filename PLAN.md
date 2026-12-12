@@ -73,6 +73,14 @@ AgentsHub/
 - [x] **Spike 0.3 — agy**: supports `--conversation <id>` (resume), `--settings` and a hook system (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, …), but hooks only load from `~/.gemini/config/hooks.json` or `<workspace>/.agents/hooks.json`, not per session. Option for Phase 4: install one global agy hook that does nothing unless `AGENTSHUB_SESSION_ID` is set. That needs the user's OK, because it touches their agy config. Until then agy uses heuristics.
 - [ ] **Spike 0.1 — Tauri on WebKitGTK/Wayland**: blocked. The Tauri system packages are not installed and the disk is nearly full.
 - [~] **Phase 2 — desktop shell**: written, not yet run. Done: Tauri bridge (one daemon connection that restarts the daemon if it dies; events as JSON, output as raw bytes on one IPC channel) and React UI (tabs with status dots and attention, xterm terminals kept alive per tab with WebGL and a DOM fallback, reattach and replay, the launcher with recent folders and a folder picker, the command palette, confirm dialog, exited banner with resume or restart, status bar). The frontend typechecks and builds; the Rust side waits on the Tauri system packages.
+- [x] **Phase 6 — split panes**:
+  - **Layout**: a tab holds a tree of panes, one session per pane. Ctrl+Shift+E splits side by side and Ctrl+Shift+O splits below; both open the launcher preset with the focused pane's folder and profile.
+  - **Panes**: drag a divider to resize it, double-click it to reset to 50/50. Ctrl+Shift+arrows move focus by position, and Ctrl+Shift+Z zooms. The palette can move a pane to its own tab or show a session from another tab beside the current one.
+  - **Pane headers** (in split tabs): status, name, branch, the waiting prompt, and zoom/close buttons. An unfocused pane that needs you gets an amber border.
+  - **Tab**: shows the most urgent status of its panes and a pane count. Closing a tab stops all its panes after one confirmation, then asks about each worktree left without sessions.
+  - **Persistence and notifications**: the layout is saved in localStorage (older flat tab lists are migrated). Notifications are skipped for every pane on screen, not just the focused one.
+  - **How it renders**: terminals are drawn flat and positioned from the layout, so splitting or moving a pane never moves its terminal in the DOM and its state is kept.
+  - **Tests**: the layout logic is pure, with 10 unit tests (`npm test`, Node's test runner). It has not been checked visually yet.
 - [x] **Phase 5 — worktrees**:
   - **Launcher**: "New git worktree" (Alt+W) appears when the folder is in a git repository. You set the branch (suggested name `<profile>-<4 hex>`, or an existing branch) and a base. The worktree goes in `<repo>.worktrees/<branch>`, and the session starts in the same subfolder you picked. The tab shows the branch, and restarting the session reuses the same worktree.
   - **Closing the last session in a worktree** opens a dialog: Keep, Merge into the base, or Delete.
@@ -122,7 +130,7 @@ AgentsHub/
 **Later**: history browser that reads `~/.claude/projects` and offers `claude --resume`, broadcast input to a group of sessions, usage and cost view from agent logs, full-text scrollback search, remote transport (WebSocket + token, over Tailscale).
 
 ## Shortcuts
-`Ctrl+Shift+T` new session · `Ctrl+Shift+W` close · `Ctrl+Tab`/`Ctrl+Shift+Tab` or `Ctrl+PgDn`/`PgUp` switch · `Alt+1..9` go to tab (9 = last) · `Ctrl+Shift+P` palette · `Ctrl+Shift+J` jump to next session needing you · `F2` rename · `Ctrl+Shift+C`/`V` copy/paste · double-click a tab to rename it, middle-click to close it.
+`Ctrl+Shift+T` new session · `Ctrl+Shift+W` close the focused pane · `Ctrl+Shift+E` split side by side · `Ctrl+Shift+O` split below (both as in Terminator) · `Ctrl+Shift+←↑→↓` move to the next pane (the key goes to the terminal when there is none) · `Ctrl+Shift+Z` zoom the pane · `Ctrl+Tab`/`Ctrl+Shift+Tab` or `Ctrl+PgDn`/`PgUp` switch · `Alt+1..9` go to tab (9 = last) · `Ctrl+Shift+P` palette · `Ctrl+Shift+J` jump to next session needing you · `F2` rename · `Ctrl+Shift+C`/`V` copy/paste · double-click a tab to rename it, middle-click to close it.
 These keys are never sent to agents, which still get plain `Ctrl+C`, `Ctrl+R`, `Ctrl+K` and `Ctrl+J` (the palette moved off `Ctrl+K` because shells and editors use it). Letters follow the character typed and digits the physical key, so the shortcuts also work on AZERTY.
 
 ## Risks

@@ -1,8 +1,9 @@
 // User-level operations shared by shortcuts, the palette and the UI.
 
 import { createSession, recentDirs, request } from "./daemon";
-import { profileSpec, type LaunchSpec, type Profile, type SessionId } from "./protocol";
-import { useApp } from "./store";
+import { findTab, leaves, neighbor, type Placement, type Side } from "./layout";
+import { profileSpec, type LaunchSpec, type Profile, type SessionId, type SessionInfo } from "./protocol";
+import { activeTab, useApp } from "./store";
 
 const LAST_PROFILE_KEY = "agentshub.lastProfile";
 
@@ -10,15 +11,15 @@ export function lastProfileName(): string | null {
   return localStorage.getItem(LAST_PROFILE_KEY);
 }
 
-export async function launch(spec: LaunchSpec): Promise<void> {
+/** Starts a session and shows it: in a new tab unless `placement` says otherwise. */
+export async function launch(spec: LaunchSpec, placement: Placement = { kind: "tab" }): Promise<SessionInfo> {
   const info = await createSession(spec);
   if (spec.profile) localStorage.setItem(LAST_PROFILE_KEY, spec.profile);
-  useApp.setState((s) => ({
-    sessions: { ...s.sessions, [info.id]: s.sessions[info.id] ?? info },
-    order: s.order.includes(info.id) ? s.order : [...s.order, info.id],
-    active: info.id,
-    launcherOpen: false,
-  }));
+  useApp.setState((s) => ({ sessions: { ...s.sessions, [info.id]: s.sessions[info.id] ?? info }, launcherOpen: false }));
+  const { place, activate } = useApp.getState();
+  place(info.id, placement);
+  activate(info.id);
+  return info;
 }
 
 /** Starts `profile` in the most recently used folder (or opens the launcher). */
@@ -36,20 +37,22 @@ export function activeId(): SessionId | null {
 }
 
 export function cycleTabs(delta: number) {
-  const { order, active, activate } = useApp.getState();
-  if (order.length === 0) return;
-  const i = active ? order.indexOf(active) : -1;
-  activate(order[(i + delta + order.length) % order.length]);
+  const s = useApp.getState();
+  if (s.tabs.length === 0) return;
+  const current = activeTab(s);
+  const i = current ? s.tabs.indexOf(current) : -1;
+  s.activate(s.tabs[(i + delta + s.tabs.length) % s.tabs.length].focus);
 }
 
 export function goToTab(n: number) {
-  const { order, activate } = useApp.getState();
-  if (order[n]) activate(order[n]);
+  const { tabs, activate } = useApp.getState();
+  if (tabs[n]) activate(tabs[n].focus);
 }
 
-/** Next session that needs the user, waiting ones first, cycling after the active tab. */
+/** Next session that needs the user, waiting ones first, cycling after the active pane. */
 export function nextAttention() {
-  const { order, sessions, active, activate } = useApp.getState();
+  const { tabs, sessions, active, activate } = useApp.getState();
+  const order = tabs.flatMap((t) => leaves(t.root));
   const start = active ? order.indexOf(active) : -1;
   const rotated = [...order.slice(start + 1), ...order.slice(0, start + 1)];
   const pick =
@@ -58,63 +61,144 @@ export function nextAttention() {
   if (pick) activate(pick);
 }
 
+// ---- panes --------------------------------------------------------------
+
+/** Opens the launcher for a new pane beside the focused one (same folder and profile). */
+export function splitPane(side: Side) {
+  const s = useApp.getState();
+  const info = s.active ? s.sessions[s.active] : undefined;
+  if (!info) {
+    useApp.setState({ launcherOpen: true });
+    return;
+  }
+  useApp.setState({
+    launcherOpen: true,
+    launcherPreset: { cwd: info.spec.cwd, profile: info.spec.profile, placement: { kind: "split", target: info.id, side } },
+  });
+}
+
+/** Moves the keyboard to the pane on `side`. False if there is none (the key then goes to the terminal). */
+export function focusPane(side: Side): boolean {
+  const s = useApp.getState();
+  const tab = activeTab(s);
+  if (!tab || !s.active || tab.zoomed) return false;
+  const next = neighbor(tab.root, s.active, side);
+  if (next) s.activate(next);
+  return next !== null;
+}
+
+/** Shows only the focused pane, or all again. False in a tab without splits. */
+export function toggleZoom(): boolean {
+  const s = useApp.getState();
+  const tab = activeTab(s);
+  if (!tab || leaves(tab.root).length < 2) return false;
+  useApp.setState({ tabs: s.tabs.map((t) => (t === tab ? { ...t, zoomed: !t.zoomed } : t)) });
+  return true;
+}
+
+/** Takes a pane out of its tab into a tab of its own, right after it. */
+export function movePaneToNewTab(id: SessionId | null = activeId()) {
+  const s = useApp.getState();
+  const tab = id ? findTab(s.tabs, id) : undefined;
+  if (!id || !tab || leaves(tab.root).length < 2) return;
+  s.place(id, { kind: "tab", index: s.tabs.indexOf(tab) + 1 });
+  s.activate(id);
+}
+
+/** Shows session `id` (from another tab) beside the focused pane. */
+export function bringBeside(id: SessionId, side: Side = "right") {
+  const s = useApp.getState();
+  if (!s.active || id === s.active) return;
+  s.place(id, { kind: "split", target: s.active, side });
+  s.activate(id);
+}
+
+// ---- closing ------------------------------------------------------------
+
 /** Another open session (not being closed) runs in the worktree at `path`. */
-function worktreeStillUsed(path: string, except: SessionId): boolean {
+function worktreeStillUsed(path: string, except: SessionId[]): boolean {
   const { sessions, closing } = useApp.getState();
   return Object.values(sessions).some(
-    (s) => s.id !== except && !closing.includes(s.id) && s.status !== "exited" && s.worktree?.path === path,
+    (s) => !except.includes(s.id) && !closing.includes(s.id) && s.status !== "exited" && s.worktree?.path === path,
   );
+}
+
+/** Stops running sessions and forgets exited ones; then asks about their worktrees. */
+function stopSessions(infos: SessionInfo[]) {
+  const ids = infos.map((i) => i.id);
+  const paths = [...new Set(infos.flatMap((i) => (i.worktree ? [i.worktree.path] : [])))];
+  const orphaned = paths.filter((p) => !worktreeStillUsed(p, ids));
+  useApp.setState((s) => ({
+    closing: [...s.closing, ...ids],
+    // Worktrees left without sessions: decide what happens to them.
+    worktreeQueue: [...s.worktreeQueue, ...orphaned.filter((p) => !s.worktreeQueue.includes(p))],
+  }));
+  for (const info of infos) {
+    const method = info.status === "exited" ? "remove" : "kill";
+    request({ method, params: { session: info.id } }).catch(() => {});
+  }
+}
+
+function worktreeNote(infos: SessionInfo[]): string {
+  const branches = [...new Set(infos.flatMap((i) => (i.worktree ? [i.worktree.branch] : [])))];
+  return branches.length ? ` Then you can keep, merge or delete the worktree (${branches.join(", ")}).` : "";
 }
 
 export function closeSession(id: SessionId | null = activeId()) {
   if (!id) return;
   const info = useApp.getState().sessions[id];
   if (!info) return;
-  const finish = () => {
-    useApp.setState((s) => ({ closing: [...s.closing, id] }));
-    const method = info.status === "exited" ? "remove" : "kill";
-    request({ method, params: { session: id } }).catch(() => {});
-    // Last session of a worktree: decide what happens to it.
-    if (info.worktree && !worktreeStillUsed(info.worktree.path, id)) {
-      useApp.setState({ worktreeDialog: info.worktree.path });
-    }
-  };
   if (info.status === "exited") {
-    finish();
+    stopSessions([info]);
     return;
   }
   useApp.setState({
     confirm: {
       title: `Stop “${info.name}”?`,
-      body:
-        "The process will be terminated. Its conversation can still be resumed later." +
-        (info.worktree ? ` Then you can keep, merge or delete its worktree (${info.worktree.branch}).` : ""),
+      body: "The process will be terminated. Its conversation can still be resumed later." + worktreeNote([info]),
       confirmLabel: "Stop session",
-      onConfirm: finish,
+      onConfirm: () => stopSessions([info]),
+    },
+  });
+}
+
+/** Closes every pane of a tab. */
+export function closeTab(tabId: string) {
+  const s = useApp.getState();
+  const tab = s.tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+  const infos = leaves(tab.root).flatMap((id) => (s.sessions[id] ? [s.sessions[id]] : []));
+  if (infos.length === 1) {
+    closeSession(infos[0].id);
+    return;
+  }
+  const running = infos.filter((i) => i.status !== "exited");
+  if (running.length === 0) {
+    stopSessions(infos);
+    return;
+  }
+  useApp.setState({
+    confirm: {
+      title: `Close ${infos.length} panes?`,
+      body:
+        `${running.length === 1 ? "1 session" : `${running.length} sessions`} will be terminated: ` +
+        `${running.map((i) => i.name).join(", ")}. Conversations can still be resumed later.` +
+        worktreeNote(infos),
+      confirmLabel: running.length === 1 ? "Stop session" : `Stop ${running.length} sessions`,
+      onConfirm: () => stopSessions(infos),
     },
   });
 }
 
 /**
  * Starts an exited session again with the same settings, resuming the agent's
- * conversation when its id is known. The new session replaces the old tab.
+ * conversation when its id is known. The new session takes the old one's pane.
  */
 export function restartSession(id: SessionId) {
   const info = useApp.getState().sessions[id];
   if (!info) return;
   const spec: LaunchSpec = { ...info.spec, name: info.name, resume: info.agent_session_id ?? null };
-  const at = useApp.getState().order.indexOf(id);
-  launch(spec)
-    .then(() => {
-      // Put the new tab where the old one was.
-      useApp.setState((s) => {
-        const fresh = s.active;
-        if (!fresh || at < 0) return {};
-        const order = s.order.filter((x) => x !== fresh);
-        order.splice(at, 0, fresh);
-        return { order };
-      });
-      return request({ method: "remove", params: { session: id } });
-    })
+  launch(spec, { kind: "replace", target: id })
+    .then(() => request({ method: "remove", params: { session: id } }))
     .catch((e) => console.error(e));
 }

@@ -1,0 +1,177 @@
+import { useMemo, type CSSProperties } from "react";
+import { closeSession, toggleZoom } from "../actions";
+import { dividers, leaves, rects, setRatio, type Divider, type Rect, type Tab } from "../layout";
+import type { SessionInfo } from "../protocol";
+import { activeTab, useApp } from "../store";
+import { EmptyState, ExitedBanner } from "./Placeholders";
+import { StatusDot } from "./StatusDot";
+import { RenameInput } from "./TabBar";
+import { TerminalPane } from "./TerminalPane";
+
+/** Half the gap between panes, in px. */
+const GAP = 2;
+const EPS = 1e-6;
+const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
+
+function paneStyle(r: Rect): CSSProperties {
+  const left = r.x > EPS ? GAP : 0;
+  const right = r.x + r.w < 1 - EPS ? GAP : 0;
+  const top = r.y > EPS ? GAP : 0;
+  const bottom = r.y + r.h < 1 - EPS ? GAP : 0;
+  return {
+    left: `calc(${r.x * 100}% + ${left}px)`,
+    top: `calc(${r.y * 100}% + ${top}px)`,
+    width: `calc(${r.w * 100}% - ${left + right}px)`,
+    height: `calc(${r.h * 100}% - ${top + bottom}px)`,
+  };
+}
+
+/**
+ * Every session's terminal, positioned by its tab's layout. Panes are rendered flat,
+ * in creation order, so a layout change never moves a terminal in the DOM (which
+ * would cost it its focus and, for WebGL, possibly its canvas).
+ */
+export function Workspace() {
+  const sessions = useApp((s) => s.sessions);
+  const tabs = useApp((s) => s.tabs);
+  const active = useApp((s) => s.active);
+  const current = useApp(activeTab);
+
+  const placed = useMemo(() => {
+    const where = new Map<string, { tab: Tab; rect: Rect | undefined; multi: boolean }>();
+    for (const tab of tabs) {
+      const ids = leaves(tab.root);
+      const layout = tab.zoomed ? new Map([[tab.focus, FULL]]) : rects(tab.root);
+      for (const id of ids) where.set(id, { tab, rect: layout.get(id), multi: ids.length > 1 && !tab.zoomed });
+    }
+    return where;
+  }, [tabs]);
+
+  const ordered = useMemo(
+    () => Object.values(sessions).sort((a, b) => a.created_at_ms - b.created_at_ms),
+    [sessions],
+  );
+
+  return (
+    <main className="workspace">
+      {ordered.map((info) => {
+        const p = placed.get(info.id);
+        if (!p) return null;
+        const visible = p.tab === current && p.rect !== undefined;
+        return (
+          <Pane
+            key={info.id}
+            info={info}
+            rect={p.rect ?? FULL}
+            visible={visible}
+            multi={p.multi}
+            focused={info.id === active}
+            zoomed={!!p.tab.zoomed}
+          />
+        );
+      })}
+      {current && !current.zoomed && dividers(current.root).map((d) => <DividerHandle key={d.path.join("")} tab={current} divider={d} />)}
+      {tabs.length === 0 && <EmptyState />}
+    </main>
+  );
+}
+
+function Pane({
+  info,
+  rect,
+  visible,
+  multi,
+  focused,
+  zoomed,
+}: {
+  info: SessionInfo;
+  rect: Rect;
+  visible: boolean;
+  multi: boolean;
+  focused: boolean;
+  zoomed: boolean;
+}) {
+  const renaming = useApp((s) => s.renaming === info.id);
+  const classes = ["pane", multi && "multi", focused && "focused", info.attention && "attention", zoomed && "zoomed"]
+    .filter(Boolean)
+    .join(" ");
+  const take = () => {
+    if (useApp.getState().active !== info.id) useApp.getState().activate(info.id);
+  };
+  return (
+    <div
+      className={classes}
+      style={{ ...paneStyle(rect), display: visible ? "flex" : "none" }}
+      onFocus={take}
+      onMouseDown={take}
+    >
+      {(multi || zoomed) && (
+        <div className="pane-header" onDoubleClick={() => useApp.setState({ renaming: info.id })}>
+          <StatusDot status={info.status} attention={info.attention} />
+          {renaming ? (
+            <RenameInput info={info} className="pane-rename" />
+          ) : (
+            <span className="pane-name" title={info.cwd}>
+              {info.name}
+            </span>
+          )}
+          {info.worktree && <span className="tab-branch">⎇ {info.worktree.branch}</span>}
+          {info.detail && info.status === "waiting" && <span className="pane-detail">{info.detail}</span>}
+          <span className="tabbar-spacer" />
+          <button className="pane-button" title={zoomed ? "Show all panes (Ctrl+Shift+Z)" : "Zoom (Ctrl+Shift+Z)"} onClick={() => toggleZoom()}>
+            {zoomed ? "⊟" : "⊞"}
+          </button>
+          <button className="pane-button" title="Close pane (Ctrl+Shift+W)" onClick={() => closeSession(info.id)}>
+            ×
+          </button>
+        </div>
+      )}
+      <div className="pane-body">
+        <TerminalPane id={info.id} visible={visible} />
+        {info.status === "exited" && <ExitedBanner info={info} />}
+      </div>
+    </div>
+  );
+}
+
+/** Drag to resize the split; double-click to even it out. */
+function DividerHandle({ tab, divider }: { tab: Tab; divider: Divider }) {
+  const { rect, dir, ratio, path } = divider;
+  const row = dir === "row";
+  const style: CSSProperties = row
+    ? { left: `${(rect.x + rect.w * ratio) * 100}%`, top: `${rect.y * 100}%`, height: `${rect.h * 100}%` }
+    : { top: `${(rect.y + rect.h * ratio) * 100}%`, left: `${rect.x * 100}%`, width: `${rect.w * 100}%` };
+
+  const update = (value: number) =>
+    useApp.setState((s) => ({
+      tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, root: setRatio(t.root, path, value) } : t)),
+    }));
+
+  return (
+    <div
+      className={`divider ${row ? "row" : "column"}`}
+      style={style}
+      onDoubleClick={() => update(0.5)}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const handle = e.currentTarget;
+        const area = handle.parentElement!.getBoundingClientRect();
+        handle.setPointerCapture(e.pointerId);
+        handle.classList.add("dragging");
+        const move = (ev: PointerEvent) => {
+          const fraction = row ? (ev.clientX - area.left) / area.width : (ev.clientY - area.top) / area.height;
+          update(row ? (fraction - rect.x) / rect.w : (fraction - rect.y) / rect.h);
+        };
+        const up = () => {
+          handle.classList.remove("dragging");
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+          handle.removeEventListener("pointercancel", up);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+        handle.addEventListener("pointercancel", up);
+      }}
+    />
+  );
+}

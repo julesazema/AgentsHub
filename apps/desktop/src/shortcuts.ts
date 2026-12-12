@@ -7,7 +7,8 @@
 // to type them.
 
 import { useEffect } from "react";
-import { closeSession, cycleTabs, goToTab, nextAttention } from "./actions";
+import { closeSession, cycleTabs, focusPane, goToTab, nextAttention, splitPane, toggleZoom } from "./actions";
+import type { Side } from "./layout";
 import { overlayOpen, useApp } from "./store";
 
 function handle(e: KeyboardEvent): boolean {
@@ -39,7 +40,17 @@ function handle(e: KeyboardEvent): boolean {
       case "j":
         nextAttention();
         return true;
+      case "e": // as in Terminator: split side by side
+        splitPane("right");
+        return true;
+      case "o": // as in Terminator: split one above the other
+        splitPane("down");
+        return true;
+      case "z":
+        return toggleZoom();
     }
+    const arrows: Record<string, Side> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+    if (e.key in arrows) return focusPane(arrows[e.key]);
   }
   if (e.ctrlKey && !e.altKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
     cycleTabs(e.key === "PageUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1);
@@ -47,7 +58,7 @@ function handle(e: KeyboardEvent): boolean {
   }
   if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) {
     const n = Number(e.code.slice(5));
-    goToTab(n === 9 ? s.order.length - 1 : n - 1);
+    goToTab(n === 9 ? s.tabs.length - 1 : n - 1);
     return true;
   }
   if (e.key === "F2" && !e.ctrlKey && !e.altKey && s.active) {

@@ -1,5 +1,17 @@
 import { create } from "zustand";
-import { listProfiles, listSessions, request, setActiveSession } from "./daemon";
+import { listProfiles, listSessions, request, setVisibleSessions } from "./daemon";
+import {
+  findTab,
+  leaves,
+  newTab,
+  placeSession,
+  removeSession,
+  sanitize,
+  setFocus,
+  sync,
+  type Placement,
+  type Tab,
+} from "./layout";
 import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
 
 export type Connection = "connecting" | "connected" | "disconnected" | "outdated";
@@ -11,6 +23,13 @@ export interface ConfirmRequest {
   onConfirm: () => void;
 }
 
+/** How the launcher opens: folder, profile, and where the new session goes. */
+export interface LauncherPreset {
+  cwd?: string;
+  profile?: string | null;
+  placement?: Placement;
+}
+
 interface AppState {
   connection: Connection;
   daemonVersion: string | null;
@@ -18,8 +37,9 @@ interface AppState {
   /** Bumped on every (re)connection: terminals re-attach when it changes. */
   epoch: number;
   sessions: Record<SessionId, SessionInfo>;
-  /** Tab order. */
-  order: SessionId[];
+  /** Tabs, each a tree of panes. */
+  tabs: Tab[];
+  /** The pane with the keyboard; its tab is the visible one. */
   active: SessionId | null;
   /** Sessions closed from the UI: removed from the daemon once they have exited. */
   closing: SessionId[];
@@ -27,12 +47,11 @@ interface AppState {
   profiles: Profile[];
   profilesError: string | null;
   launcherOpen: boolean;
-  /** Folder the launcher opens with (e.g. "new session in this worktree"). */
-  launcherCwd: string | null;
+  launcherPreset: LauncherPreset | null;
   profilesOpen: boolean;
   worktreesOpen: boolean;
-  /** Worktree whose close dialog (keep / merge / delete) is open. */
-  worktreeDialog: string | null;
+  /** Worktrees waiting for a keep / merge / delete decision; the first one is shown. */
+  worktreeQueue: string[];
   settingsOpen: boolean;
   paletteOpen: boolean;
   renaming: SessionId | null;
@@ -40,11 +59,29 @@ interface AppState {
 
   handleEvent(e: BridgeEvent): void;
   setSessions(list: SessionInfo[]): void;
+  /** Gives `id` the keyboard, showing its tab. */
   activate(id: SessionId | null): void;
+  /** Moves or adds a session in the layout. */
+  place(id: SessionId, placement: Placement): void;
   set(partial: Partial<AppState>): void;
 }
 
-const TABS_KEY = "agentshub.tabs";
+const LAYOUT_KEY = "agentshub.layout";
+const OLD_TABS_KEY = "agentshub.tabs";
+
+function loadLayout(): { tabs: Tab[]; active: SessionId | null } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "null");
+    if (saved) return { tabs: sanitize(saved.tabs), active: typeof saved.active === "string" ? saved.active : null };
+    // Before split panes: a flat list of tabs.
+    const old = JSON.parse(localStorage.getItem(OLD_TABS_KEY) ?? "{}");
+    const order: unknown[] = Array.isArray(old.order) ? old.order : [];
+    const ids = [...new Set(order.filter((id): id is string => typeof id === "string"))];
+    return { tabs: ids.map((id) => newTab(id)), active: typeof old.active === "string" ? old.active : null };
+  } catch {
+    return { tabs: [], active: null };
+  }
+}
 
 /** A dialog or inline editor has the keyboard. */
 export function overlayOpen(s: AppState): boolean {
@@ -53,23 +90,25 @@ export function overlayOpen(s: AppState): boolean {
     s.profilesOpen ||
     s.settingsOpen ||
     s.worktreesOpen ||
-    s.worktreeDialog !== null ||
+    s.worktreeQueue.length > 0 ||
     s.paletteOpen ||
     s.confirm !== null ||
     s.renaming !== null
   );
 }
 
-function loadTabs(): { order: SessionId[]; active: SessionId | null } {
-  try {
-    const saved = JSON.parse(localStorage.getItem(TABS_KEY) ?? "{}");
-    return { order: Array.isArray(saved.order) ? saved.order : [], active: saved.active ?? null };
-  } catch {
-    return { order: [], active: null };
-  }
+export function activeTab(s: Pick<AppState, "tabs" | "active">): Tab | undefined {
+  return s.active ? findTab(s.tabs, s.active) : undefined;
 }
 
-const saved = loadTabs();
+/** Sessions on screen: the active tab's panes (only the focused one when zoomed). */
+export function visibleSessions(s: Pick<AppState, "tabs" | "active">): SessionId[] {
+  const tab = activeTab(s);
+  if (!tab) return [];
+  return tab.zoomed ? [tab.focus] : leaves(tab.root);
+}
+
+const saved = loadLayout();
 
 export const useApp = create<AppState>((set, get) => ({
   connection: "connecting",
@@ -77,16 +116,16 @@ export const useApp = create<AppState>((set, get) => ({
   connectionError: null,
   epoch: 0,
   sessions: {},
-  order: saved.order,
+  tabs: saved.tabs,
   active: saved.active,
   closing: [],
   profiles: [],
   profilesError: null,
   launcherOpen: false,
-  launcherCwd: null,
+  launcherPreset: null,
   profilesOpen: false,
   worktreesOpen: false,
-  worktreeDialog: null,
+  worktreeQueue: [],
   settingsOpen: false,
   paletteOpen: false,
   renaming: null,
@@ -119,7 +158,7 @@ export const useApp = create<AppState>((set, get) => ({
         const info = e.session;
         set((s) => ({
           sessions: { ...s.sessions, [info.id]: info },
-          order: s.order.includes(info.id) ? s.order : [...s.order, info.id],
+          tabs: findTab(s.tabs, info.id) ? s.tabs : [...s.tabs, newTab(info.id)],
           active: s.active ?? info.id,
         }));
         if (info.status === "exited" && get().closing.includes(info.id)) {
@@ -128,51 +167,62 @@ export const useApp = create<AppState>((set, get) => ({
         break;
       }
       case "session_removed": {
-        const { order, active, sessions, closing } = get();
-        const index = order.indexOf(e.id);
-        const nextOrder = order.filter((id) => id !== e.id);
+        const { tabs, active, sessions, closing } = get();
+        const tab = findTab(tabs, e.id);
+        const index = tab ? tabs.indexOf(tab) : -1;
+        const nextTabs = removeSession(tabs, e.id);
+        let nextActive = active;
+        if (active === e.id) {
+          // Next pane of the same tab, else the tab now at the same place.
+          const same = tab && nextTabs.find((t) => t.id === tab.id);
+          nextActive = same?.focus ?? nextTabs[Math.min(index, nextTabs.length - 1)]?.focus ?? null;
+        }
         const rest = { ...sessions };
         delete rest[e.id];
         set({
           sessions: rest,
-          order: nextOrder,
+          tabs: nextTabs,
           closing: closing.filter((id) => id !== e.id),
-          active: active === e.id ? (nextOrder[Math.min(index, nextOrder.length - 1)] ?? null) : active,
+          active: nextActive,
         });
         break;
       }
       case "output_reset":
         break; // handled by the terminal sink
       case "activate_session":
-        if (e.id in get().sessions) set({ active: e.id });
+        if (e.id in get().sessions) get().activate(e.id);
         break;
     }
   },
 
   setSessions(list) {
     const sessions = Object.fromEntries(list.map((s) => [s.id, s]));
-    const known = get().order.filter((id) => id in sessions);
-    const added = list
-      .filter((s) => !known.includes(s.id))
-      .sort((a, b) => a.created_at_ms - b.created_at_ms)
-      .map((s) => s.id);
-    const order = [...known, ...added];
+    const ids = [...list].sort((a, b) => a.created_at_ms - b.created_at_ms).map((s) => s.id);
+    const tabs = sync(get().tabs, ids);
     const active = get().active;
-    set({ sessions, order, active: active && active in sessions ? active : (order[0] ?? null) });
+    set({ sessions, tabs, active: active && active in sessions ? active : (tabs[0]?.focus ?? null) });
   },
 
   activate(id) {
-    set({ active: id });
+    set((s) => ({ active: id, tabs: id ? setFocus(s.tabs, id) : s.tabs }));
+  },
+
+  place(id, placement) {
+    set((s) => ({ tabs: placeSession(s.tabs, id, placement) }));
   },
 }));
 
-// Persist tab order and selection; tell the bridge which tab is in view (no
-// notifications for it while the window has focus).
+// Persist the layout; tell the bridge what is on screen (no notifications for it
+// while the window has focus).
+let lastVisible = "";
 useApp.subscribe((s, prev) => {
-  if (s.order !== prev.order || s.active !== prev.active) {
-    localStorage.setItem(TABS_KEY, JSON.stringify({ order: s.order, active: s.active }));
+  if (s.tabs !== prev.tabs || s.active !== prev.active) {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tabs: s.tabs, active: s.active }));
   }
-  if (s.active !== prev.active || s.epoch !== prev.epoch) {
-    setActiveSession(s.active).catch(() => {});
+  const visible = visibleSessions(s);
+  const key = visible.join(",");
+  if (key !== lastVisible || s.epoch !== prev.epoch) {
+    lastVisible = key;
+    setVisibleSessions(visible).catch(() => {});
   }
 });
