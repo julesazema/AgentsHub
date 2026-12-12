@@ -1737,19 +1737,6 @@ button svg {
   display: none;
   color: var(--muted);
 }
-.tab-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--muted);
-}
-.tab-sub.waiting {
-  color: var(--waiting);
-}
-.tab-sub.working {
-  color: var(--working);
-}
 
 /* Pills */
 .tabbar.tabs-pills {
@@ -1829,71 +1816,6 @@ button svg {
   animation: pulse 1.2s ease-in-out infinite;
 }
 
-/* Cards: two lines, status as a colored edge */
-.tabbar.tabs-cards {
-  gap: 6px;
-  padding: 6px 8px;
-}
-.tabs-cards .tab {
-  position: relative;
-  margin: 0;
-  padding: 5px 6px 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel-2);
-  box-shadow: none;
-  overflow: hidden;
-}
-.tabs-cards .tab:not(.tab-home) {
-  min-width: 170px;
-  max-width: 260px;
-}
-.tabs-cards .tab:hover {
-  background: var(--raised);
-}
-.tabs-cards .tab.active {
-  background: var(--raised);
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
-}
-.tabs-cards .tab:not(.tab-home)::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--starting);
-}
-.tabs-cards .tab.status-working::before {
-  background: var(--working);
-}
-.tabs-cards .tab.status-waiting::before,
-.tabs-cards .tab.attention::before {
-  background: var(--waiting);
-}
-.tabs-cards .tab.status-idle::before {
-  background: var(--idle);
-}
-.tabs-cards .tab.status-exited::before {
-  background: var(--exited);
-}
-.tabs-cards .tab .status-dot {
-  display: none;
-}
-.tabs-cards .tab-agent {
-  display: inline-flex;
-  align-self: center;
-}
-.tabs-cards .tab-name {
-  font-weight: 600;
-}
-.tabs-cards .tab.tab-home {
-  padding: 0 12px;
-}
-.tabs-cards .tab-new,
-.tabs-cards .tab-icon {
-  align-self: center;
-}
-
 /* Segments: equal widths */
 .tabbar.tabs-segments {
   gap: 0;
@@ -1933,7 +1855,7 @@ button svg {
 /* Tab style picker */
 .tab-style-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
 .tab-style-option {

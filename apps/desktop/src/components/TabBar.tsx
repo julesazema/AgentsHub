@@ -6,8 +6,6 @@ import { leaves, type Tab as TabModel } from "../layout";
 import type { SessionInfo, SessionStatus } from "../protocol";
 import { activeTab, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
-import { useNow } from "../format";
-import { stateLine } from "../sessionText";
 
 const AGENT_ICON = { claude: Sparkles, agy: Bot, custom: SquareTerminal } as const;
 
@@ -66,16 +64,12 @@ function summary(infos: SessionInfo[], focus: SessionInfo): { status: SessionSta
 
 function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boolean }) {
   const sessions = useApp((s) => s.sessions);
-  const twoLines = useApp((s) => s.tabStyle === "cards");
-  const now = useNow(twoLines ? 1000 : 60_000);
   const infos = leaves(tab.root).flatMap((id) => (sessions[id] ? [sessions[id]] : []));
   // Split tabs rename in the pane header instead.
   const renaming = useApp((s) => s.renaming === tab.focus) && infos.length === 1;
   const info = sessions[tab.focus] ?? infos[0];
   if (!info) return null;
   const dot = summary(infos, info);
-  // The pane that needs the user, else the focused one.
-  const shownInfo = infos.find((i) => i.status === "waiting") ?? infos.find((i) => i.attention) ?? info;
   const AgentIcon = AGENT_ICON[info.agent] ?? SquareTerminal;
   const classes = [
     "tab",
@@ -112,7 +106,6 @@ function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boo
       </span>
       <span className="tab-text">
         {renaming ? <RenameInput info={info} /> : <span className="tab-name">{info.name}</span>}
-        {twoLines && <span className={`tab-sub ${shownInfo.status}`}>{stateLine(shownInfo, now)}</span>}
       </span>
       {info.worktree && !renaming && <span className="tab-branch">⎇ {info.worktree.branch}</span>}
       {infos.length > 1 && (

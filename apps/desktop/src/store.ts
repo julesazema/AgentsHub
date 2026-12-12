@@ -86,17 +86,15 @@ const THEME_KEY = "agentshub.theme";
 const TAB_STYLE_KEY = "agentshub.tabStyle";
 
 export const TAB_STYLES = [
-  { id: "classic", name: "Classic", description: "Browser-like tabs attached to the terminal" },
   { id: "pills", name: "Pills", description: "Rounded, floating" },
   { id: "underline", name: "Underline", description: "Flat, an accent line under the active one" },
-  { id: "cards", name: "Cards", description: "Two lines: name and what the agent is doing" },
   { id: "segments", name: "Segments", description: "Equal widths across the bar" },
   { id: "wide", name: "Wide underline", description: "Underline, at equal widths across the bar" },
 ] as const;
 export type TabStyle = (typeof TAB_STYLES)[number]["id"];
 function loadTabStyle(): TabStyle {
   const v = localStorage.getItem(TAB_STYLE_KEY);
-  return TAB_STYLES.find((t) => t.id === v)?.id ?? "classic";
+  return TAB_STYLES.find((t) => t.id === v)?.id ?? "wide";
 }
 const OLD_TABS_KEY = "agentshub.tabs";
 
