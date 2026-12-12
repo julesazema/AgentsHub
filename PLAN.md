@@ -71,8 +71,8 @@ AgentsHub/
 
 - [x] **Spike 0.2 — claude hooks**: `--settings <file>` injects per-session hooks; `SessionStart`, `UserPromptSubmit`, `Stop` and `SessionEnd` fire, and the env var `AGENTSHUB_SESSION_ID` reaches them. `--session-id <uuid>` lets us choose claude's conversation id, so AgentsHub session id = claude id.
 - [x] **Spike 0.3 — agy**: supports `--conversation <id>` (resume), `--settings` and a hook system (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, …), but hooks only load from `~/.gemini/config/hooks.json` or `<workspace>/.agents/hooks.json`, not per session. Option for Phase 4: install one global agy hook that does nothing unless `AGENTSHUB_SESSION_ID` is set. That needs the user's OK, because it touches their agy config. Until then agy uses heuristics.
-- [ ] **Spike 0.1 — Tauri on WebKitGTK/Wayland**: blocked. The Tauri system packages are not installed and the disk is nearly full.
-- [~] **Phase 2 — desktop shell**: written, not yet run. Done: Tauri bridge (one daemon connection that restarts the daemon if it dies; events as JSON, output as raw bytes on one IPC channel) and React UI (tabs with status dots and attention, xterm terminals kept alive per tab with WebGL and a DOM fallback, reattach and replay, the launcher with recent folders and a folder picker, the command palette, confirm dialog, exited banner with resume or restart, status bar). The frontend typechecks and builds; the Rust side waits on the Tauri system packages.
+- [x] **Spike 0.1 — Tauri on WebKitGTK/Wayland**: runs. One WebKitGTK quirk found: under IBus every accented key is an input-method composition, which made xterm.js repeat it ("é" → "éé"); fixed by clearing its hidden textarea around compositions.
+- [x] **Phase 2 — desktop shell**: in daily use. Done: Tauri bridge (one daemon connection that restarts the daemon if it dies; events as JSON, output as raw bytes on one IPC channel) and React UI (tabs with status dots and attention, xterm terminals kept alive per tab with WebGL and a DOM fallback, reattach and replay, the launcher with recent folders and a folder picker, the command palette, confirm dialog, exited banner with resume or restart, status bar).
 - [x] **Consolidation (before Phase 7)**:
   - **Sidebar** (Ctrl+Shift+B): sessions grouped by project (repository main folder), each with status, branch and a live line such as "Edit: src/app.ts · 1m 20s". It also lists recent folders without sessions and has Home, New session, Open conversation, Worktrees and Settings.
   - **Home** (Ctrl+Shift+H, and the view when nothing is open):
@@ -138,7 +138,7 @@ AgentsHub/
 
 **7 · Hardening + packaging**: integration tests (PTY flood, slow client, crash of daemon or UI, reboot → "exited, resume?"), `.deb` and AppImage, autostart of the daemon.
 
-**Later**: history browser that reads `~/.claude/projects` and offers `claude --resume`, broadcast input to a group of sessions, usage and cost view from agent logs, full-text scrollback search, remote transport (WebSocket + token, over Tailscale).
+**Later**: broadcast input to a group of sessions, usage and cost view from agent logs, full-text scrollback search, remote transport (WebSocket + token, over Tailscale).
 
 ## Shortcuts
 `Ctrl+Shift+T` new session · `Ctrl+Shift+R` open an existing conversation · `Ctrl+Shift+H` home · `Ctrl+Shift+B` sidebar · `F1` shortcuts sheet · `Ctrl+Shift+W` close the focused pane · `Ctrl+Shift+E` split side by side · `Ctrl+Shift+O` split below (both as in Terminator) · `Ctrl+Shift+←↑→↓` move to the next pane (the key goes to the terminal when there is none) · `Ctrl+Shift+Z` zoom the pane · `Ctrl+Tab`/`Ctrl+Shift+Tab` or `Ctrl+PgDn`/`PgUp` switch · `Alt+1..9` go to tab (9 = last) · `Ctrl+Shift+P` palette · `Ctrl+Shift+J` jump to next session needing you · `F2` rename · `Ctrl+Shift+C`/`V` copy/paste · double-click a tab to rename it, middle-click to close it.
