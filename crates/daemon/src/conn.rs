@@ -1,6 +1,6 @@
 //! One task per connected client.
 
-use crate::{hub::Hub, profiles, recent, session::Session, status};
+use crate::{hub::Hub, integrations, profiles, recent, session::Session, status};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
     ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, PROTOCOL_VERSION,
@@ -153,6 +153,12 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
         Request::ListProfiles => Reply::Profiles { profiles: profiles::load(&hub.cfg)? },
         Request::SaveProfiles { profiles } => Reply::Profiles { profiles: profiles::save(&hub.cfg, profiles)? },
         Request::RecentDirs => Reply::Dirs { dirs: recent::load(&hub.cfg) },
+        Request::AgyHooks { enable } => {
+            if let Some(enable) = enable {
+                integrations::set_agy_hooks(&hub.cfg, enable)?;
+            }
+            Reply::Integration { installed: integrations::agy_hooks_installed(&hub.cfg)?, path: hub.cfg.agy_hooks.clone() }
+        }
         Request::Shutdown => {
             tracing::info!("shutdown requested by a client");
             // Leave time for the reply to go out.

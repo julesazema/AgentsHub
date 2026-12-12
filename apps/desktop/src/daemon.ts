@@ -1,7 +1,17 @@
 // Talks to agentshubd through the Tauri bridge.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { BridgeEvent, LaunchSpec, Profile, RecentDir, Reply, Request, SessionId, SessionInfo } from "./protocol";
+import type {
+  AppSettings,
+  BridgeEvent,
+  LaunchSpec,
+  Profile,
+  RecentDir,
+  Reply,
+  Request,
+  SessionId,
+  SessionInfo,
+} from "./protocol";
 
 export interface OutputSink {
   data(bytes: Uint8Array): void;
@@ -92,4 +102,23 @@ export async function recentDirs(): Promise<RecentDir[]> {
 /** Stops the running daemon and its sessions; the bridge then starts the current one. */
 export function restartDaemon(): Promise<void> {
   return invoke("restart_daemon");
+}
+
+export function setActiveSession(session: SessionId | null): Promise<void> {
+  return invoke("set_active_session", { session });
+}
+
+export function getSettings(): Promise<AppSettings> {
+  return invoke<AppSettings>("get_settings");
+}
+
+export function setSettings(settings: AppSettings): Promise<AppSettings> {
+  return invoke<AppSettings>("set_settings", { settings });
+}
+
+/** Queries (enable = null), installs or removes the agy status hook. */
+export async function agyHooks(enable: boolean | null): Promise<{ installed: boolean; path: string }> {
+  const reply = await request({ method: "agy_hooks", params: { enable } });
+  if (reply.kind !== "integration") throw new Error("unexpected reply to agy_hooks");
+  return { installed: reply.installed, path: reply.path };
 }

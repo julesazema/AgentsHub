@@ -63,7 +63,8 @@ export type Request =
   | { method: "ack"; params: { session: SessionId } }
   | { method: "list_profiles" }
   | { method: "save_profiles"; params: { profiles: Profile[] } }
-  | { method: "recent_dirs" };
+  | { method: "recent_dirs" }
+  | { method: "agy_hooks"; params: { enable: boolean | null } };
 
 export type Reply =
   | { kind: "ok" }
@@ -71,6 +72,7 @@ export type Reply =
   | { kind: "session"; session: SessionInfo }
   | { kind: "profiles"; profiles: Profile[] }
   | { kind: "dirs"; dirs: RecentDir[] }
+  | { kind: "integration"; installed: boolean; path: string }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =
@@ -85,7 +87,19 @@ export type BridgeEvent =
   | { kind: "daemon_connected"; version: string }
   | { kind: "daemon_disconnected" }
   | { kind: "daemon_error"; message: string }
-  | { kind: "daemon_outdated"; message: string };
+  | { kind: "daemon_outdated"; message: string }
+  /** Notification or tray click: show this session. */
+  | { kind: "activate_session"; id: SessionId };
+
+/** Desktop-app preferences (src-tauri/src/settings.rs). */
+export interface AppSettings {
+  notifications: boolean;
+  notify_waiting: boolean;
+  notify_finished: boolean;
+  notify_crashed: boolean;
+  close_to_tray: boolean;
+  tray_hint_shown: boolean;
+}
 
 /** Same result as `Profile::launch_spec` in crates/protocol. */
 export function profileSpec(p: Profile, cwd: string, extraArgs: string[] = []): LaunchSpec {

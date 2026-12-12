@@ -25,6 +25,10 @@ export function TabBar() {
       >
         +
       </button>
+      <span className="tabbar-spacer" />
+      <button className="tab-settings" title="Settings" aria-label="Settings" onClick={() => useApp.setState({ settingsOpen: true })}>
+        ⚙
+      </button>
     </div>
   );
 }

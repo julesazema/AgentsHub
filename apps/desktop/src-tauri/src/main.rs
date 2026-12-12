@@ -2,17 +2,46 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod notices;
+mod notify;
+mod settings;
+mod tray;
+
+use tauri::{Manager, WindowEvent};
 
 fn main() {
     tauri::Builder::default()
+        // Must come first: a second launch shows the running window instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| bridge::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(bridge::Bridge::default())
+        .setup(|app| {
+            if let Err(e) = tray::create(app.handle()) {
+                // No tray (e.g. no AppIndicator support): closing the window will quit.
+                eprintln!("AgentsHub: tray icon unavailable: {e}");
+            }
+            app.state::<bridge::Bridge>().start(app.handle());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let bridge = window.state::<bridge::Bridge>();
+                if bridge.close_to_tray() && window.app_handle().tray_by_id("main").is_some() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    bridge.tray_hint_once();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             bridge::subscribe,
             bridge::daemon_request,
             bridge::send_input,
-            bridge::restart_daemon
+            bridge::restart_daemon,
+            bridge::set_active_session,
+            bridge::get_settings,
+            bridge::set_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running AgentsHub");

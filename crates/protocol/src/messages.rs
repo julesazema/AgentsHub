@@ -256,6 +256,12 @@ pub enum Request {
     RecentDirs,
     /// Stop the daemon. Its sessions are hung up.
     Shutdown,
+    /// Query (`enable: None`), install or remove the AgentsHub hook in agy's global
+    /// hooks file, which gives agy sessions precise status.
+    AgyHooks {
+        #[serde(default)]
+        enable: Option<bool>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -273,6 +279,7 @@ pub enum Reply {
     Session { session: SessionInfo },
     Profiles { profiles: Vec<Profile> },
     Dirs { dirs: Vec<RecentDir> },
+    Integration { installed: bool, path: PathBuf },
     Error { message: String },
 }
 

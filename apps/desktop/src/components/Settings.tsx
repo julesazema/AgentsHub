@@ -1,0 +1,131 @@
+import { useEffect, useState } from "react";
+import { agyHooks, getSettings, setSettings } from "../daemon";
+import type { AppSettings } from "../protocol";
+import { useApp } from "../store";
+import { Modal } from "./Modal";
+
+function Toggle({
+  label,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className={`toggle${disabled ? " disabled" : ""}`}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        {label}
+        {hint && <span className="toggle-hint">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+export function Settings() {
+  const [settings, setLocal] = useState<AppSettings | null>(null);
+  const [agy, setAgy] = useState<{ installed: boolean; path: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const close = () => useApp.setState({ settingsOpen: false });
+
+  useEffect(() => {
+    getSettings().then(setLocal).catch((e) => setError(String(e)));
+    agyHooks(null).then(setAgy).catch((e) => setError(String(e)));
+  }, []);
+
+  // Settings apply immediately.
+  const change = (patch: Partial<AppSettings>) => {
+    if (!settings) return;
+    const next = { ...settings, ...patch };
+    setLocal(next);
+    setSettings(next).catch((e) => setError(String(e)));
+  };
+
+  const toggleAgy = async (enable: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setAgy(await agyHooks(enable));
+    } catch (e) {
+      setError(String(e));
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Modal title="Settings" onClose={close}>
+      {settings && (
+        <div className="settings">
+          <section>
+            <h3>Desktop notifications</h3>
+            <Toggle label="Show notifications" checked={settings.notifications} onChange={(v) => change({ notifications: v })} />
+            <div className="settings-indent">
+              <Toggle
+                label="When an agent waits for you"
+                hint="permission prompts, questions"
+                checked={settings.notify_waiting}
+                disabled={!settings.notifications}
+                onChange={(v) => change({ notify_waiting: v })}
+              />
+              <Toggle
+                label="When an agent finishes its turn"
+                checked={settings.notify_finished}
+                disabled={!settings.notifications}
+                onChange={(v) => change({ notify_finished: v })}
+              />
+              <Toggle
+                label="When a session exits with an error"
+                checked={settings.notify_crashed}
+                disabled={!settings.notifications}
+                onChange={(v) => change({ notify_crashed: v })}
+              />
+            </div>
+            <p className="muted small">Not shown for the tab you are looking at. Click a notification to open its session.</p>
+          </section>
+
+          <section>
+            <h3>Window</h3>
+            <Toggle
+              label="Closing the window keeps AgentsHub in the tray"
+              hint="sessions always keep running in the daemon either way"
+              checked={settings.close_to_tray}
+              onChange={(v) => change({ close_to_tray: v })}
+            />
+          </section>
+
+          <section>
+            <h3>agy status</h3>
+            <p className="muted small">
+              Without a hook, agy's status is guessed from its output. The hook reports turns precisely and lets
+              AgentsHub resume agy conversations. agy only reads hooks from a global file, so this adds an
+              <code> agentshub </code> entry to <code>{agy?.path ?? "~/.gemini/config/hooks.json"}</code> (your
+              other hooks are kept, and the file is backed up first). It does nothing in agy sessions not started by
+              AgentsHub.
+            </p>
+            {agy && (
+              <div className="settings-row">
+                <span>{agy.installed ? "Hook installed" : "Hook not installed"}</span>
+                <button disabled={busy} onClick={() => toggleAgy(!agy.installed)}>
+                  {agy.installed ? "Remove hook" : "Install hook"}
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+      {error && <div className="form-error">{error}</div>}
+      <div className="modal-actions">
+        <button className="primary" onClick={close}>
+          Done
+        </button>
+      </div>
+    </Modal>
+  );
+}

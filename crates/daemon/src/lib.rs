@@ -4,6 +4,7 @@ pub mod agents;
 pub mod conn;
 mod fsutil;
 pub mod hub;
+pub mod integrations;
 pub mod profiles;
 pub mod recent;
 pub mod ring;
@@ -36,6 +37,8 @@ pub struct Config {
     pub config_dir: PathBuf,
     /// Holds persistent state such as recent folders.
     pub state_dir: PathBuf,
+    /// agy's global hooks file (`~/.gemini/config/hooks.json`).
+    pub agy_hooks: PathBuf,
 }
 
 impl Config {
@@ -48,6 +51,10 @@ impl Config {
             ring_capacity: 4 * 1024 * 1024,
             config_dir: agentshub_protocol::paths::config_dir(),
             state_dir: agentshub_protocol::paths::state_dir(),
+            agy_hooks: std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join(".gemini/config/hooks.json"),
         }
     }
 
@@ -56,6 +63,7 @@ impl Config {
         Self {
             config_dir: dir.join("config"),
             state_dir: dir.join("state"),
+            agy_hooks: dir.join("agy/hooks.json"),
             ..Self::for_socket(dir.join("d.sock"), ahub_bin)
         }
     }

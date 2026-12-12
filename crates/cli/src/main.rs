@@ -79,6 +79,12 @@ enum Cmd {
     Ping,
     /// Stop the daemon and every session it runs
     Shutdown,
+    /// Precise agy status: show, install (`on`) or remove (`off`) the AgentsHub hook
+    /// in ~/.gemini/config/hooks.json
+    AgyHooks {
+        #[arg(value_parser = ["on", "off", "status"], default_value = "status")]
+        action: String,
+    },
     /// Relay an agent hook event to the daemon (called by agent hook configs)
     #[command(hide = true)]
     Hook { agent: AgentKind, event: String },
@@ -174,6 +180,21 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
         Cmd::Rm { session } => {
             let info = resolve(&client, &session).await?;
             client.request(Request::Remove { session: info.id }).await?;
+        }
+        Cmd::AgyHooks { action } => {
+            let enable = match action.as_str() {
+                "on" => Some(true),
+                "off" => Some(false),
+                _ => None,
+            };
+            match client.request(Request::AgyHooks { enable }).await? {
+                Reply::Integration { installed, path } => println!(
+                    "agy hook {} ({})",
+                    if installed { "installed" } else { "not installed" },
+                    path.display()
+                ),
+                other => bail!("unexpected reply {other:?}"),
+            }
         }
         Cmd::Ack { session } => {
             let info = resolve(&client, &session).await?;
@@ -377,7 +398,19 @@ async fn attach(client: Client, mut incoming: mpsc::Receiver<Incoming>, info: Se
 }
 
 /// Payload fields the daemon uses; tool inputs and outputs can be huge, so they are dropped.
-const HOOK_FIELDS: &[&str] = &["session_id", "message", "notification_type", "source", "tool_name", "hook_event_name", "reason"];
+const HOOK_FIELDS: &[&str] = &[
+    "session_id",
+    "message",
+    "notification_type",
+    "source",
+    "tool_name",
+    "hook_event_name",
+    "reason",
+    // agy (camelCase)
+    "conversationId",
+    "invocationNum",
+    "hookEventName",
+];
 
 /// Called by agent hooks. Silent (claude adds some hooks' stdout to the conversation
 /// and shows stderr as a hook failure), quick, and always successful: a broken relay
@@ -385,6 +418,10 @@ const HOOK_FIELDS: &[&str] = &["session_id", "message", "notification_type", "so
 fn relay_hook(agent: AgentKind, event: &str) {
     std::panic::set_hook(Box::new(|_| {}));
     let _ = std::panic::catch_unwind(|| try_relay_hook(agent, event));
+    if agent == AgentKind::Agy {
+        // agy parses hook stdout as JSON; `{}` means "no changes".
+        println!("{{}}");
+    }
 }
 
 fn try_relay_hook(agent: AgentKind, event: &str) {

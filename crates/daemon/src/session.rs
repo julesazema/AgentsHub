@@ -173,6 +173,18 @@ impl Session {
         self.info.lock().unwrap().status == SessionStatus::Exited
     }
 
+    pub fn status(&self) -> SessionStatus {
+        self.info.lock().unwrap().status
+    }
+
+    pub fn agent(&self) -> AgentKind {
+        self.info.lock().unwrap().agent
+    }
+
+    pub fn status_changed_at_ms(&self) -> u64 {
+        self.info.lock().unwrap().status_changed_at_ms
+    }
+
     pub fn is_hooked(&self) -> bool {
         self.hooked.load(Ordering::Relaxed)
     }

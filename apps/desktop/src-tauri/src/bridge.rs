@@ -4,24 +4,34 @@
 //! dies it is restarted and the UI is told to resync. Daemon traffic reaches the
 //! webview over a single IPC channel: JSON for events, raw bytes for output
 //! (16-byte session id followed by the data).
+//!
+//! The bridge also mirrors every session's state, independently of the webview, to
+//! drive desktop notifications and the tray, including while the window is hidden.
 
+use crate::{
+    notices,
+    notify::Notifier,
+    settings::{self, AppSettings},
+    tray,
+};
 use agentshub_protocol::{
     client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
-    paths, Reply, Request, SessionId,
+    paths, Event, Reply, Request, SessionId, SessionInfo,
 };
 use serde_json::json;
 use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
-    },
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tauri::{
     ipc::{Channel, InvokeResponseBody},
-    State,
+    AppHandle, Manager, State,
 };
 use tokio::sync::RwLock;
+
+const NOTIFICATION_ICON: &[u8] = include_bytes!("../icons/128x128.png");
 
 #[derive(Default)]
 pub struct Bridge(Arc<Inner>);
@@ -30,7 +40,56 @@ pub struct Bridge(Arc<Inner>);
 struct Inner {
     client: RwLock<Option<Client>>,
     channel: Mutex<Option<Channel<InvokeResponseBody>>>,
-    started: AtomicBool,
+    app: OnceLock<AppHandle>,
+    notifier: OnceLock<Notifier>,
+    settings_path: OnceLock<Option<PathBuf>>,
+    settings: Mutex<AppSettings>,
+    sessions: Mutex<HashMap<SessionId, SessionInfo>>,
+    /// The tab the user has selected in the UI.
+    active: Mutex<Option<SessionId>>,
+    tray_signature: Mutex<String>,
+}
+
+impl Bridge {
+    /// Called once from `setup`: loads settings and starts the daemon connection.
+    pub fn start(&self, app: &AppHandle) {
+        let inner = self.0.clone();
+        let _ = inner.app.set(app.clone());
+        let path = settings::path(app);
+        *inner.settings.lock().unwrap() = settings::load(path.as_deref());
+        let _ = inner.settings_path.set(path);
+
+        let icon = app.path().app_cache_dir().ok().and_then(|dir| {
+            let file = dir.join("agentshub-notification.png");
+            std::fs::create_dir_all(&dir).ok()?;
+            std::fs::write(&file, NOTIFICATION_ICON).ok()?;
+            Some(file)
+        });
+        let handle = app.clone();
+        let _ = inner.notifier.set(Notifier::new(icon, Arc::new(move |id| show_session(&handle, id))));
+
+        tauri::async_runtime::spawn(run_connection(inner));
+    }
+
+    pub fn close_to_tray(&self) -> bool {
+        self.0.settings.lock().unwrap().close_to_tray
+    }
+
+    /// The first time the window is closed to the tray, say where it went.
+    pub fn tray_hint_once(&self) {
+        let mut settings = self.0.settings.lock().unwrap();
+        if settings.tray_hint_shown {
+            return;
+        }
+        settings.tray_hint_shown = true;
+        let _ = settings::save(self.0.settings_path.get().and_then(|p| p.as_deref()), &settings);
+        if let Some(n) = self.0.notifier.get() {
+            n.info(
+                "AgentsHub is still running",
+                "Your sessions keep going. Reopen AgentsHub from its tray icon; quit from the tray menu.",
+            );
+        }
+    }
 }
 
 impl Inner {
@@ -47,6 +106,56 @@ impl Inner {
     async fn client(&self) -> Result<Client, String> {
         self.client.read().await.clone().ok_or_else(|| "not connected to agentshubd".to_string())
     }
+
+    fn replace_sessions(&self, list: Vec<SessionInfo>) {
+        *self.sessions.lock().unwrap() = list.into_iter().map(|s| (s.id, s)).collect();
+        self.refresh_tray();
+    }
+
+    /// Updates the mirror from a daemon event and raises notifications.
+    fn observe(&self, event: &Event) {
+        match event {
+            Event::SessionUpdated { session } => {
+                let prev = self.sessions.lock().unwrap().insert(session.id, session.clone());
+                self.maybe_notify(prev.as_ref(), session);
+            }
+            Event::SessionRemoved { id } => {
+                self.sessions.lock().unwrap().remove(id);
+            }
+            Event::Sessions { sessions } => {
+                self.replace_sessions(sessions.clone());
+                return;
+            }
+            Event::OutputReset { .. } => return,
+        }
+        self.refresh_tray();
+    }
+
+    fn maybe_notify(&self, prev: Option<&SessionInfo>, next: &SessionInfo) {
+        let Some(notice) = notices::notice_for(prev, next) else { return };
+        if !notices::allowed(&notice, &self.settings.lock().unwrap()) || self.user_is_looking_at(next.id) {
+            return;
+        }
+        let (title, body) = notices::text(&notice, next);
+        if let Some(n) = self.notifier.get() {
+            n.show(next.id, title, body);
+        }
+    }
+
+    fn user_is_looking_at(&self, id: SessionId) -> bool {
+        let Some(window) = self.app.get().and_then(|app| app.get_webview_window("main")) else {
+            return false;
+        };
+        window.is_visible().unwrap_or(false)
+            && window.is_focused().unwrap_or(false)
+            && *self.active.lock().unwrap() == Some(id)
+    }
+
+    fn refresh_tray(&self) {
+        let Some(app) = self.app.get() else { return };
+        let sessions: Vec<SessionInfo> = self.sessions.lock().unwrap().values().cloned().collect();
+        tray::update(app, &sessions, &mut self.tray_signature.lock().unwrap());
+    }
 }
 
 async fn run_connection(inner: Arc<Inner>) {
@@ -56,14 +165,19 @@ async fn run_connection(inner: Arc<Inner>) {
             Ok((client, mut incoming)) => {
                 backoff = Duration::from_millis(250);
                 let version = client.daemon_version.clone();
+                if let Ok(list) = client.list().await {
+                    inner.replace_sessions(list);
+                }
                 *inner.client.write().await = Some(client);
                 inner.emit_json(json!({ "kind": "daemon_connected", "version": version }));
                 while let Some(msg) = incoming.recv().await {
                     match msg {
-                        Incoming::Event(event) => match serde_json::to_value(&event) {
-                            Ok(value) => inner.emit_json(value),
-                            Err(_) => continue,
-                        },
+                        Incoming::Event(event) => {
+                            inner.observe(&event);
+                            if let Ok(value) = serde_json::to_value(&event) {
+                                inner.emit_json(value);
+                            }
+                        }
                         Incoming::Output { session, data } => {
                             let mut body = Vec::with_capacity(16 + data.len());
                             body.extend_from_slice(session.as_bytes());
@@ -73,6 +187,7 @@ async fn run_connection(inner: Arc<Inner>) {
                     }
                 }
                 *inner.client.write().await = None;
+                inner.replace_sessions(Vec::new());
                 inner.emit_json(json!({ "kind": "daemon_disconnected" }));
             }
             // A daemon from another version is running: the user decides when to restart it.
@@ -86,14 +201,40 @@ async fn run_connection(inner: Arc<Inner>) {
     }
 }
 
-/// Registers the webview's channel (again after a reload) and starts the connection once.
+pub fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Brings the window up on `id` (notification click, tray menu).
+pub fn show_session(app: &AppHandle, id: SessionId) {
+    show_main(app);
+    let bridge = app.state::<Bridge>();
+    *bridge.0.active.lock().unwrap() = Some(id);
+    bridge.0.emit_json(json!({ "kind": "activate_session", "id": id }));
+}
+
+pub fn on_tray_menu(app: &AppHandle, id: &str) {
+    match id {
+        "show" => show_main(app),
+        "quit" => app.exit(0),
+        other => {
+            if let Some(session) = other.strip_prefix("session:").and_then(|s| s.parse().ok()) {
+                show_session(app, session);
+            }
+        }
+    }
+}
+
+/// Registers the webview's channel (again after a reload).
 #[tauri::command]
 pub async fn subscribe(bridge: State<'_, Bridge>, channel: Channel<InvokeResponseBody>) -> Result<(), String> {
     let inner = bridge.0.clone();
     *inner.channel.lock().unwrap() = Some(channel);
-    if !inner.started.swap(true, Ordering::SeqCst) {
-        tauri::async_runtime::spawn(run_connection(inner.clone()));
-    } else if let Ok(client) = inner.client().await {
+    if let Ok(client) = inner.client().await {
         inner.emit_json(json!({ "kind": "daemon_connected", "version": client.daemon_version }));
     }
     Ok(())
@@ -116,4 +257,22 @@ pub async fn send_input(bridge: State<'_, Bridge>, session: SessionId, data: Str
 #[tauri::command]
 pub async fn restart_daemon() -> Result<(), String> {
     terminate_daemon(&paths::socket_path()).await.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// The UI's selected tab: no notification for it while the window has focus.
+#[tauri::command]
+pub fn set_active_session(bridge: State<'_, Bridge>, session: Option<SessionId>) {
+    *bridge.0.active.lock().unwrap() = session;
+}
+
+#[tauri::command]
+pub fn get_settings(bridge: State<'_, Bridge>) -> AppSettings {
+    bridge.0.settings.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn set_settings(bridge: State<'_, Bridge>, settings: AppSettings) -> Result<AppSettings, String> {
+    settings::save(bridge.0.settings_path.get().and_then(|p| p.as_deref()), &settings)?;
+    *bridge.0.settings.lock().unwrap() = settings.clone();
+    Ok(settings)
 }

@@ -53,6 +53,7 @@ export function Palette() {
         run: () => void quickLaunch(p),
       })),
       { id: "profiles", label: "Edit launch profiles…", run: () => useApp.setState({ profilesOpen: true }) },
+      { id: "settings", label: "Settings…", hint: "notifications, tray, agy", run: () => useApp.setState({ settingsOpen: true }) },
       { id: "attention", label: "Go to next session needing attention", hint: "Ctrl+Shift+J", run: nextAttention },
       { id: "next", label: "Next tab", hint: "Ctrl+Tab", run: () => cycleTabs(1) },
       { id: "prev", label: "Previous tab", hint: "Ctrl+Shift+Tab", run: () => cycleTabs(-1) },

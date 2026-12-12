@@ -1,6 +1,6 @@
 //! Session status: precise from agent hooks when available, heuristic otherwise.
 
-use crate::{hub::Hub, session::Session};
+use crate::{hub::Hub, now_ms, session::Session};
 use agentshub_protocol::{AgentKind, SessionStatus};
 use std::{
     sync::Arc,
@@ -11,24 +11,37 @@ use std::{
 const QUIET: Duration = Duration::from_millis(2500);
 /// Output this soon after a keystroke is treated as echo, not agent activity.
 const ECHO_WINDOW: Duration = Duration::from_millis(400);
+/// agy has no hook for permission prompts. A hooked agy turn whose terminal stays
+/// silent this long (no spinner) is taken to be waiting for the user.
+const AGY_PROMPT_QUIET: Duration = Duration::from_secs(4);
+pub const AGY_PROMPT_DETAIL: &str = "Probably waiting for your approval";
 
 pub fn on_output(s: &Session) {
     let now = Instant::now();
-    let start_working = {
+    let (echo, start_working) = {
         let mut a = s.activity.lock().unwrap();
         a.last_output = now;
-        if s.is_hooked() || a.last_input.is_some_and(|t| now.duration_since(t) < ECHO_WINDOW) || a.working_since.is_some() {
-            false
-        } else {
+        let echo = a.last_input.is_some_and(|t| now.duration_since(t) < ECHO_WINDOW);
+        let start = !s.is_hooked() && !echo && a.working_since.is_none();
+        if start {
             a.working_since = Some(now);
-            true
         }
+        (echo, start)
     };
     if start_working {
         s.update(|i| {
             if matches!(i.status, SessionStatus::Starting | SessionStatus::Idle | SessionStatus::Waiting) {
                 i.status = SessionStatus::Working;
                 i.detail = None;
+            }
+        });
+    } else if !echo && s.is_hooked() && s.agent() == AgentKind::Agy && s.status() == SessionStatus::Waiting {
+        // The silent "prompt" ended: the turn goes on.
+        s.update(|i| {
+            if i.status == SessionStatus::Waiting && i.detail.as_deref() == Some(AGY_PROMPT_DETAIL) {
+                i.status = SessionStatus::Working;
+                i.detail = None;
+                i.attention = false;
             }
         });
     }
@@ -43,12 +56,20 @@ pub fn on_input(s: &Session) {
     s.update(|i| i.attention = false);
 }
 
-/// Heuristic: a working phase ends after `QUIET`. It only asks for attention when the
-/// user had typed something since the last idle, so startup output doesn't notify.
 fn tick(s: &Session, now: Instant) {
-    if s.is_hooked() || s.is_exited() {
+    if s.is_exited() {
         return;
     }
+    if s.is_hooked() {
+        tick_hooked_agy(s, now);
+    } else {
+        tick_heuristic(s, now);
+    }
+}
+
+/// Heuristic: a working phase ends after `QUIET`. It only asks for attention when the
+/// user had typed something since the last idle, so startup output doesn't notify.
+fn tick_heuristic(s: &Session, now: Instant) {
     let attention = {
         let mut a = s.activity.lock().unwrap();
         match a.working_since {
@@ -67,6 +88,23 @@ fn tick(s: &Session, now: Instant) {
     });
 }
 
+fn tick_hooked_agy(s: &Session, now: Instant) {
+    if s.agent() != AgentKind::Agy || s.status() != SessionStatus::Working {
+        return;
+    }
+    let quiet_output = now.duration_since(s.activity.lock().unwrap().last_output) >= AGY_PROMPT_QUIET;
+    let working_for = Duration::from_millis(now_ms().saturating_sub(s.status_changed_at_ms()));
+    if quiet_output && working_for >= AGY_PROMPT_QUIET {
+        s.update(|i| {
+            if i.status == SessionStatus::Working {
+                i.status = SessionStatus::Waiting;
+                i.attention = true;
+                i.detail = Some(AGY_PROMPT_DETAIL.into());
+            }
+        });
+    }
+}
+
 pub async fn run_ticker(hub: Arc<Hub>) {
     let mut interval = tokio::time::interval(Duration::from_millis(500));
     loop {
@@ -78,40 +116,41 @@ pub async fn run_ticker(hub: Arc<Hub>) {
     }
 }
 
-/// Applies an agent hook event. Event names follow Claude Code's hooks; agy uses the
-/// same names for the events it shares.
+fn set_working(s: &Session, new_turn: bool) {
+    s.update(|i| {
+        if i.status == SessionStatus::Exited {
+            return;
+        }
+        if new_turn || i.status == SessionStatus::Waiting {
+            i.attention = false; // a new prompt, or the user answered the prompt
+        }
+        i.status = SessionStatus::Working;
+        i.detail = None;
+    });
+}
+
+/// Applies an agent hook event. claude and agy share event names for the events
+/// used here; agy's payload keys are camelCase.
 pub fn on_hook(s: &Session, _agent: AgentKind, event: &str, payload: &serde_json::Value) {
     s.set_hooked();
     let text = |key: &str| payload.get(key).and_then(|v| v.as_str()).map(str::to_owned);
     match event {
         "SessionStart" => {
-            let agent_sid = text("session_id");
+            let conversation = text("session_id").or_else(|| text("conversationId"));
             s.update(|i| {
-                if agent_sid.is_some() {
-                    i.agent_session_id = agent_sid;
+                if conversation.is_some() {
+                    i.agent_session_id = conversation;
                 }
                 if i.status == SessionStatus::Starting {
                     i.status = SessionStatus::Idle;
                 }
             });
         }
-        "UserPromptSubmit" => s.update(|i| {
-            if i.status != SessionStatus::Exited {
-                i.status = SessionStatus::Working;
-                i.attention = false;
-                i.detail = None;
-            }
-        }),
-        "PreToolUse" | "PostToolUse" => s.update(|i| {
-            if i.status == SessionStatus::Waiting {
-                i.attention = false; // the user answered the prompt
-            }
-            if i.status != SessionStatus::Exited {
-                i.status = SessionStatus::Working;
-                i.detail = None;
-            }
-        }),
-        // Mid-turn notifications are permission prompts; at the prompt it's the
+        "UserPromptSubmit" => set_working(s, true),
+        // agy: before every model call; call 0 starts a turn.
+        "PreInvocation" => set_working(s, payload.get("invocationNum").and_then(|v| v.as_u64()) == Some(0)),
+        "PreToolUse" | "PostToolUse" => set_working(s, false),
+        // claude: mid-turn notifications are permission prompts; at the prompt it's the
         // "still waiting for input" reminder, which needs no status change.
         "Notification" => {
             let message = text("message");

@@ -22,7 +22,7 @@ cargo build -p agentshubd -p ahub     # the app starts target/debug/agentshubd i
 cd apps/desktop && npm install && npx tauri dev
 ```
 
-Closing the window leaves the sessions running; the next launch reattaches to them. If the window stays blank on Wayland, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 npx tauri dev`.
+Closing the window keeps AgentsHub in the tray (configurable in Settings); quitting from the tray menu leaves the sessions running in the daemon, and the next launch reattaches to them. Desktop notifications tell you when an agent finishes or waits for you; click one to open the session. If the window stays blank on Wayland, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 npx tauri dev`.
 
 ## CLI (`ahub`)
 
@@ -40,6 +40,7 @@ ahub send <session> "run the tests"
 ahub tail <session>               # print recent output without attaching
 ahub kill <session> && ahub rm <session>
 ahub shutdown                     # stop the daemon and all sessions (e.g. after an upgrade)
+ahub agy-hooks on|off|status      # precise agy status via ~/.gemini/config/hooks.json (opt-in)
 ```
 
 ## Profiles

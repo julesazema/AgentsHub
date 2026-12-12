@@ -619,3 +619,76 @@ button.danger-link {
 button.danger-link:disabled {
   color: var(--muted);
 }
+
+/* Settings */
+.tabbar-spacer {
+  flex: 1;
+}
+.tab-settings {
+  align-self: center;
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+}
+.tab-settings:hover {
+  color: var(--text);
+}
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.settings section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.settings p {
+  margin: 0;
+  line-height: 1.5;
+}
+.settings code {
+  font-size: 11px;
+}
+.settings-indent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 24px;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.toggle input {
+  width: auto;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.toggle.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.toggle-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}

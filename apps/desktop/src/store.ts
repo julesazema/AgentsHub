@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { listProfiles, listSessions, request } from "./daemon";
+import { listProfiles, listSessions, request, setActiveSession } from "./daemon";
 import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
 
 export type Connection = "connecting" | "connected" | "disconnected" | "outdated";
@@ -28,6 +28,7 @@ interface AppState {
   profilesError: string | null;
   launcherOpen: boolean;
   profilesOpen: boolean;
+  settingsOpen: boolean;
   paletteOpen: boolean;
   renaming: SessionId | null;
   confirm: ConfirmRequest | null;
@@ -64,6 +65,7 @@ export const useApp = create<AppState>((set, get) => ({
   profilesError: null,
   launcherOpen: false,
   profilesOpen: false,
+  settingsOpen: false,
   paletteOpen: false,
   renaming: null,
   confirm: null,
@@ -119,6 +121,9 @@ export const useApp = create<AppState>((set, get) => ({
       }
       case "output_reset":
         break; // handled by the terminal sink
+      case "activate_session":
+        if (e.id in get().sessions) set({ active: e.id });
+        break;
     }
   },
 
@@ -139,9 +144,13 @@ export const useApp = create<AppState>((set, get) => ({
   },
 }));
 
-// Persist tab order and selection.
+// Persist tab order and selection; tell the bridge which tab is in view (no
+// notifications for it while the window has focus).
 useApp.subscribe((s, prev) => {
   if (s.order !== prev.order || s.active !== prev.active) {
     localStorage.setItem(TABS_KEY, JSON.stringify({ order: s.order, active: s.active }));
+  }
+  if (s.active !== prev.active || s.epoch !== prev.epoch) {
+    setActiveSession(s.active).catch(() => {});
   }
 });

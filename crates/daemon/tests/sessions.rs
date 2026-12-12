@@ -350,3 +350,65 @@ async fn shutdown_request_stops_the_daemon() {
     // The session was hung up.
     w.until_info("exit", s.id, |i| i.status == SessionStatus::Exited).await;
 }
+
+#[tokio::test]
+async fn agy_hooks_give_status_and_detect_silent_prompts() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    // A fake `agy` first on the session's PATH: silent until it reads a line (like a
+    // permission prompt), then busy (like a spinner).
+    let bin = d.dir.path().join("fake-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let fake = bin.join("agy");
+    std::fs::write(&fake, "#!/bin/sh\nread x\nwhile true; do echo spin; sleep 0.3; done\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut spec = LaunchSpec::new(AgentKind::Agy, d.dir.path());
+    spec.env.insert("PATH".into(), format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()));
+    let s = client.create(spec).await.unwrap();
+    assert_eq!(s.argv[0], "agy");
+    client.attach(s.id, 80, 24, false).await.unwrap();
+
+    let hook = |event: &str, payload: serde_json::Value| Request::Hook {
+        session: s.id,
+        agent: AgentKind::Agy,
+        event: event.into(),
+        payload,
+    };
+    client.request(hook("SessionStart", json!({"conversationId": "conv-agy"}))).await.unwrap();
+    let i = w.until_info("idle", s.id, |i| i.status == SessionStatus::Idle).await;
+    assert_eq!(i.agent_session_id.as_deref(), Some("conv-agy"));
+
+    client.request(hook("PreInvocation", json!({"invocationNum": 0}))).await.unwrap();
+    w.until_info("working", s.id, |i| i.status == SessionStatus::Working).await;
+    // Silent mid-turn: taken as a permission prompt.
+    let i = w.until_info("silent prompt", s.id, |i| i.status == SessionStatus::Waiting).await;
+    assert!(i.attention);
+    assert!(i.detail.as_deref().unwrap_or_default().contains("approval"));
+
+    // The user answers; output resumes; the turn goes on.
+    client.send_input(s.id, Bytes::from_static(b"y\r")).await.unwrap();
+    let i = w.until_info("working after answer", s.id, |i| i.status == SessionStatus::Working).await;
+    assert!(!i.attention);
+
+    client.request(hook("Stop", json!({}))).await.unwrap();
+    let i = w.until_info("done", s.id, |i| i.status == SessionStatus::Idle).await;
+    assert!(i.attention);
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn agy_hooks_request_installs_into_configured_file() {
+    let d = TestDaemon::start().await;
+    let (client, _w) = d.connect().await;
+    let installed = |r: Reply| match r {
+        Reply::Integration { installed, .. } => installed,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert!(!installed(client.request(Request::AgyHooks { enable: None }).await.unwrap()));
+    assert!(installed(client.request(Request::AgyHooks { enable: Some(true) }).await.unwrap()));
+    assert!(d.dir.path().join("agy/hooks.json").exists());
+    assert!(!installed(client.request(Request::AgyHooks { enable: Some(false) }).await.unwrap()));
+    d.stop().await;
+}
