@@ -1,6 +1,6 @@
 //! One task per connected client.
 
-use crate::{hub::Hub, session::Session, status};
+use crate::{hub::Hub, profiles, recent, session::Session, status};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
     ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, PROTOCOL_VERSION,
@@ -116,7 +116,7 @@ async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
     result
 }
 
-fn dispatch(hub: &Hub, request: Request) -> Result<Reply> {
+fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
     Ok(match request {
         Request::ListSessions => Reply::Sessions { sessions: hub.list() },
         Request::Create { spec } => Reply::Session { session: hub.create(spec)? },
@@ -148,6 +148,19 @@ fn dispatch(hub: &Hub, request: Request) -> Result<Reply> {
         }
         Request::Hook { session, agent, event, payload } => {
             status::on_hook(&*hub.get(session)?, agent, &event, &payload);
+            Reply::Ok
+        }
+        Request::ListProfiles => Reply::Profiles { profiles: profiles::load(&hub.cfg)? },
+        Request::SaveProfiles { profiles } => Reply::Profiles { profiles: profiles::save(&hub.cfg, profiles)? },
+        Request::RecentDirs => Reply::Dirs { dirs: recent::load(&hub.cfg) },
+        Request::Shutdown => {
+            tracing::info!("shutdown requested by a client");
+            // Leave time for the reply to go out.
+            let hub = hub.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                hub.shutdown.notify_one();
+            });
             Reply::Ok
         }
     })

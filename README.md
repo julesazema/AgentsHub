@@ -32,11 +32,33 @@ The daemon starts automatically on first use (log: `~/.local/state/agentshub/dae
 ahub new claude -a                # start claude here and attach (Ctrl+] detaches)
 ahub new agy -C ~/code/x          # start agy in another folder, in the background
 ahub new shell -- htop            # any command
+ahub new -p "Opus plan" -a        # start from a saved profile
+ahub profiles                     # list profiles (~/.config/agentshub/profiles.toml)
 ahub ls                           # status; `*` = needs your attention
 ahub attach <id-prefix|name>
 ahub send <session> "run the tests"
 ahub tail <session>               # print recent output without attaching
 ahub kill <session> && ahub rm <session>
+ahub shutdown                     # stop the daemon and all sessions (e.g. after an upgrade)
+```
+
+## Profiles
+
+`~/.config/agentshub/profiles.toml` holds the launch profiles. You can edit them in the app (New session → Edit profiles…) or by hand:
+
+```toml
+[[profile]]
+name = "Opus plan"
+agent = "claude"          # claude | agy | custom
+model = "opus"            # passed as --model
+args = ["--permission-mode", "plan"]
+
+[[profile]]
+name = "htop"
+agent = "custom"
+command = ["htop"]
+[profile.env]
+TERM = "xterm-256color"
 ```
 
 claude sessions report their status through per-session hooks (`claude --settings`); your own Claude settings are never modified. Other agents use output heuristics.

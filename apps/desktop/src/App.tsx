@@ -6,6 +6,7 @@ import { focusTerminal } from "./terminals";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Launcher } from "./components/Launcher";
 import { Palette } from "./components/Palette";
+import { ProfilesEditor } from "./components/ProfilesEditor";
 import { EmptyState, ExitedBanner } from "./components/Placeholders";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
@@ -38,6 +39,7 @@ export function App() {
   const sessions = useApp((s) => s.sessions);
   const active = useApp((s) => s.active);
   const launcherOpen = useApp((s) => s.launcherOpen);
+  const profilesOpen = useApp((s) => s.profilesOpen);
   const paletteOpen = useApp((s) => s.paletteOpen);
   const confirmOpen = useApp((s) => s.confirm !== null);
   const renaming = useApp((s) => s.renaming !== null);
@@ -52,8 +54,8 @@ export function App() {
 
   // Give the keyboard back to the terminal when overlays close.
   useEffect(() => {
-    if (!launcherOpen && !paletteOpen && !confirmOpen && !renaming) focusTerminal(active);
-  }, [launcherOpen, paletteOpen, confirmOpen, renaming, active]);
+    if (!launcherOpen && !profilesOpen && !paletteOpen && !confirmOpen && !renaming) focusTerminal(active);
+  }, [launcherOpen, profilesOpen, paletteOpen, confirmOpen, renaming, active]);
 
   const activeInfo = active ? sessions[active] : undefined;
   const tabs = order.filter((id) => sessions[id]);
@@ -70,6 +72,7 @@ export function App() {
       </main>
       <StatusBar />
       {launcherOpen && <Launcher />}
+      {profilesOpen && <ProfilesEditor />}
       {paletteOpen && <Palette />}
       <ConfirmDialog />
     </div>

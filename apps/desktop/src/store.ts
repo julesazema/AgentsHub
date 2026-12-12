@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import { listSessions, request } from "./daemon";
-import type { BridgeEvent, SessionId, SessionInfo } from "./protocol";
+import { listProfiles, listSessions, request } from "./daemon";
+import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
 
-export type Connection = "connecting" | "connected" | "disconnected";
+export type Connection = "connecting" | "connected" | "disconnected" | "outdated";
 
 export interface ConfirmRequest {
   title: string;
@@ -23,7 +23,11 @@ interface AppState {
   active: SessionId | null;
   /** Sessions closed from the UI: removed from the daemon once they have exited. */
   closing: SessionId[];
+  /** Launch profiles, as stored by the daemon. */
+  profiles: Profile[];
+  profilesError: string | null;
   launcherOpen: boolean;
+  profilesOpen: boolean;
   paletteOpen: boolean;
   renaming: SessionId | null;
   confirm: ConfirmRequest | null;
@@ -56,7 +60,10 @@ export const useApp = create<AppState>((set, get) => ({
   order: saved.order,
   active: saved.active,
   closing: [],
+  profiles: [],
+  profilesError: null,
   launcherOpen: false,
+  profilesOpen: false,
   paletteOpen: false,
   renaming: null,
   confirm: null,
@@ -68,12 +75,18 @@ export const useApp = create<AppState>((set, get) => ({
       case "daemon_connected":
         set((s) => ({ connection: "connected", daemonVersion: e.version, connectionError: null, epoch: s.epoch + 1 }));
         listSessions().then(get().setSessions).catch(() => {});
+        listProfiles()
+          .then((profiles) => set({ profiles, profilesError: null }))
+          .catch((err) => set({ profilesError: String(err) }));
         break;
       case "daemon_disconnected":
         set({ connection: "disconnected" });
         break;
       case "daemon_error":
         set({ connection: "disconnected", connectionError: e.message });
+        break;
+      case "daemon_outdated":
+        set({ connection: "outdated", connectionError: e.message });
         break;
       case "sessions":
         get().setSessions(e.sessions);

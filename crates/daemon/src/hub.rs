@@ -1,5 +1,5 @@
 use crate::{
-    agents,
+    agents, recent,
     session::{Session, SpawnArgs},
     Config,
 };
@@ -8,7 +8,7 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use std::{
     collections::HashMap,
     os::unix::fs::DirBuilderExt,
-    sync::{Arc, RwLock},
+    sync::{Arc, Mutex, RwLock},
 };
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -18,12 +18,16 @@ pub struct Hub {
     pub cfg: Config,
     pub events: broadcast::Sender<Event>,
     sessions: RwLock<HashMap<SessionId, Arc<Session>>>,
+    /// Serializes read-modify-write of the recent folders file.
+    recent: Mutex<()>,
+    /// Signalled by a `Shutdown` request.
+    pub shutdown: tokio::sync::Notify,
 }
 
 impl Hub {
     pub fn new(cfg: Config) -> Arc<Self> {
         let (events, _) = broadcast::channel(4096);
-        Arc::new(Self { cfg, events, sessions: RwLock::default() })
+        Arc::new(Self { cfg, events, sessions: RwLock::default(), recent: Mutex::new(()), shutdown: tokio::sync::Notify::new() })
     }
 
     pub fn all(&self) -> Vec<Arc<Session>> {
@@ -72,6 +76,7 @@ impl Hub {
                     hooked: p.hooked,
                     ring_capacity: self.cfg.ring_capacity,
                     dir: dir.clone(),
+                    spec: LaunchSpec { cwd: cwd.clone(), ..spec.clone() },
                 },
                 self.events.clone(),
             )
@@ -85,6 +90,10 @@ impl Hub {
         };
         let info = session.info();
         self.sessions.write().unwrap().insert(id, session);
+        let _guard = self.recent.lock().unwrap();
+        if let Err(e) = recent::touch(&self.cfg, &cwd) {
+            tracing::warn!("could not record recent folder: {e:#}");
+        }
         Ok(info)
     }
 

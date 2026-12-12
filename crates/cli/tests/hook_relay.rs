@@ -32,8 +32,8 @@ fn assert_silent_success(out: &std::process::Output) {
 #[tokio::test(flavor = "multi_thread")]
 async fn hook_binary_updates_status_silently() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("d.sock");
-    let cfg = agentshubd::Config::for_socket(socket.clone(), env!("CARGO_BIN_EXE_ahub").into());
+    let cfg = agentshubd::Config::in_dir(dir.path(), env!("CARGO_BIN_EXE_ahub").into());
+    let socket = cfg.socket.clone();
     tokio::spawn(agentshubd::run(cfg, std::future::pending()));
     let deadline = Instant::now() + Duration::from_secs(5);
     while !socket.exists() {

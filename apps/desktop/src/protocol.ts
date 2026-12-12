@@ -12,6 +12,7 @@ export interface LaunchSpec {
   args?: string[];
   env?: Record<string, string>;
   resume?: string | null;
+  profile?: string | null;
   cols?: number;
   rows?: number;
 }
@@ -32,6 +33,22 @@ export interface SessionInfo {
   status_changed_at_ms: number;
   cols: number;
   rows: number;
+  spec: LaunchSpec;
+}
+
+export interface Profile {
+  name: string;
+  agent: AgentKind;
+  model?: string | null;
+  args?: string[];
+  command?: string[];
+  env?: Record<string, string>;
+}
+
+export interface RecentDir {
+  path: string;
+  last_used_ms: number;
+  uses: number;
 }
 
 export type Request =
@@ -43,12 +60,17 @@ export type Request =
   | { method: "kill"; params: { session: SessionId } }
   | { method: "remove"; params: { session: SessionId } }
   | { method: "rename"; params: { session: SessionId; name: string } }
-  | { method: "ack"; params: { session: SessionId } };
+  | { method: "ack"; params: { session: SessionId } }
+  | { method: "list_profiles" }
+  | { method: "save_profiles"; params: { profiles: Profile[] } }
+  | { method: "recent_dirs" };
 
 export type Reply =
   | { kind: "ok" }
   | { kind: "sessions"; sessions: SessionInfo[] }
   | { kind: "session"; session: SessionInfo }
+  | { kind: "profiles"; profiles: Profile[] }
+  | { kind: "dirs"; dirs: RecentDir[] }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =
@@ -62,7 +84,17 @@ export type BridgeEvent =
   | DaemonEvent
   | { kind: "daemon_connected"; version: string }
   | { kind: "daemon_disconnected" }
-  | { kind: "daemon_error"; message: string };
+  | { kind: "daemon_error"; message: string }
+  | { kind: "daemon_outdated"; message: string };
+
+/** Same result as `Profile::launch_spec` in crates/protocol. */
+export function profileSpec(p: Profile, cwd: string, extraArgs: string[] = []): LaunchSpec {
+  const spec: LaunchSpec = { agent: p.agent, cwd, profile: p.name, env: { ...(p.env ?? {}) }, args: [] };
+  if (p.agent === "custom") spec.command = [...(p.command ?? [])];
+  else if (p.model?.trim()) spec.args!.push("--model", p.model.trim());
+  spec.args!.push(...(p.args ?? []), ...extraArgs);
+  return spec;
+}
 
 export const AGENT_LABEL: Record<AgentKind, string> = {
   claude: "Claude",

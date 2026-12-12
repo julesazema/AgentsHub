@@ -1,28 +1,18 @@
 // User-level operations shared by shortcuts, the palette and the UI.
 
-import { createSession, request } from "./daemon";
-import type { AgentKind, LaunchSpec, SessionId } from "./protocol";
+import { createSession, recentDirs, request } from "./daemon";
+import { profileSpec, type LaunchSpec, type Profile, type SessionId } from "./protocol";
 import { useApp } from "./store";
 
-const RECENT_KEY = "agentshub.recentDirs";
+const LAST_PROFILE_KEY = "agentshub.lastProfile";
 
-export function recentDirs(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(v) ? v : [];
-  } catch {
-    return [];
-  }
-}
-
-function rememberDir(dir: string) {
-  const next = [dir, ...recentDirs().filter((d) => d !== dir)].slice(0, 10);
-  localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+export function lastProfileName(): string | null {
+  return localStorage.getItem(LAST_PROFILE_KEY);
 }
 
 export async function launch(spec: LaunchSpec): Promise<void> {
   const info = await createSession(spec);
-  rememberDir(info.cwd);
+  if (spec.profile) localStorage.setItem(LAST_PROFILE_KEY, spec.profile);
   useApp.setState((s) => ({
     sessions: { ...s.sessions, [info.id]: s.sessions[info.id] ?? info },
     order: s.order.includes(info.id) ? s.order : [...s.order, info.id],
@@ -31,14 +21,14 @@ export async function launch(spec: LaunchSpec): Promise<void> {
   }));
 }
 
-/** Quick start: same agent in the most recent folder. */
-export function quickLaunch(agent: AgentKind) {
-  const cwd = recentDirs()[0];
-  if (!cwd) {
+/** Starts `profile` in the most recently used folder (or opens the launcher). */
+export async function quickLaunch(profile: Profile) {
+  const dirs = await recentDirs().catch(() => []);
+  if (dirs.length === 0) {
     useApp.setState({ launcherOpen: true });
     return;
   }
-  launch({ agent, cwd }).catch((e) => console.error(e));
+  await launch(profileSpec(profile, dirs[0].path)).catch((e) => console.error(e));
 }
 
 export function activeId(): SessionId | null {
@@ -74,11 +64,8 @@ export function closeSession(id: SessionId | null = activeId()) {
   if (!info) return;
   const finish = () => {
     useApp.setState((s) => ({ closing: [...s.closing, id] }));
-    if (info.status === "exited") {
-      request({ method: "remove", params: { session: id } }).catch(() => {});
-    } else {
-      request({ method: "kill", params: { session: id } }).catch(() => {});
-    }
+    const method = info.status === "exited" ? "remove" : "kill";
+    request({ method, params: { session: id } }).catch(() => {});
   };
   if (info.status === "exited") {
     finish();
@@ -94,14 +81,26 @@ export function closeSession(id: SessionId | null = activeId()) {
   });
 }
 
-/** Starts an exited session again, resuming the conversation when the agent's id is known. */
+/**
+ * Starts an exited session again with the same settings, resuming the agent's
+ * conversation when its id is known. The new session replaces the old tab.
+ */
 export function restartSession(id: SessionId) {
   const info = useApp.getState().sessions[id];
   if (!info) return;
-  const spec: LaunchSpec = { agent: info.agent, cwd: info.cwd, name: info.name };
-  if (info.agent === "custom") spec.command = info.argv;
-  if (info.agent_session_id) spec.resume = info.agent_session_id;
+  const spec: LaunchSpec = { ...info.spec, name: info.name, resume: info.agent_session_id ?? null };
+  const at = useApp.getState().order.indexOf(id);
   launch(spec)
-    .then(() => request({ method: "remove", params: { session: id } }))
+    .then(() => {
+      // Put the new tab where the old one was.
+      useApp.setState((s) => {
+        const fresh = s.active;
+        if (!fresh || at < 0) return {};
+        const order = s.order.filter((x) => x !== fresh);
+        order.splice(at, 0, fresh);
+        return { order };
+      });
+      return request({ method: "remove", params: { session: id } });
+    })
     .catch((e) => console.error(e));
 }

@@ -1,49 +1,50 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { launch, recentDirs } from "../actions";
-import { AGENT_LABEL, type AgentKind, type LaunchSpec } from "../protocol";
+import { launch, lastProfileName } from "../actions";
+import { joinArgs, splitArgs } from "../args";
+import { recentDirs } from "../daemon";
+import { AGENT_LABEL, profileSpec, type LaunchSpec, type Profile, type RecentDir } from "../protocol";
 import { useApp } from "../store";
 import { Modal } from "./Modal";
 
-const AGENTS: AgentKind[] = ["claude", "agy", "custom"];
+function commandPreview(spec: LaunchSpec): string {
+  const program = spec.agent === "custom" ? (spec.command?.length ? [] : ["$SHELL"]) : [spec.agent];
+  const parts = [...program, ...(spec.command ?? []), ...(spec.args ?? [])];
+  return joinArgs(parts.filter((p) => p !== undefined));
+}
 
-/** Splits a command line on whitespace, honoring single and double quotes. */
-export function splitArgs(line: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let quote: string | null = null;
-  let any = false;
-  for (const ch of line) {
-    if (quote) {
-      if (ch === quote) quote = null;
-      else cur += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-      any = true;
-    } else if (/\s/.test(ch)) {
-      if (cur || any) out.push(cur);
-      cur = "";
-      any = false;
-    } else {
-      cur += ch;
-    }
-  }
-  if (cur || any) out.push(cur);
-  return out;
+function shortPath(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? path;
 }
 
 export function Launcher() {
-  const recents = useMemo(recentDirs, []);
-  const [agent, setAgent] = useState<AgentKind>(() => (localStorage.getItem("agentshub.lastAgent") as AgentKind) || "claude");
-  const [cwd, setCwd] = useState(recents[0] ?? "");
+  const profiles = useApp((s) => s.profiles);
+  const profilesError = useApp((s) => s.profilesError);
+  const [selected, setSelected] = useState(() => {
+    const last = lastProfileName();
+    return Math.max(0, profiles.findIndex((p) => p.name === last));
+  });
+  const [dirs, setDirs] = useState<RecentDir[]>([]);
+  const [cwd, setCwd] = useState("");
   const [name, setName] = useState("");
-  const [args, setArgs] = useState("");
+  const [extra, setExtra] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const cwdInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => cwdInput.current?.focus(), []);
+  useEffect(() => {
+    recentDirs()
+      .then((d) => {
+        setDirs(d);
+        setCwd((current) => current || d[0]?.path || "");
+      })
+      .catch(() => {});
+    cwdInput.current?.focus();
+  }, []);
 
+  const profile: Profile | undefined = profiles[Math.min(selected, profiles.length - 1)];
+  const spec = profile ? profileSpec(profile, cwd.trim(), splitArgs(extra)) : null;
   const close = () => useApp.setState({ launcherOpen: false });
 
   const browse = async () => {
@@ -52,22 +53,29 @@ export function Launcher() {
   };
 
   const submit = async () => {
-    if (!cwd.trim()) {
+    if (!spec) return;
+    if (!spec.cwd) {
       setError("Choose a folder.");
       return;
     }
-    const spec: LaunchSpec = { agent, cwd: cwd.trim(), name: name.trim() || null };
-    const parsed = splitArgs(args);
-    if (agent === "custom") spec.command = parsed;
-    else spec.args = parsed;
     setBusy(true);
     setError(null);
     try {
-      localStorage.setItem("agentshub.lastAgent", agent);
-      await launch(spec);
+      await launch({ ...spec, name: name.trim() || null });
     } catch (e) {
       setError(String(e));
       setBusy(false);
+    }
+  };
+
+  // Alt+1…9 picks a profile from anywhere in the dialog.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
+      const n = Number(e.code.slice(5)) - 1;
+      if (n < profiles.length) {
+        e.preventDefault();
+        setSelected(n);
+      }
     }
   };
 
@@ -75,25 +83,37 @@ export function Launcher() {
     <Modal title="New session" onClose={close}>
       <form
         className="launcher"
+        onKeyDown={onKeyDown}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
       >
-        <div className="segmented" role="radiogroup" aria-label="Agent">
-          {AGENTS.map((a, i) => (
-            <button
-              key={a}
-              type="button"
-              role="radio"
-              aria-checked={agent === a}
-              className={agent === a ? "selected" : ""}
-              title={`Alt+${i + 1}`}
-              onClick={() => setAgent(a)}
-            >
-              {AGENT_LABEL[a]}
+        <div className="field">
+          <span className="field-label-row">
+            <span>Profile</span>
+            <button type="button" className="link" onClick={() => useApp.setState({ launcherOpen: false, profilesOpen: true })}>
+              Edit profiles…
             </button>
-          ))}
+          </span>
+          {profilesError && <div className="form-error">{profilesError}</div>}
+          <div className="profile-grid" role="radiogroup" aria-label="Profile">
+            {profiles.map((p, i) => (
+              <button
+                key={p.name}
+                type="button"
+                role="radio"
+                aria-checked={i === selected}
+                className={`profile-card${i === selected ? " selected" : ""}`}
+                onClick={() => setSelected(i)}
+                title={i < 9 ? `Alt+${i + 1}` : undefined}
+              >
+                <span className={`agent-badge ${p.agent}`}>{AGENT_LABEL[p.agent]}</span>
+                <span className="profile-name">{p.name}</span>
+                {p.model && <span className="profile-model">{p.model}</span>}
+              </button>
+            ))}
+          </div>
         </div>
 
         <label className="field">
@@ -105,13 +125,6 @@ export function Launcher() {
               onChange={(e) => setCwd(e.target.value)}
               placeholder="/path/to/project"
               spellCheck={false}
-              onKeyDown={(e) => {
-                const n = Number(e.key);
-                if (e.altKey && n >= 1 && n <= AGENTS.length) {
-                  e.preventDefault();
-                  setAgent(AGENTS[n - 1]);
-                }
-              }}
             />
             <button type="button" onClick={browse}>
               Browse…
@@ -119,30 +132,41 @@ export function Launcher() {
           </div>
         </label>
 
-        {recents.length > 0 && (
+        {dirs.length > 0 && (
           <div className="recents">
-            {recents.slice(0, 6).map((dir) => (
-              <button type="button" key={dir} className={dir === cwd ? "selected" : ""} onClick={() => setCwd(dir)} title={dir}>
-                {dir.split("/").filter(Boolean).pop() ?? dir}
+            {dirs.slice(0, 8).map((d) => (
+              <button
+                type="button"
+                key={d.path}
+                className={d.path === cwd ? "selected" : ""}
+                onClick={() => setCwd(d.path)}
+                title={d.path}
+              >
+                {shortPath(d.path)}
               </button>
             ))}
           </div>
         )}
 
-        <label className="field">
-          <span>Name (optional)</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="claude · my-project" />
-        </label>
+        <div className="field-pair">
+          <label className="field">
+            <span>Tab name (optional)</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={profile ? `${profile.name} · ${shortPath(cwd) || "…"}` : ""} />
+          </label>
+          <label className="field">
+            <span>{profile?.agent === "custom" ? "Extra arguments" : "Extra arguments (this time only)"}</span>
+            <input value={extra} onChange={(e) => setExtra(e.target.value)} spellCheck={false} placeholder="--verbose" />
+          </label>
+        </div>
 
-        <label className="field">
-          <span>{agent === "custom" ? "Command (empty: your shell)" : "Extra arguments"}</span>
-          <input
-            value={args}
-            onChange={(e) => setArgs(e.target.value)}
-            spellCheck={false}
-            placeholder={agent === "custom" ? "htop" : agent === "claude" ? "--model opus" : "--mode plan"}
-          />
-        </label>
+        {spec && (
+          <div className="command-preview" title="Command that will run">
+            <span className="muted">$</span> {commandPreview(spec)}
+            {spec.env && Object.keys(spec.env).length > 0 && (
+              <span className="muted"> · env {Object.keys(spec.env).join(", ")}</span>
+            )}
+          </div>
+        )}
 
         {error && <div className="form-error">{error}</div>}
 
@@ -150,8 +174,8 @@ export function Launcher() {
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy}>
-            Start {AGENT_LABEL[agent]}
+          <button type="submit" className="primary" disabled={busy || !profile}>
+            Start {profile?.name ?? ""}
           </button>
         </div>
       </form>

@@ -23,8 +23,8 @@ struct TestDaemon {
 impl TestDaemon {
     async fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("d.sock");
-        let cfg = agentshubd::Config::for_socket(socket.clone(), "/nonexistent/ahub".into());
+        let cfg = agentshubd::Config::in_dir(dir.path(), "/nonexistent/ahub".into());
+        let socket = cfg.socket.clone();
         let (stop, stopped) = oneshot::channel::<()>();
         let task = tokio::spawn(agentshubd::run(cfg, async {
             let _ = stopped.await;
@@ -101,7 +101,8 @@ async fn runs_command_relays_input_and_reports_exit() {
     let d = TestDaemon::start().await;
     let (client, mut w) = d.connect().await;
     let s = client.create(shell(d.dir.path(), "echo ready; read x; echo got:$x; exit 3")).await.unwrap();
-    assert_eq!(s.status, SessionStatus::Starting);
+    // Output may already have marked it working by the time the reply is built.
+    assert!(matches!(s.status, SessionStatus::Starting | SessionStatus::Working), "{:?}", s.status);
     client.attach(s.id, 80, 24, false).await.unwrap();
     w.until_output(s.id, "ready").await;
     client.send_input(s.id, Bytes::from_static(b"hello\r")).await.unwrap();
@@ -241,7 +242,7 @@ async fn remove_only_after_exit_and_errors_are_reported() {
 #[tokio::test]
 async fn only_one_daemon_per_socket() {
     let d = TestDaemon::start().await;
-    let cfg = agentshubd::Config::for_socket(d.socket.clone(), "ahub".into());
+    let cfg = agentshubd::Config::in_dir(d.dir.path(), "ahub".into());
     let err = agentshubd::run(cfg, std::future::pending()).await.unwrap_err();
     assert!(err.to_string().contains("already running"), "{err}");
     // The first daemon still works.
@@ -260,4 +261,92 @@ async fn startup_output_marks_working_then_idle_without_attention() {
     assert!(!i.attention, "output nobody asked for must not notify");
     client.request(Request::Kill { session: s.id }).await.unwrap();
     d.stop().await;
+}
+
+#[tokio::test]
+async fn profiles_default_save_and_validate() {
+    use agentshub_protocol::Profile;
+    let d = TestDaemon::start().await;
+    let (client, _w) = d.connect().await;
+    let list = |r: Reply| match r {
+        Reply::Profiles { profiles } => profiles,
+        other => panic!("unexpected {other:?}"),
+    };
+
+    let defaults = list(client.request(Request::ListProfiles).await.unwrap());
+    assert_eq!(defaults, Profile::defaults());
+
+    let mut opus = Profile::new("  Opus plan ", AgentKind::Claude);
+    opus.model = Some(" opus ".into());
+    opus.args = vec!["--permission-mode".into(), "plan".into()];
+    opus.env.insert("FOO".into(), "bar baz".into());
+    opus.command = vec!["ignored".into()];
+    let saved = list(client.request(Request::SaveProfiles { profiles: vec![opus] }).await.unwrap());
+    assert_eq!(saved[0].name, "Opus plan");
+    assert_eq!(saved[0].model.as_deref(), Some("opus"));
+    assert!(saved[0].command.is_empty(), "command only applies to custom profiles");
+    assert_eq!(list(client.request(Request::ListProfiles).await.unwrap()), saved);
+
+    let text = std::fs::read_to_string(d.dir.path().join("config/profiles.toml")).unwrap();
+    assert!(text.contains("[[profile]]") && text.contains("FOO = \"bar baz\""), "{text}");
+
+    let dup = vec![Profile::new("A", AgentKind::Agy), Profile::new("a", AgentKind::Claude)];
+    let err = client.request(Request::SaveProfiles { profiles: dup }).await.unwrap_err();
+    assert!(err.to_string().contains("two profiles"), "{err}");
+    let err = client.request(Request::SaveProfiles { profiles: vec![] }).await.unwrap_err();
+    assert!(err.to_string().contains("at least one"), "{err}");
+
+    // Hand edits are picked up; broken files are reported, not silently replaced.
+    std::fs::write(d.dir.path().join("config/profiles.toml"), "[[profile]]\nname = \"x\"\nagent = \"agy\"\n").unwrap();
+    assert_eq!(list(client.request(Request::ListProfiles).await.unwrap())[0].name, "x");
+    std::fs::write(d.dir.path().join("config/profiles.toml"), "[[profile]]\nname = 1").unwrap();
+    let err = client.request(Request::ListProfiles).await.unwrap_err();
+    assert!(err.to_string().contains("profiles.toml"), "{err}");
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn sessions_record_spec_and_recent_dirs() {
+    use agentshub_protocol::Profile;
+    let d = TestDaemon::start().await;
+    let (client, _w) = d.connect().await;
+    let a = d.dir.path().join("project-a");
+    let b = d.dir.path().join("project-b");
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+
+    let mut profile = Profile::new("sleeper", AgentKind::Custom);
+    profile.command = vec!["sleep".into(), "30".into()];
+    profile.env.insert("AH_TEST".into(), "1".into());
+    let s1 = client.create(profile.launch_spec(&a, &[])).await.unwrap();
+    assert_eq!(s1.spec.profile.as_deref(), Some("sleeper"));
+    assert_eq!(s1.spec.env["AH_TEST"], "1");
+    assert_eq!(s1.spec.cwd, a.canonicalize().unwrap());
+    let s2 = client.create(profile.launch_spec(&b, &[])).await.unwrap();
+    let s3 = client.create(profile.launch_spec(&a, &[])).await.unwrap();
+
+    let dirs = match client.request(Request::RecentDirs).await.unwrap() {
+        Reply::Dirs { dirs } => dirs,
+        other => panic!("unexpected {other:?}"),
+    };
+    let paths: Vec<_> = dirs.iter().map(|d| d.path.clone()).collect();
+    assert_eq!(paths, [a.canonicalize().unwrap(), b.canonicalize().unwrap()]);
+    assert_eq!(dirs[0].uses, 2);
+    for s in [s1, s2, s3] {
+        client.request(Request::Kill { session: s.id }).await.unwrap();
+    }
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn shutdown_request_stops_the_daemon() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let s = client.create(shell(d.dir.path(), "sleep 30")).await.unwrap();
+    assert_eq!(client.request(Request::Shutdown).await.unwrap(), Reply::Ok);
+    let TestDaemon { task, socket, .. } = d;
+    tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
+    assert!(!socket.exists(), "socket removed on shutdown");
+    // The session was hung up.
+    w.until_info("exit", s.id, |i| i.status == SessionStatus::Exited).await;
 }

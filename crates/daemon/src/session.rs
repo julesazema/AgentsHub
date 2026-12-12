@@ -1,5 +1,5 @@
 use crate::{now_ms, ring::Ring, status};
-use agentshub_protocol::{AgentKind, Event, SessionId, SessionInfo, SessionStatus};
+use agentshub_protocol::{AgentKind, Event, LaunchSpec, SessionId, SessionInfo, SessionStatus};
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
@@ -32,6 +32,7 @@ pub struct SpawnArgs {
     pub hooked: bool,
     pub ring_capacity: usize,
     pub dir: PathBuf,
+    pub spec: LaunchSpec,
 }
 
 /// Timing data for heuristic status detection.
@@ -102,6 +103,7 @@ impl Session {
             status_changed_at_ms: now,
             cols: a.cols,
             rows: a.rows,
+            spec: a.spec,
         };
         let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
         let (in_tx, in_rx) = std_mpsc::channel::<Bytes>();

@@ -37,6 +37,7 @@ export function Palette() {
   const sessions = useApp((s) => s.sessions);
   const order = useApp((s) => s.order);
   const active = useApp((s) => s.active);
+  const profiles = useApp((s) => s.profiles);
 
   useEffect(() => input.current?.focus(), []);
   const close = () => useApp.setState({ paletteOpen: false });
@@ -45,9 +46,13 @@ export function Palette() {
     const activeInfo = active ? sessions[active] : undefined;
     const commands: Item[] = [
       { id: "new", label: "New session…", hint: "Ctrl+Shift+T", run: () => useApp.setState({ launcherOpen: true }) },
-      { id: "new-claude", label: "New Claude in last folder", run: () => quickLaunch("claude") },
-      { id: "new-agy", label: "New agy in last folder", run: () => quickLaunch("agy") },
-      { id: "new-shell", label: "New shell in last folder", run: () => quickLaunch("custom") },
+      ...profiles.map((p) => ({
+        id: `new-${p.name}`,
+        label: `New ${p.name} in last folder`,
+        hint: AGENT_LABEL[p.agent],
+        run: () => void quickLaunch(p),
+      })),
+      { id: "profiles", label: "Edit launch profiles…", run: () => useApp.setState({ profilesOpen: true }) },
       { id: "attention", label: "Go to next session needing attention", hint: "Ctrl+Shift+J", run: nextAttention },
       { id: "next", label: "Next tab", hint: "Ctrl+Tab", run: () => cycleTabs(1) },
       { id: "prev", label: "Previous tab", hint: "Ctrl+Shift+Tab", run: () => cycleTabs(-1) },
@@ -76,7 +81,7 @@ export function Palette() {
         run: () => useApp.getState().activate(s.id),
       }));
     return [...goTo, ...commands];
-  }, [sessions, order, active]);
+  }, [sessions, order, active, profiles]);
 
   const filtered = useMemo(
     () =>

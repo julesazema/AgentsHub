@@ -1,9 +1,9 @@
-import { closeSession, quickLaunch, recentDirs, restartSession } from "../actions";
+import { closeSession, quickLaunch, restartSession } from "../actions";
 import type { SessionInfo } from "../protocol";
 import { useApp } from "../store";
 
 export function EmptyState() {
-  const hasRecent = recentDirs().length > 0;
+  const profiles = useApp((s) => s.profiles);
   return (
     <div className="empty-state">
       <h1>No sessions</h1>
@@ -12,12 +12,11 @@ export function EmptyState() {
         <button className="primary" onClick={() => useApp.setState({ launcherOpen: true })}>
           New session… <kbd>Ctrl+Shift+T</kbd>
         </button>
-        {hasRecent && (
-          <>
-            <button onClick={() => quickLaunch("claude")}>Claude in last folder</button>
-            <button onClick={() => quickLaunch("agy")}>agy in last folder</button>
-          </>
-        )}
+        {profiles.slice(0, 3).map((p) => (
+          <button key={p.name} onClick={() => void quickLaunch(p)} title="In the most recent folder">
+            {p.name}
+          </button>
+        ))}
       </div>
     </div>
   );

@@ -12,12 +12,12 @@ import { useApp } from "./store";
 
 function handle(e: KeyboardEvent): boolean {
   const s = useApp.getState();
-  const modal = s.launcherOpen || s.paletteOpen || s.confirm !== null || s.renaming !== null;
+  const modal = s.launcherOpen || s.profilesOpen || s.paletteOpen || s.confirm !== null || s.renaming !== null;
   const key = e.key.toLowerCase();
   const ctrlShift = e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
 
   if (ctrlShift && key === "p") {
-    useApp.setState({ paletteOpen: !s.paletteOpen, launcherOpen: false });
+    useApp.setState({ paletteOpen: !s.paletteOpen, launcherOpen: false, profilesOpen: false });
     return true;
   }
   if (modal) return false;

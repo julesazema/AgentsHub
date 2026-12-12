@@ -18,7 +18,15 @@ pub fn socket_path() -> PathBuf {
     env_path("AGENTSHUB_SOCKET").unwrap_or_else(|| runtime_dir().join("agentshubd.sock"))
 }
 
-/// Persistent state (logs, later the database).
+/// User configuration (profiles).
+pub fn config_dir() -> PathBuf {
+    env_path("XDG_CONFIG_HOME")
+        .or_else(|| env_path("HOME").map(|h| h.join(".config")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("agentshub")
+}
+
+/// Persistent state (logs, recent folders).
 pub fn state_dir() -> PathBuf {
     env_path("XDG_STATE_HOME")
         .or_else(|| env_path("HOME").map(|h| h.join(".local/state")))

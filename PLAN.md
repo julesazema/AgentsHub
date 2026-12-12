@@ -73,6 +73,11 @@ AgentsHub/
 - [x] **Spike 0.3 — agy**: supports `--conversation <id>` (resume), `--settings` and a hook system (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, …), but hooks only load from `~/.gemini/config/hooks.json` or `<workspace>/.agents/hooks.json`, not per session. Option for Phase 4: install one global agy hook that does nothing unless `AGENTSHUB_SESSION_ID` is set. That needs the user's OK, because it touches their agy config. Until then agy uses heuristics.
 - [ ] **Spike 0.1 — Tauri on WebKitGTK/Wayland**: blocked. The Tauri system packages are not installed and the disk is nearly full.
 - [~] **Phase 2 — desktop shell**: written, not yet run. Done: Tauri bridge (one daemon connection that restarts the daemon if it dies; events as JSON, output as raw bytes on one IPC channel) and React UI (tabs with status dots and attention, xterm terminals kept alive per tab with WebGL and a DOM fallback, reattach and replay, the launcher with recent folders and a folder picker, the command palette, confirm dialog, exited banner with resume or restart, status bar). The frontend typechecks and builds; the Rust side waits on the Tauri system packages.
+- [x] **Phase 3 — launcher + profiles**:
+  - Profiles live in `~/.config/agentshub/profiles.toml` (hand-editable; the app and `ahub new -p NAME` use them). Built-in Claude, agy and Shell profiles apply until you save your own.
+  - The launcher has profile cards (`Alt+1..9`), recent folders recorded by the daemon, a folder picker, one-off extra arguments, and a preview of the command that will run. A profile editor covers name, agent, model, args, command and env.
+  - Each session stores its launch spec, so Restart/Resume reuses it exactly.
+  - Protocol v2. A daemon of another version is detected; `ahub shutdown` or the app's "Restart daemon…" stops it by signal (pid from the socket's peer credentials).
 - [x] **Phase 1 — daemon + `ahub`**: done. 20 tests cover PTY I/O, replay on reattach, process-group kill, hook and heuristic status, a 30 MB flood with a stalled client, the single-instance lock, and the real `ahub hook` binary. Checked live with claude: status goes idle (1 s after launch), working on the prompt, then idle and flagged for attention on `Stop`, with no hook errors in claude's UI.
 
 ## Phases

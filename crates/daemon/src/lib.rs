@@ -2,7 +2,10 @@
 
 pub mod agents;
 pub mod conn;
+mod fsutil;
 pub mod hub;
+pub mod profiles;
+pub mod recent;
 pub mod ring;
 pub mod session;
 pub mod status;
@@ -29,12 +32,32 @@ pub struct Config {
     pub ahub_bin: PathBuf,
     /// Scrollback kept in memory per session, replayed on attach.
     pub ring_capacity: usize,
+    /// Holds `profiles.toml`.
+    pub config_dir: PathBuf,
+    /// Holds persistent state such as recent folders.
+    pub state_dir: PathBuf,
 }
 
 impl Config {
     pub fn for_socket(socket: PathBuf, ahub_bin: PathBuf) -> Self {
         let runtime_dir = socket.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-        Self { socket, runtime_dir, ahub_bin, ring_capacity: 4 * 1024 * 1024 }
+        Self {
+            socket,
+            runtime_dir,
+            ahub_bin,
+            ring_capacity: 4 * 1024 * 1024,
+            config_dir: agentshub_protocol::paths::config_dir(),
+            state_dir: agentshub_protocol::paths::state_dir(),
+        }
+    }
+
+    /// Socket, config and state all under `dir`: for tests and side-by-side instances.
+    pub fn in_dir(dir: &std::path::Path, ahub_bin: PathBuf) -> Self {
+        Self {
+            config_dir: dir.join("config"),
+            state_dir: dir.join("state"),
+            ..Self::for_socket(dir.join("d.sock"), ahub_bin)
+        }
     }
 }
 
@@ -79,6 +102,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     loop {
         tokio::select! {
             _ = &mut shutdown => break,
+            _ = hub.shutdown.notified() => break,
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => { tokio::spawn(conn::handle(hub.clone(), stream)); }
                 Err(e) => warn!("accept failed: {e}"),

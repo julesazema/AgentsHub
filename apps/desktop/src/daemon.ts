@@ -1,7 +1,7 @@
 // Talks to agentshubd through the Tauri bridge.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { BridgeEvent, LaunchSpec, Reply, Request, SessionId, SessionInfo } from "./protocol";
+import type { BridgeEvent, LaunchSpec, Profile, RecentDir, Reply, Request, SessionId, SessionInfo } from "./protocol";
 
 export interface OutputSink {
   data(bytes: Uint8Array): void;
@@ -70,4 +70,26 @@ export async function createSession(spec: LaunchSpec): Promise<SessionInfo> {
   const reply = await request({ method: "create", params: { spec } });
   if (reply.kind !== "session") throw new Error("unexpected reply to create");
   return reply.session;
+}
+
+export async function listProfiles(): Promise<Profile[]> {
+  const reply = await request({ method: "list_profiles" });
+  return reply.kind === "profiles" ? reply.profiles : [];
+}
+
+/** Saves all profiles; returns them as the daemon stored them (normalized). */
+export async function saveProfiles(profiles: Profile[]): Promise<Profile[]> {
+  const reply = await request({ method: "save_profiles", params: { profiles } });
+  if (reply.kind !== "profiles") throw new Error("unexpected reply to save_profiles");
+  return reply.profiles;
+}
+
+export async function recentDirs(): Promise<RecentDir[]> {
+  const reply = await request({ method: "recent_dirs" });
+  return reply.kind === "dirs" ? reply.dirs : [];
+}
+
+/** Stops the running daemon and its sessions; the bridge then starts the current one. */
+export function restartDaemon(): Promise<void> {
+  return invoke("restart_daemon");
 }

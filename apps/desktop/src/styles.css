@@ -258,8 +258,16 @@ kbd {
 .conn.disconnected .conn-dot {
   background: var(--waiting);
 }
-.conn.disconnected {
+.conn.disconnected,
+.conn.outdated {
   color: var(--waiting);
+}
+.conn.outdated .conn-dot {
+  background: var(--waiting);
+}
+.small-button {
+  padding: 1px 10px;
+  font-size: 12px;
 }
 .attention-count {
   color: var(--waiting);
@@ -460,4 +468,154 @@ kbd {
 .palette-hint {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Profiles (launcher and editor) */
+.modal.wide {
+  width: min(760px, 94vw);
+}
+.small {
+  font-size: 12px;
+}
+button.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+.field-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 12px;
+}
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.profile-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  text-align: left;
+  background: var(--bg);
+}
+.profile-card.selected {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+.profile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.profile-model {
+  color: var(--muted);
+  font-size: 11px;
+}
+.agent-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.agent-badge.claude {
+  color: #e0a37a;
+}
+.agent-badge.agy {
+  color: var(--accent);
+}
+.agent-badge.custom {
+  color: var(--idle);
+}
+.command-preview {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 12px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+textarea {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  width: 100%;
+  resize: vertical;
+}
+.profiles-editor {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 16px;
+  min-height: 320px;
+}
+.profiles-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+}
+.profiles-list ul {
+  flex: 1;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+}
+.profiles-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.profiles-list li.selected {
+  background: var(--panel-2);
+}
+.profiles-list-actions {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  border-top: 1px solid var(--border);
+}
+.profiles-list-actions button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+button.danger-link {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--danger);
+  font-size: 12px;
+}
+button.danger-link:disabled {
+  color: var(--muted);
 }

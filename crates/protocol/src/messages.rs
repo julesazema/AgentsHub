@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
 /// Bump on any incompatible change to messages or framing.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 pub type SessionId = Uuid;
 
@@ -62,6 +62,9 @@ pub struct LaunchSpec {
     /// Agent conversation to resume (claude `--resume`, agy `--conversation`).
     #[serde(default)]
     pub resume: Option<String>,
+    /// Profile this spec was built from (informational).
+    #[serde(default)]
+    pub profile: Option<String>,
     #[serde(default = "default_cols")]
     pub cols: u16,
     #[serde(default = "default_rows")]
@@ -85,6 +88,7 @@ impl LaunchSpec {
             args: Vec::new(),
             env: BTreeMap::new(),
             resume: None,
+            profile: None,
             cols: default_cols(),
             rows: default_rows(),
         }
@@ -137,6 +141,62 @@ pub struct SessionInfo {
     pub status_changed_at_ms: u64,
     pub cols: u16,
     pub rows: u16,
+    /// How the session was launched, to restart or resume it identically.
+    pub spec: LaunchSpec,
+}
+
+/// A saved way to start an agent. Stored by the daemon in `profiles.toml`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub name: String,
+    pub agent: AgentKind,
+    /// Passed as `--model` (claude and agy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// Custom agent only: the command to run (empty: the user's shell).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+}
+
+impl Profile {
+    pub fn new(name: impl Into<String>, agent: AgentKind) -> Self {
+        Self { name: name.into(), agent, model: None, args: Vec::new(), command: Vec::new(), env: BTreeMap::new() }
+    }
+
+    /// Built-in profiles, used until the user saves their own.
+    pub fn defaults() -> Vec<Profile> {
+        vec![
+            Profile::new("Claude", AgentKind::Claude),
+            Profile::new("agy", AgentKind::Agy),
+            Profile::new("Shell", AgentKind::Custom),
+        ]
+    }
+
+    /// The launch spec for this profile in `cwd`; `extra_args` are appended.
+    pub fn launch_spec(&self, cwd: impl Into<PathBuf>, extra_args: &[String]) -> LaunchSpec {
+        let mut spec = LaunchSpec::new(self.agent, cwd);
+        spec.profile = Some(self.name.clone());
+        spec.env = self.env.clone();
+        if self.agent == AgentKind::Custom {
+            spec.command = self.command.clone();
+        } else if let Some(model) = self.model.as_deref().filter(|m| !m.trim().is_empty()) {
+            spec.args.extend(["--model".to_string(), model.trim().to_string()]);
+        }
+        spec.args.extend(self.args.iter().cloned());
+        spec.args.extend(extra_args.iter().cloned());
+        spec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecentDir {
+    pub path: PathBuf,
+    pub last_used_ms: u64,
+    pub uses: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -187,6 +247,15 @@ pub enum Request {
         #[serde(default)]
         payload: serde_json::Value,
     },
+    ListProfiles,
+    /// Replaces all profiles.
+    SaveProfiles {
+        profiles: Vec<Profile>,
+    },
+    /// Folders sessions were started in, most recent first.
+    RecentDirs,
+    /// Stop the daemon. Its sessions are hung up.
+    Shutdown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,6 +271,8 @@ pub enum Reply {
     Ok,
     Sessions { sessions: Vec<SessionInfo> },
     Session { session: SessionInfo },
+    Profiles { profiles: Vec<Profile> },
+    Dirs { dirs: Vec<RecentDir> },
     Error { message: String },
 }
 
@@ -249,6 +320,25 @@ mod tests {
     fn launch_spec_defaults() {
         let spec: LaunchSpec = serde_json::from_value(json!({"agent":"agy","cwd":"/tmp"})).unwrap();
         assert_eq!(spec, LaunchSpec::new(AgentKind::Agy, "/tmp"));
+    }
+
+    #[test]
+    fn profile_builds_launch_spec() {
+        let mut p = Profile::new("Opus plan", AgentKind::Claude);
+        p.model = Some("opus".into());
+        p.args = vec!["--permission-mode".into(), "plan".into()];
+        p.env.insert("FOO".into(), "1".into());
+        let spec = p.launch_spec("/w", &["--verbose".into()]);
+        assert_eq!(spec.args, ["--model", "opus", "--permission-mode", "plan", "--verbose"]);
+        assert_eq!(spec.env["FOO"], "1");
+        assert_eq!(spec.profile.as_deref(), Some("Opus plan"));
+
+        let mut shell = Profile::new("htop", AgentKind::Custom);
+        shell.command = vec!["htop".into()];
+        shell.model = Some("ignored".into());
+        let spec = shell.launch_spec("/w", &[]);
+        assert_eq!(spec.command, ["htop"]);
+        assert!(spec.args.is_empty());
     }
 
     #[test]

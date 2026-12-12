@@ -1,8 +1,8 @@
 //! `ahub`: command-line client for agentshubd, and the relay agent hooks call.
 
 use agentshub_protocol::{
-    client::{connect_or_spawn, Client, Incoming},
-    paths, AgentKind, Event, LaunchSpec, Request, SessionId, SessionInfo, SessionStatus,
+    client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
+    paths, AgentKind, Event, LaunchSpec, Profile, Reply, Request, SessionId, SessionInfo, SessionStatus,
 };
 use anyhow::{bail, Context, Result};
 use bytes::Bytes;
@@ -33,11 +33,16 @@ struct Cli {
 enum Cmd {
     /// List sessions (`*` after the status: needs your attention)
     Ls,
-    /// Start a session: `ahub new claude`, `ahub new agy -- --model x`, `ahub new shell -- htop`
+    /// List launch profiles (edit them in the app or in ~/.config/agentshub/profiles.toml)
+    Profiles,
+    /// Start a session: `ahub new claude`, `ahub new -p "Claude Opus"`, `ahub new shell -- htop`
     New {
-        /// claude, agy or shell
+        /// claude, agy or shell (ignored with --profile)
         #[arg(default_value = "claude")]
         agent: AgentKind,
+        /// Saved profile to use (see `ahub profiles`)
+        #[arg(short, long)]
+        profile: Option<String>,
         /// Working directory (default: current)
         #[arg(short = 'C', long)]
         cwd: Option<PathBuf>,
@@ -72,6 +77,8 @@ enum Cmd {
     Tail { session: String },
     /// Check that the daemon is up (starts it if needed)
     Ping,
+    /// Stop the daemon and every session it runs
+    Shutdown,
     /// Relay an agent hook event to the daemon (called by agent hook configs)
     #[command(hide = true)]
     Hook { agent: AgentKind, event: String },
@@ -96,6 +103,9 @@ fn main() -> ExitCode {
 }
 
 async fn run(cmd: Cmd) -> Result<ExitCode> {
+    if let Cmd::Shutdown = cmd {
+        return shutdown().await;
+    }
     let (client, incoming) = connect_or_spawn("ahub").await?;
     match cmd {
         Cmd::Ls => print_sessions(&client.list().await?),
@@ -103,19 +113,47 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
             let n = client.list().await?.len();
             println!("agentshubd {} at {} — {n} session(s)", client.daemon_version, paths::socket_path().display());
         }
-        Cmd::New { agent, cwd, name, resume, attach: and_attach, args } => {
+        Cmd::Profiles => {
+            for p in profiles(&client).await? {
+                let mut line = format!("{:<24} {}", p.name, p.agent);
+                if let Some(model) = &p.model {
+                    line += &format!("  --model {model}");
+                }
+                for part in p.command.iter().chain(&p.args) {
+                    line += &format!(" {part}");
+                }
+                if !p.env.is_empty() {
+                    line += &format!("  [env: {}]", p.env.keys().cloned().collect::<Vec<_>>().join(", "));
+                }
+                println!("{line}");
+            }
+        }
+        Cmd::New { agent, profile, cwd, name, resume, attach: and_attach, args } => {
             let cwd = match cwd {
                 Some(dir) => dir,
                 None => std::env::current_dir()?,
             };
-            let mut spec = LaunchSpec::new(agent, cwd);
+            let mut spec = match profile {
+                Some(wanted) => {
+                    let all = profiles(&client).await?;
+                    let Some(p) = all.iter().find(|p| p.name.eq_ignore_ascii_case(&wanted)) else {
+                        let names: Vec<_> = all.iter().map(|p| p.name.as_str()).collect();
+                        bail!("no profile named '{wanted}' (have: {})", names.join(", "));
+                    };
+                    p.launch_spec(cwd, &args)
+                }
+                None => {
+                    let mut spec = LaunchSpec::new(agent, cwd);
+                    if agent == AgentKind::Custom {
+                        spec.command = args;
+                    } else {
+                        spec.args = args;
+                    }
+                    spec
+                }
+            };
             spec.name = name;
             spec.resume = resume;
-            if agent == AgentKind::Custom {
-                spec.command = args;
-            } else {
-                spec.args = args;
-            }
             if let Ok((cols, rows)) = crossterm::terminal::size() {
                 (spec.cols, spec.rows) = (cols, rows);
             }
@@ -155,9 +193,46 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
             let info = resolve(&client, &session).await?;
             return tail(client, incoming, info).await;
         }
-        Cmd::Hook { .. } => unreachable!("handled in main"),
+        Cmd::Hook { .. } | Cmd::Shutdown => unreachable!("handled earlier"),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Stops the daemon on this socket; never starts one.
+async fn shutdown() -> Result<ExitCode> {
+    let socket = paths::socket_path();
+    let (client, rx) = match Client::connect(&socket, "ahub").await {
+        Ok(conn) => conn,
+        Err(ClientError::Protocol(why)) => {
+            // Another version: stop it by signal instead.
+            let pid = terminate_daemon(&socket).await?;
+            println!("agentshubd (pid {pid}, other version: {why}) stopped");
+            return Ok(ExitCode::SUCCESS);
+        }
+        Err(_) => {
+            println!("agentshubd is not running");
+            return Ok(ExitCode::SUCCESS);
+        }
+    };
+    drop(rx);
+    let running = client.list().await?.iter().filter(|s| s.status != SessionStatus::Exited).count();
+    client.request(Request::Shutdown).await?;
+    // Wait for the socket to go away so a following command starts a fresh daemon.
+    for _ in 0..50 {
+        if !socket.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    println!("agentshubd stopped ({running} running session(s) hung up)");
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn profiles(client: &Client) -> Result<Vec<Profile>> {
+    match client.request(Request::ListProfiles).await? {
+        Reply::Profiles { profiles } => Ok(profiles),
+        other => bail!("unexpected reply {other:?}"),
+    }
 }
 
 /// Finds a session by id prefix or exact name.

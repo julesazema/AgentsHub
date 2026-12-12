@@ -6,8 +6,8 @@
 //! (16-byte session id followed by the data).
 
 use agentshub_protocol::{
-    client::{connect_or_spawn, Client, Incoming},
-    Reply, Request, SessionId,
+    client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
+    paths, Reply, Request, SessionId,
 };
 use serde_json::json;
 use std::{
@@ -75,6 +75,10 @@ async fn run_connection(inner: Arc<Inner>) {
                 *inner.client.write().await = None;
                 inner.emit_json(json!({ "kind": "daemon_disconnected" }));
             }
+            // A daemon from another version is running: the user decides when to restart it.
+            Err(ClientError::Protocol(message)) => {
+                inner.emit_json(json!({ "kind": "daemon_outdated", "message": message }))
+            }
             Err(e) => inner.emit_json(json!({ "kind": "daemon_error", "message": e.to_string() })),
         }
         tokio::time::sleep(backoff).await;
@@ -105,4 +109,11 @@ pub async fn daemon_request(bridge: State<'_, Bridge>, request: Request) -> Resu
 pub async fn send_input(bridge: State<'_, Bridge>, session: SessionId, data: String) -> Result<(), String> {
     let client = bridge.0.client().await?;
     client.send_input(session, data.into_bytes().into()).await.map_err(|e| e.to_string())
+}
+
+/// Stops the running daemon (hanging up its sessions); the connection loop then
+/// starts the current version.
+#[tauri::command]
+pub async fn restart_daemon() -> Result<(), String> {
+    terminate_daemon(&paths::socket_path()).await.map(|_| ()).map_err(|e| e.to_string())
 }

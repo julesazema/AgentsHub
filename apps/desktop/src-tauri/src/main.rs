@@ -11,7 +11,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             bridge::subscribe,
             bridge::daemon_request,
-            bridge::send_input
+            bridge::send_input,
+            bridge::restart_daemon
         ])
         .run(tauri::generate_context!())
         .expect("error while running AgentsHub");

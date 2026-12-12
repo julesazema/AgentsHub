@@ -229,6 +229,29 @@ pub fn spawn_daemon() -> io::Result<()> {
     Ok(())
 }
 
+/// Stops whatever daemon listens on `socket` with SIGTERM. The daemon is found
+/// through the socket's peer credentials, so this works even when it speaks another
+/// protocol version (the upgrade path). Returns its pid once the socket is gone.
+pub async fn terminate_daemon(socket: &Path) -> io::Result<i32> {
+    let stream = UnixStream::connect(socket).await?;
+    let pid = stream
+        .peer_cred()?
+        .pid()
+        .ok_or_else(|| io::Error::other("the daemon's pid is unknown"))?;
+    drop(stream);
+    // SAFETY: plain syscall on the pid owning our private (0600) socket.
+    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    for _ in 0..100 {
+        if !socket.exists() {
+            return Ok(pid);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(io::Error::other(format!("agentshubd (pid {pid}) did not stop within 5 s")))
+}
+
 /// Connects to the daemon, starting it first if nobody is listening.
 pub async fn connect_or_spawn(
     client_name: &str,
