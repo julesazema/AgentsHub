@@ -1,4 +1,7 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, type ReactNode } from "react";
+
+/** Open modals, innermost last: only it reacts to Escape. */
+const stack: string[] = [];
 
 export function Modal({
   title,
@@ -11,16 +14,24 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const id = useId();
+  useEffect(() => {
+    stack.push(id);
+    return () => {
+      stack.splice(stack.indexOf(id), 1);
+    };
+  }, [id]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && stack[stack.length - 1] === id) {
         e.preventDefault();
         onClose();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [id, onClose]);
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -31,4 +42,3 @@ export function Modal({
     </div>
   );
 }
-

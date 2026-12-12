@@ -73,6 +73,18 @@ AgentsHub/
 - [x] **Spike 0.3 — agy**: supports `--conversation <id>` (resume), `--settings` and a hook system (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, …), but hooks only load from `~/.gemini/config/hooks.json` or `<workspace>/.agents/hooks.json`, not per session. Option for Phase 4: install one global agy hook that does nothing unless `AGENTSHUB_SESSION_ID` is set. That needs the user's OK, because it touches their agy config. Until then agy uses heuristics.
 - [ ] **Spike 0.1 — Tauri on WebKitGTK/Wayland**: blocked. The Tauri system packages are not installed and the disk is nearly full.
 - [~] **Phase 2 — desktop shell**: written, not yet run. Done: Tauri bridge (one daemon connection that restarts the daemon if it dies; events as JSON, output as raw bytes on one IPC channel) and React UI (tabs with status dots and attention, xterm terminals kept alive per tab with WebGL and a DOM fallback, reattach and replay, the launcher with recent folders and a folder picker, the command palette, confirm dialog, exited banner with resume or restart, status bar). The frontend typechecks and builds; the Rust side waits on the Tauri system packages.
+- [x] **Phase 5 — worktrees**:
+  - **Launcher**: "New git worktree" (Alt+W) appears when the folder is in a git repository. You set the branch (suggested name `<profile>-<4 hex>`, or an existing branch) and a base. The worktree goes in `<repo>.worktrees/<branch>`, and the session starts in the same subfolder you picked. The tab shows the branch, and restarting the session reuses the same worktree.
+  - **Closing the last session in a worktree** opens a dialog: Keep, Merge into the base, or Delete.
+    - Merge can commit leftover changes first (you edit the message), then deletes the worktree and branch if that box is ticked.
+    - Delete asks for a second click if it would lose uncommitted changes or unmerged commits.
+  - **Worktrees window** (palette): every worktree with its uncommitted changes, ahead and behind counts, and running sessions. Actions: go to the session, start a new session there, merge or delete, and forget a worktree whose folder is gone. The CLI equivalent is `ahub new … -w <branch> [--base b]` and `ahub wt ls|merge|rm|forget`.
+  - **Safety**:
+    - Nothing is merged or deleted while a session still runs inside the worktree.
+    - Merge refuses if the target checkout has uncommitted changes. A conflicting merge is aborted, leaving everything as it was.
+    - If the base isn't checked out anywhere, only a fast-forward is possible.
+    - Git runs non-interactively, and git requests are answered off the connection's loop so terminals stay responsive.
+  - **Tests**: 7 git tests on real temporary repos (merge, conflict, dirty target, fast-forward, forced delete) and a CLI end-to-end run. The UI dialogs have not been clicked through yet.
 - [x] **Phase 4 — status + attention**:
   - **Desktop notifications** (freedesktop D-Bus) for "waiting for you", "finished" and "exited with an error". They are skipped for the tab you're looking at, and clicking one opens its session. The bridge mirrors all sessions, so they work while the window is hidden. Each kind can be turned on or off in Settings.
   - **Tray icon** with an alert variant, a count label, and a menu of the sessions that need you, plus Show and Quit. The window title shows the count.

@@ -1,6 +1,6 @@
 //! One task per connected client.
 
-use crate::{hub::Hub, integrations, profiles, recent, session::Session, status};
+use crate::{hub::Hub, integrations, profiles, recent, session::Session, status, worktrees};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
     ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, PROTOCOL_VERSION,
@@ -87,6 +87,18 @@ async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
                         }
                         _ => None,
                     };
+                    if is_slow(&request) {
+                        // git can take a while: answer later, keep serving input and output.
+                        let (hub, out) = (hub.clone(), out.clone());
+                        tokio::spawn(async move {
+                            let reply = tokio::task::spawn_blocking(move || dispatch(&hub, request))
+                                .await
+                                .unwrap_or_else(|e| Err(anyhow::anyhow!("request failed: {e}")))
+                                .unwrap_or_else(|e| Reply::Error { message: format!("{e:#}") });
+                            let _ = out.send(Frame::json(&ServerMsg::Response { id, result: reply })).await;
+                        });
+                        continue;
+                    }
                     let reply = dispatch(&hub, request).unwrap_or_else(|e| Reply::Error { message: format!("{e:#}") });
                     let ok = !matches!(reply, Reply::Error { .. });
                     out.send(Frame::json(&ServerMsg::Response { id, result: reply })).await?;
@@ -114,6 +126,15 @@ async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
     let _ = writer.await;
     debug!(%client, "client disconnected");
     result
+}
+
+/// Requests that run git, answered off the connection's read loop.
+fn is_slow(request: &Request) -> bool {
+    match request {
+        Request::Create { spec } => spec.worktree.is_some(),
+        Request::RepoInfo { .. } | Request::ListWorktrees | Request::Worktree { .. } => true,
+        _ => false,
+    }
 }
 
 fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
@@ -158,6 +179,12 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
                 integrations::set_agy_hooks(&hub.cfg, enable)?;
             }
             Reply::Integration { installed: integrations::agy_hooks_installed(&hub.cfg)?, path: hub.cfg.agy_hooks.clone() }
+        }
+        Request::RepoInfo { path } => Reply::Repo { repo: worktrees::repo_info(&path)? },
+        Request::ListWorktrees => Reply::Worktrees { worktrees: hub.list_worktrees() },
+        Request::Worktree { path, action } => {
+            let (worktree, message) = hub.worktree_action(&path, &action)?;
+            Reply::Worktree { worktree, message }
         }
         Request::Shutdown => {
             tracing::info!("shutdown requested by a client");

@@ -412,3 +412,58 @@ async fn agy_hooks_request_installs_into_configured_file() {
     assert!(!installed(client.request(Request::AgyHooks { enable: Some(false) }).await.unwrap()));
     d.stop().await;
 }
+
+#[tokio::test]
+async fn session_in_new_worktree_and_close_actions() {
+    use agentshub_protocol::{WorktreeAction, WorktreeSpec};
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let root = d.dir.path().join("proj");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    let git = std::process::Command::new("sh")
+        .arg("-c")
+        .arg("git init -q -b main && git config user.name T && git config user.email t@example.com \
+              && git config commit.gpgsign false && touch sub/keep && git add -A && git commit -qm init")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(git.status.success(), "{}", String::from_utf8_lossy(&git.stderr));
+
+    match client.request(Request::RepoInfo { path: root.join("sub") }).await.unwrap() {
+        Reply::Repo { repo: Some(r) } => assert_eq!(r.head.as_deref(), Some("main")),
+        other => panic!("unexpected {other:?}"),
+    }
+
+    let mut spec = shell(&root.join("sub"), "pwd; echo change > ../agent.txt; sleep 30");
+    spec.worktree = Some(WorktreeSpec { branch: "agent/one".into(), base: None });
+    let s = client.create(spec).await.unwrap();
+    let wt = s.worktree.clone().expect("session knows its worktree");
+    assert_eq!(wt.branch, "agent/one");
+    assert_eq!(s.cwd, wt.path.join("sub"));
+    assert_eq!((s.spec.worktree.clone(), s.spec.cwd.clone()), (None, s.cwd.clone()), "restart reuses the worktree");
+    w.until("agent wrote", Duration::from_secs(10), |_| wt.path.join("agent.txt").exists()).await;
+
+    let list = match client.request(Request::ListWorktrees).await.unwrap() {
+        Reply::Worktrees { worktrees } => worktrees,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].sessions.clone(), list[0].changes), (vec![s.id], 1));
+
+    let merge = Request::Worktree {
+        path: wt.path.clone(),
+        action: WorktreeAction::Merge { commit_message: Some("agent work".into()), delete: true },
+    };
+    let refused = client.request(merge.clone()).await.unwrap_err().to_string();
+    assert!(refused.contains("still running"), "{refused}");
+
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    w.until_info("exit", s.id, |i| i.status == SessionStatus::Exited).await;
+    match client.request(merge).await.unwrap() {
+        Reply::Worktree { worktree: None, message } => assert!(message.contains("merged"), "{message}"),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(std::fs::read_to_string(root.join("agent.txt")).unwrap(), "change\n");
+    assert!(!wt.path.exists());
+    d.stop().await;
+}

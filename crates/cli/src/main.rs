@@ -3,6 +3,7 @@
 use agentshub_protocol::{
     client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
     paths, AgentKind, Event, LaunchSpec, Profile, Reply, Request, SessionId, SessionInfo, SessionStatus,
+    WorktreeAction, WorktreeInfo, WorktreeSpec,
 };
 use anyhow::{bail, Context, Result};
 use bytes::Bytes;
@@ -21,6 +22,32 @@ use tokio::{
 
 /// Ctrl+] detaches from a session, as in telnet.
 const DETACH_KEY: u8 = 0x1d;
+
+#[derive(Subcommand)]
+enum WtCmd {
+    /// List worktrees with uncommitted changes and unmerged commits
+    Ls,
+    /// Merge the worktree's branch into its base, then delete it (unless --keep)
+    Merge {
+        /// Worktree path or branch
+        worktree: String,
+        /// Commit uncommitted changes first, with this message
+        #[arg(short, long)]
+        message: Option<String>,
+        /// Keep the worktree after merging
+        #[arg(long)]
+        keep: bool,
+    },
+    /// Delete the worktree and its branch
+    Rm {
+        worktree: String,
+        /// Even if it has uncommitted changes or unmerged commits
+        #[arg(short, long)]
+        force: bool,
+    },
+    /// Stop tracking the worktree, leaving it on disk
+    Forget { worktree: String },
+}
 
 #[derive(Parser)]
 #[command(name = "ahub", version, about = "Control AgentsHub agent sessions")]
@@ -54,10 +81,19 @@ enum Cmd {
         /// Attach right after starting
         #[arg(short, long)]
         attach: bool,
+        /// Start in a new git worktree on this branch (created unless it exists)
+        #[arg(short, long, value_name = "BRANCH")]
+        worktree: Option<String>,
+        /// Base of the worktree's new branch (default: the folder's current branch)
+        #[arg(long, requires = "worktree")]
+        base: Option<String>,
         /// Extra agent arguments; for `shell`, the command to run
         #[arg(last = true)]
         args: Vec<String>,
     },
+    /// Worktrees created by AgentsHub: list, merge, delete or forget
+    #[command(subcommand)]
+    Wt(WtCmd),
     /// Attach this terminal to a session (Ctrl+] detaches)
     Attach { session: String },
     /// Stop a session (SIGHUP, then SIGTERM, then SIGKILL)
@@ -134,7 +170,8 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
                 println!("{line}");
             }
         }
-        Cmd::New { agent, profile, cwd, name, resume, attach: and_attach, args } => {
+        Cmd::Wt(cmd) => worktree_cmd(&client, cmd).await?,
+        Cmd::New { agent, profile, cwd, name, resume, attach: and_attach, worktree, base, args } => {
             let cwd = match cwd {
                 Some(dir) => dir,
                 None => std::env::current_dir()?,
@@ -160,6 +197,7 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
             };
             spec.name = name;
             spec.resume = resume;
+            spec.worktree = worktree.map(|branch| WorktreeSpec { branch, base });
             if let Ok((cols, rows)) = crossterm::terminal::size() {
                 (spec.cols, spec.rows) = (cols, rows);
             }
@@ -260,6 +298,65 @@ async fn profiles(client: &Client) -> Result<Vec<Profile>> {
 }
 
 /// Finds a session by id prefix or exact name.
+async fn list_worktrees(client: &Client) -> Result<Vec<WorktreeInfo>> {
+    match client.request(Request::ListWorktrees).await? {
+        Reply::Worktrees { worktrees } => Ok(worktrees),
+        other => bail!("unexpected reply {other:?}"),
+    }
+}
+
+fn tilde(path: &std::path::Path) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let shown = path.display().to_string();
+    match shown.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() => format!("~{rest}"),
+        _ => shown,
+    }
+}
+
+async fn worktree_cmd(client: &Client, cmd: WtCmd) -> Result<()> {
+    let all = list_worktrees(client).await?;
+    let find = |query: &str| -> Result<WorktreeInfo> {
+        let as_path = std::fs::canonicalize(query).ok();
+        all.iter()
+            .find(|w| Some(&w.path) == as_path.as_ref() || w.branch == query)
+            .cloned()
+            .with_context(|| format!("no AgentsHub worktree '{query}' (see `ahub wt ls`)"))
+    };
+    let (target, action) = match cmd {
+        WtCmd::Ls => {
+            if all.is_empty() {
+                println!("no worktrees — start one with `ahub new claude --worktree <branch>`");
+            }
+            for w in &all {
+                let state = match &w.error {
+                    Some(e) => e.clone(),
+                    None => format!(
+                        "{} change(s), {} ahead / {} behind {}{}",
+                        w.changes,
+                        w.ahead,
+                        w.behind,
+                        w.base,
+                        if w.sessions.is_empty() { String::new() } else { format!(", {} running", w.sessions.len()) }
+                    ),
+                };
+                println!("{:<28} {:<44} {state}", w.branch, tilde(&w.path));
+            }
+            return Ok(());
+        }
+        WtCmd::Merge { worktree, message, keep } => {
+            (find(&worktree)?, WorktreeAction::Merge { commit_message: message, delete: !keep })
+        }
+        WtCmd::Rm { worktree, force } => (find(&worktree)?, WorktreeAction::Delete { force }),
+        WtCmd::Forget { worktree } => (find(&worktree)?, WorktreeAction::Forget),
+    };
+    match client.request(Request::Worktree { path: target.path, action }).await? {
+        Reply::Worktree { message, .. } => println!("{message}"),
+        other => bail!("unexpected reply {other:?}"),
+    }
+    Ok(())
+}
+
 async fn resolve(client: &Client, query: &str) -> Result<SessionInfo> {
     let sessions = client.list().await?;
     let matches: Vec<_> = sessions

@@ -58,6 +58,14 @@ export function nextAttention() {
   if (pick) activate(pick);
 }
 
+/** Another open session (not being closed) runs in the worktree at `path`. */
+function worktreeStillUsed(path: string, except: SessionId): boolean {
+  const { sessions, closing } = useApp.getState();
+  return Object.values(sessions).some(
+    (s) => s.id !== except && !closing.includes(s.id) && s.status !== "exited" && s.worktree?.path === path,
+  );
+}
+
 export function closeSession(id: SessionId | null = activeId()) {
   if (!id) return;
   const info = useApp.getState().sessions[id];
@@ -66,6 +74,10 @@ export function closeSession(id: SessionId | null = activeId()) {
     useApp.setState((s) => ({ closing: [...s.closing, id] }));
     const method = info.status === "exited" ? "remove" : "kill";
     request({ method, params: { session: id } }).catch(() => {});
+    // Last session of a worktree: decide what happens to it.
+    if (info.worktree && !worktreeStillUsed(info.worktree.path, id)) {
+      useApp.setState({ worktreeDialog: info.worktree.path });
+    }
   };
   if (info.status === "exited") {
     finish();
@@ -74,7 +86,9 @@ export function closeSession(id: SessionId | null = activeId()) {
   useApp.setState({
     confirm: {
       title: `Stop “${info.name}”?`,
-      body: "The process will be terminated. Its conversation can still be resumed later.",
+      body:
+        "The process will be terminated. Its conversation can still be resumed later." +
+        (info.worktree ? ` Then you can keep, merge or delete its worktree (${info.worktree.branch}).` : ""),
       confirmLabel: "Stop session",
       onConfirm: finish,
     },

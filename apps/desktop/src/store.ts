@@ -27,7 +27,12 @@ interface AppState {
   profiles: Profile[];
   profilesError: string | null;
   launcherOpen: boolean;
+  /** Folder the launcher opens with (e.g. "new session in this worktree"). */
+  launcherCwd: string | null;
   profilesOpen: boolean;
+  worktreesOpen: boolean;
+  /** Worktree whose close dialog (keep / merge / delete) is open. */
+  worktreeDialog: string | null;
   settingsOpen: boolean;
   paletteOpen: boolean;
   renaming: SessionId | null;
@@ -40,6 +45,20 @@ interface AppState {
 }
 
 const TABS_KEY = "agentshub.tabs";
+
+/** A dialog or inline editor has the keyboard. */
+export function overlayOpen(s: AppState): boolean {
+  return (
+    s.launcherOpen ||
+    s.profilesOpen ||
+    s.settingsOpen ||
+    s.worktreesOpen ||
+    s.worktreeDialog !== null ||
+    s.paletteOpen ||
+    s.confirm !== null ||
+    s.renaming !== null
+  );
+}
 
 function loadTabs(): { order: SessionId[]; active: SessionId | null } {
   try {
@@ -64,7 +83,10 @@ export const useApp = create<AppState>((set, get) => ({
   profiles: [],
   profilesError: null,
   launcherOpen: false,
+  launcherCwd: null,
   profilesOpen: false,
+  worktreesOpen: false,
+  worktreeDialog: null,
   settingsOpen: false,
   paletteOpen: false,
   renaming: null,

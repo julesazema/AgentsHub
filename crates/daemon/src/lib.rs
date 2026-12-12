@@ -10,6 +10,7 @@ pub mod recent;
 pub mod ring;
 pub mod session;
 pub mod status;
+pub mod worktrees;
 
 use anyhow::{bail, Context, Result};
 use std::{

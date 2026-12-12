@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { launch, lastProfileName } from "../actions";
 import { joinArgs, splitArgs } from "../args";
-import { recentDirs } from "../daemon";
-import { AGENT_LABEL, profileSpec, type LaunchSpec, type Profile, type RecentDir } from "../protocol";
+import { recentDirs, repoInfo } from "../daemon";
+import { AGENT_LABEL, profileSpec, type LaunchSpec, type Profile, type RecentDir, type RepoInfo } from "../protocol";
 import { useApp } from "../store";
 import { Modal } from "./Modal";
 
@@ -11,6 +11,13 @@ function commandPreview(spec: LaunchSpec): string {
   const program = spec.agent === "custom" ? (spec.command?.length ? [] : ["$SHELL"]) : [spec.agent];
   const parts = [...program, ...(spec.command ?? []), ...(spec.args ?? [])];
   return joinArgs(parts.filter((p) => p !== undefined));
+}
+
+const WORKTREE_KEY = "agentshub.useWorktree";
+
+/** "Claude Opus" → "claude-opus" */
+function slug(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
 }
 
 function shortPath(path: string): string {
@@ -25,8 +32,14 @@ export function Launcher() {
     const last = lastProfileName();
     return Math.max(0, profiles.findIndex((p) => p.name === last));
   });
+  const presetCwd = useApp.getState().launcherCwd;
   const [dirs, setDirs] = useState<RecentDir[]>([]);
-  const [cwd, setCwd] = useState("");
+  const [cwd, setCwd] = useState(presetCwd ?? "");
+  const [repo, setRepo] = useState<RepoInfo | null>(null);
+  const [useWorktree, setUseWorktree] = useState(() => !presetCwd && localStorage.getItem(WORKTREE_KEY) === "1");
+  const [branch, setBranch] = useState("");
+  const [base, setBase] = useState("");
+  const [suffix] = useState(() => Math.random().toString(16).slice(2, 6));
   const [name, setName] = useState("");
   const [extra, setExtra] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,11 +54,41 @@ export function Launcher() {
       })
       .catch(() => {});
     cwdInput.current?.focus();
+    useApp.setState({ launcherCwd: null });
   }, []);
 
+  // Is the folder in a git repository? (debounced while typing)
+  useEffect(() => {
+    const path = cwd.trim();
+    if (!path) {
+      setRepo(null);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(() => {
+      repoInfo(path)
+        .then((r) => {
+          if (stale) return;
+          setRepo(r);
+          setBase((b) => (r && r.branches.includes(b) ? b : (r?.head ?? r?.branches[0] ?? "")));
+        })
+        .catch(() => !stale && setRepo(null));
+    }, 200);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [cwd]);
+
   const profile: Profile | undefined = profiles[Math.min(selected, profiles.length - 1)];
-  const spec = profile ? profileSpec(profile, cwd.trim(), splitArgs(extra)) : null;
+  const suggestedBranch = `${slug(profile?.name ?? "agent")}-${suffix}`;
+  const worktree = repo && useWorktree ? { branch: branch.trim() || suggestedBranch, base: base || null } : null;
+  const spec = profile ? { ...profileSpec(profile, cwd.trim(), splitArgs(extra)), worktree } : null;
   const close = () => useApp.setState({ launcherOpen: false });
+  const toggleWorktree = (on: boolean) => {
+    setUseWorktree(on);
+    localStorage.setItem(WORKTREE_KEY, on ? "1" : "0");
+  };
 
   const browse = async () => {
     const dir = await open({ directory: true, defaultPath: cwd || undefined, title: "Project folder" });
@@ -68,8 +111,13 @@ export function Launcher() {
     }
   };
 
-  // Alt+1…9 picks a profile from anywhere in the dialog.
+  // Alt+1…9 picks a profile from anywhere in the dialog; Alt+W toggles the worktree.
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.altKey && e.key.toLowerCase() === "w" && repo) {
+      e.preventDefault();
+      toggleWorktree(!useWorktree);
+      return;
+    }
     if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
       const n = Number(e.code.slice(5)) - 1;
       if (n < profiles.length) {
@@ -148,6 +196,45 @@ export function Launcher() {
           </div>
         )}
 
+        {repo && (
+          <div className="launcher-worktree">
+            <label className="toggle" title="Alt+W">
+              <input type="checkbox" checked={useWorktree} onChange={(e) => toggleWorktree(e.target.checked)} />
+              <span>
+                New git worktree
+                <span className="toggle-hint">
+                  The agent works on its own branch and checkout, next to {shortPath(repo.root)}. When you close it, you
+                  merge, keep or delete it.
+                </span>
+              </span>
+            </label>
+            {useWorktree && (
+              <div className="field-pair">
+                <label className="field">
+                  <span>Branch</span>
+                  <input
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                    placeholder={suggestedBranch}
+                    spellCheck={false}
+                  />
+                </label>
+                <label className="field">
+                  <span>From</span>
+                  <select value={base} onChange={(e) => setBase(e.target.value)}>
+                    {repo.branches.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                        {b === repo.head ? " (current)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="field-pair">
           <label className="field">
             <span>Tab name (optional)</span>
@@ -175,7 +262,7 @@ export function Launcher() {
             Cancel
           </button>
           <button type="submit" className="primary" disabled={busy || !profile}>
-            Start {profile?.name ?? ""}
+            {busy && worktree ? "Creating worktree…" : `Start ${profile?.name ?? ""}`}
           </button>
         </div>
       </form>

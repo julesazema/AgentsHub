@@ -1,9 +1,11 @@
 use crate::{
     agents, recent,
     session::{Session, SpawnArgs},
-    Config,
+    worktrees, Config,
 };
-use agentshub_protocol::{AgentKind, Event, LaunchSpec, SessionId, SessionInfo};
+use agentshub_protocol::{
+    AgentKind, Event, LaunchSpec, SessionId, SessionInfo, SessionWorktree, WorktreeAction, WorktreeInfo,
+};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use std::{
     collections::HashMap,
@@ -20,6 +22,8 @@ pub struct Hub {
     sessions: RwLock<HashMap<SessionId, Arc<Session>>>,
     /// Serializes read-modify-write of the recent folders file.
     recent: Mutex<()>,
+    /// Serializes worktree operations and their registry.
+    worktrees: Mutex<()>,
     /// Signalled by a `Shutdown` request.
     pub shutdown: tokio::sync::Notify,
 }
@@ -27,7 +31,7 @@ pub struct Hub {
 impl Hub {
     pub fn new(cfg: Config) -> Arc<Self> {
         let (events, _) = broadcast::channel(4096);
-        Arc::new(Self { cfg, events, sessions: RwLock::default(), recent: Mutex::new(()), shutdown: tokio::sync::Notify::new() })
+        Arc::new(Self { cfg, events, sessions: RwLock::default(), recent: Mutex::new(()), worktrees: Mutex::new(()), shutdown: tokio::sync::Notify::new() })
     }
 
     pub fn all(&self) -> Vec<Arc<Session>> {
@@ -52,6 +56,20 @@ impl Hub {
             .with_context(|| format!("working directory {} not found", spec.cwd.display()))?;
         ensure!(cwd.is_dir(), "{} is not a directory", cwd.display());
 
+        // A new worktree first: the session starts inside it.
+        let (cwd, created_worktree) = match &spec.worktree {
+            Some(wt) => {
+                let _guard = self.worktrees.lock().unwrap();
+                let (record, start) = worktrees::create(&self.cfg, &cwd, wt)?;
+                (start, Some(record))
+            }
+            None => (cwd, None),
+        };
+        let record = created_worktree.clone().or_else(|| worktrees::containing(&self.cfg, &cwd));
+        // In a worktree, name sessions after the repository: the tab shows the branch.
+        let name_dir = record.as_ref().map(|r| r.repo.clone()).unwrap_or_else(|| cwd.clone());
+        let worktree = record.map(|r| SessionWorktree { path: r.path, branch: r.branch });
+
         let id = Uuid::new_v4();
         let dir = self.cfg.runtime_dir.join("sessions").join(id.to_string());
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
@@ -61,7 +79,7 @@ impl Hub {
                 .name
                 .clone()
                 .filter(|n| !n.trim().is_empty())
-                .unwrap_or_else(|| default_name(spec.agent, &p.argv, &cwd));
+                .unwrap_or_else(|| default_name(spec.agent, &p.argv, &name_dir));
             Session::spawn(
                 SpawnArgs {
                     id,
@@ -76,7 +94,8 @@ impl Hub {
                     hooked: p.hooked,
                     ring_capacity: self.cfg.ring_capacity,
                     dir: dir.clone(),
-                    spec: LaunchSpec { cwd: cwd.clone(), ..spec.clone() },
+                    spec: LaunchSpec { cwd: cwd.clone(), worktree: None, ..spec.clone() },
+                    worktree,
                 },
                 self.events.clone(),
             )
@@ -85,6 +104,11 @@ impl Hub {
             Ok(s) => s,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&dir);
+                if let Some(record) = created_worktree {
+                    // Don't leave an empty worktree behind for a session that never ran.
+                    let _guard = self.worktrees.lock().unwrap();
+                    let _ = worktrees::act(&self.cfg, &record.path, &WorktreeAction::Delete { force: false }, &[]);
+                }
                 return Err(e);
             }
         };
@@ -106,6 +130,34 @@ impl Hub {
         let _ = std::fs::remove_dir_all(&session.dir);
         let _ = self.events.send(Event::SessionRemoved { id });
         Ok(())
+    }
+
+    /// Running sessions whose folder is inside `path`.
+    fn live_in(&self, path: &std::path::Path) -> Vec<SessionId> {
+        let mut live: Vec<_> = self
+            .all()
+            .into_iter()
+            .filter(|s| !s.is_exited())
+            .map(|s| s.info())
+            .filter(|i| i.cwd.starts_with(path))
+            .collect();
+        live.sort_by_key(|i| i.created_at_ms);
+        live.into_iter().map(|i| i.id).collect()
+    }
+
+    pub fn list_worktrees(&self) -> Vec<WorktreeInfo> {
+        let records = {
+            let _guard = self.worktrees.lock().unwrap();
+            worktrees::load(&self.cfg)
+        };
+        records.iter().map(|r| worktrees::status(r, self.live_in(&r.path))).collect()
+    }
+
+    pub fn worktree_action(&self, path: &std::path::Path, action: &WorktreeAction) -> Result<(Option<WorktreeInfo>, String)> {
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let _guard = self.worktrees.lock().unwrap();
+        let (kept, message) = worktrees::act(&self.cfg, &path, action, &self.live_in(&path))?;
+        Ok((kept.map(|r| worktrees::status(&r, self.live_in(&r.path))), message))
     }
 
     /// Hang up every session, as closing their terminals would.

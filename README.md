@@ -41,6 +41,10 @@ ahub tail <session>               # print recent output without attaching
 ahub kill <session> && ahub rm <session>
 ahub shutdown                     # stop the daemon and all sessions (e.g. after an upgrade)
 ahub agy-hooks on|off|status      # precise agy status via ~/.gemini/config/hooks.json (opt-in)
+ahub new claude -w fix/login      # in a new git worktree + branch (next to the repo, in <repo>.worktrees/)
+ahub wt ls                        # AgentsHub worktrees: uncommitted changes, commits ahead/behind
+ahub wt merge fix/login -m "msg"  # commit leftovers, merge into the base branch, delete (--keep to keep)
+ahub wt rm fix/login [--force]    # delete worktree + branch (refuses to lose work without --force)
 ```
 
 ## Profiles

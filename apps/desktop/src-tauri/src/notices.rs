@@ -82,6 +82,7 @@ mod tests {
             cols: 80,
             rows: 24,
             spec: LaunchSpec::new(AgentKind::Claude, "/x"),
+            worktree: None,
         }
     }
 

@@ -8,16 +8,22 @@
 
 import { useEffect } from "react";
 import { closeSession, cycleTabs, goToTab, nextAttention } from "./actions";
-import { useApp } from "./store";
+import { overlayOpen, useApp } from "./store";
 
 function handle(e: KeyboardEvent): boolean {
   const s = useApp.getState();
-  const modal = s.launcherOpen || s.profilesOpen || s.settingsOpen || s.paletteOpen || s.confirm !== null || s.renaming !== null;
+  const modal = overlayOpen(s);
   const key = e.key.toLowerCase();
   const ctrlShift = e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
 
   if (ctrlShift && key === "p") {
-    useApp.setState({ paletteOpen: !s.paletteOpen, launcherOpen: false, profilesOpen: false, settingsOpen: false });
+    useApp.setState({
+      paletteOpen: !s.paletteOpen,
+      launcherOpen: false,
+      profilesOpen: false,
+      settingsOpen: false,
+      worktreesOpen: false,
+    });
     return true;
   }
   if (modal) return false;

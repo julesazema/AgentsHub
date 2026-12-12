@@ -1,0 +1,447 @@
+//! Git worktrees per session: create one for a new session, then merge, delete or
+//! keep it when the work is done.
+//!
+//! Worktrees go next to the repository, in `<repo>.worktrees/<branch>`. AgentsHub
+//! records the ones it creates in `worktrees.json` (state dir), because they outlive
+//! sessions. Every git call runs non-interactively; nothing destructive happens to
+//! uncommitted or unmerged work without an explicit `force`.
+
+use crate::{fsutil::write_atomic, now_ms, Config};
+use agentshub_protocol::{RepoInfo, SessionId, WorktreeAction, WorktreeInfo, WorktreeSpec};
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+/// What `worktrees.json` keeps per worktree.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    pub path: PathBuf,
+    pub repo: PathBuf,
+    pub branch: String,
+    pub base: String,
+    /// AgentsHub created the branch (so deleting the worktree deletes it too).
+    pub created_branch: bool,
+    pub created_at_ms: u64,
+}
+
+fn registry_path(cfg: &Config) -> PathBuf {
+    cfg.state_dir.join("worktrees.json")
+}
+
+pub fn load(cfg: &Config) -> Vec<Record> {
+    std::fs::read(registry_path(cfg)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn store(cfg: &Config, records: &[Record]) -> Result<()> {
+    write_atomic(&registry_path(cfg), &serde_json::to_vec_pretty(records)?)
+}
+
+/// The recorded worktree containing `dir`.
+pub fn containing(cfg: &Config, dir: &Path) -> Option<Record> {
+    load(cfg).into_iter().find(|r| dir.starts_with(&r.path))
+}
+
+// ---- git ----------------------------------------------------------------
+
+fn git(dir: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).stdin(Stdio::null());
+    // Never prompt, never open an editor, parseable output; ignore any repository
+    // the daemon itself might have been started in.
+    for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX"] {
+        cmd.env_remove(var);
+    }
+    cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_EDITOR", "true").env("LC_ALL", "C");
+    cmd
+}
+
+/// Runs git and returns trimmed stdout, or an error with git's own message.
+fn run(dir: &Path, args: &[&str]) -> Result<String> {
+    let out = git(dir).args(args).output().context("running git (is it installed?)")?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let message = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
+        bail!("git {}: {}", args.first().unwrap_or(&""), message)
+    }
+}
+
+fn ok(dir: &Path, args: &[&str]) -> bool {
+    git(dir).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+fn current_branch(dir: &Path) -> Option<String> {
+    run(dir, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok().filter(|b| !b.is_empty())
+}
+
+fn branch_exists(dir: &Path, branch: &str) -> bool {
+    ok(dir, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")])
+}
+
+pub fn repo_info(path: &Path) -> Result<Option<RepoInfo>> {
+    ensure!(path.is_dir(), "{} is not a folder", path.display());
+    let Ok(out) = run(path, &["rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir"]) else {
+        return Ok(None); // not in a repository (or a bare one)
+    };
+    let mut lines = out.lines();
+    let (Some(toplevel), Some(common)) = (lines.next(), lines.next()) else { return Ok(None) };
+    let toplevel = PathBuf::from(toplevel);
+    let common = PathBuf::from(common);
+    let root = if common.file_name().is_some_and(|n| n == ".git") {
+        common.parent().map(Path::to_path_buf).unwrap_or_else(|| toplevel.clone())
+    } else {
+        toplevel.clone()
+    };
+    let branches = run(path, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"])?
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    Ok(Some(RepoInfo { root, head: current_branch(path), toplevel, branches }))
+}
+
+fn validate_branch(dir: &Path, branch: &str) -> Result<()> {
+    ensure!(!branch.trim().is_empty(), "branch name is empty");
+    ensure!(!branch.starts_with('-'), "branch name can't start with '-'");
+    ensure!(ok(dir, &["check-ref-format", "--branch", branch]), "'{branch}' is not a valid branch name");
+    Ok(())
+}
+
+/// `feature/x` → `feature-x`: one folder per branch.
+fn folder_name(branch: &str) -> String {
+    branch.chars().map(|c| if c == '/' || c.is_whitespace() { '-' } else { c }).collect()
+}
+
+/// Creates the worktree for a new session started in `cwd`. Returns the record and
+/// the folder to start in: the same subfolder of the repository as `cwd`.
+pub fn create(cfg: &Config, cwd: &Path, spec: &WorktreeSpec) -> Result<(Record, PathBuf)> {
+    let repo = repo_info(cwd)?.ok_or_else(|| anyhow!("{} is not inside a git repository", cwd.display()))?;
+    let branch = spec.branch.trim();
+    validate_branch(cwd, branch)?;
+    let base = match spec.base.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+        Some(b) => b.to_string(),
+        None => repo.head.clone().ok_or_else(|| anyhow!("the folder is on a detached HEAD; choose a base branch"))?,
+    };
+    let prefix = run(cwd, &["rev-parse", "--show-prefix"])?;
+
+    let parent = repo.root.parent().ok_or_else(|| anyhow!("repository at the filesystem root"))?;
+    let repo_name = repo.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
+    let container = parent.join(format!("{repo_name}.worktrees"));
+    let mut path = container.join(folder_name(branch));
+    for n in 2.. {
+        if !path.exists() {
+            break;
+        }
+        path = container.join(format!("{}-{n}", folder_name(branch)));
+    }
+    std::fs::create_dir_all(&container).with_context(|| format!("creating {}", container.display()))?;
+
+    let path_str = path.to_string_lossy().into_owned();
+    let created_branch = !branch_exists(cwd, branch);
+    if created_branch {
+        ensure!(ok(cwd, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")]), "base '{base}' not found");
+        run(cwd, &["worktree", "add", "-b", branch, &path_str, &base])?;
+    } else {
+        run(cwd, &["worktree", "add", &path_str, branch])?;
+    }
+    let record = Record {
+        path: path.canonicalize().unwrap_or(path.clone()),
+        repo: repo.root,
+        branch: branch.to_string(),
+        base,
+        created_branch,
+        created_at_ms: now_ms(),
+    };
+    let mut records = load(cfg);
+    records.retain(|r| r.path != record.path);
+    records.push(record.clone());
+    store(cfg, &records)?;
+
+    let sub = record.path.join(&prefix);
+    let start = if !prefix.is_empty() && sub.is_dir() { sub } else { record.path.clone() };
+    Ok((record, start))
+}
+
+fn counts(r: &Record) -> Result<(u32, u32, u32)> {
+    let changes = run(&r.path, &["status", "--porcelain"])?.lines().count() as u32;
+    let branch = current_branch(&r.path).unwrap_or_else(|| r.branch.clone());
+    let lr = run(&r.path, &["rev-list", "--left-right", "--count", &format!("{}...{}", r.base, branch)])
+        .with_context(|| format!("comparing with '{}'", r.base))?;
+    let mut it = lr.split_whitespace().map(|n| n.parse::<u32>().unwrap_or(0));
+    let (behind, ahead) = (it.next().unwrap_or(0), it.next().unwrap_or(0));
+    Ok((changes, ahead, behind))
+}
+
+pub fn status(r: &Record, sessions: Vec<SessionId>) -> WorktreeInfo {
+    let exists = r.path.join(".git").exists();
+    let (counts, error) = if exists {
+        match counts(r) {
+            Ok(c) => (c, None),
+            Err(e) => ((0, 0, 0), Some(format!("{e:#}"))),
+        }
+    } else {
+        ((0, 0, 0), Some("the folder no longer exists".into()))
+    };
+    WorktreeInfo {
+        path: r.path.clone(),
+        repo: r.repo.clone(),
+        branch: current_branch(&r.path).unwrap_or_else(|| r.branch.clone()),
+        base: r.base.clone(),
+        created_at_ms: r.created_at_ms,
+        exists,
+        changes: counts.0,
+        ahead: counts.1,
+        behind: counts.2,
+        sessions,
+        error,
+    }
+}
+
+/// Where `branch` is checked out, if anywhere.
+fn checkout_of(repo: &Path, branch: &str) -> Result<Option<PathBuf>> {
+    let list = run(repo, &["worktree", "list", "--porcelain"])?;
+    let mut path = None;
+    for line in list.lines() {
+        if let Some(p) = line.strip_prefix("worktree ") {
+            path = Some(PathBuf::from(p));
+        } else if line.strip_prefix("branch refs/heads/") == Some(branch) {
+            return Ok(path);
+        }
+    }
+    Ok(None)
+}
+
+fn merge(r: &Record, commit_message: Option<&str>) -> Result<String> {
+    let (changes, ahead, _) = counts(r)?;
+    if changes > 0 {
+        let message = commit_message
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .ok_or_else(|| anyhow!("{changes} uncommitted change(s) in the worktree: commit them first"))?;
+        run(&r.path, &["add", "--all"])?;
+        run(&r.path, &["commit", "--quiet", "-m", message])?;
+    }
+    let branch = current_branch(&r.path).unwrap_or_else(|| r.branch.clone());
+    if ahead == 0 && changes == 0 {
+        return Ok(format!("nothing to merge: '{}' has no commits that '{}' lacks", branch, r.base));
+    }
+    match checkout_of(&r.repo, &r.base)? {
+        Some(target) => {
+            let dirty = run(&target, &["status", "--porcelain", "--untracked-files=no"])?;
+            ensure!(
+                dirty.is_empty(),
+                "'{}' is checked out in {} with uncommitted changes; commit or stash them first",
+                r.base,
+                target.display()
+            );
+            if let Err(e) = run(&target, &["merge", "--no-edit", &branch]) {
+                let _ = run(&target, &["merge", "--abort"]);
+                bail!("merge failed and was undone; merge by hand in {} ({e:#})", target.display());
+            }
+            Ok(format!("merged '{branch}' into '{}' in {}", r.base, target.display()))
+        }
+        None => {
+            // Not checked out anywhere: only a fast-forward is possible.
+            ensure!(
+                ok(&r.repo, &["merge-base", "--is-ancestor", &r.base, &branch]),
+                "'{}' isn't checked out anywhere and has diverged: check it out to merge",
+                r.base
+            );
+            let sha = run(&r.path, &["rev-parse", &branch])?;
+            let old = run(&r.repo, &["rev-parse", &r.base])?;
+            run(&r.repo, &["update-ref", &format!("refs/heads/{}", r.base), &sha, &old])?;
+            Ok(format!("fast-forwarded '{}' to '{branch}'", r.base))
+        }
+    }
+}
+
+fn delete(r: &Record, force: bool) -> Result<String> {
+    let mut lost = Vec::new();
+    if r.path.join(".git").exists() {
+        let (changes, ahead, _) = counts(r).unwrap_or((0, 0, 0));
+        if changes > 0 {
+            lost.push(format!("{changes} uncommitted change(s)"));
+        }
+        if ahead > 0 && r.created_branch {
+            lost.push(format!("{ahead} commit(s) not in '{}'", r.base));
+        }
+        ensure!(force || lost.is_empty(), "the worktree has {}; delete anyway to lose them", lost.join(" and "));
+        let path = r.path.to_string_lossy();
+        let mut args = vec!["worktree", "remove"];
+        if force {
+            args.extend(["--force", "--force"]); // twice: also when locked
+        }
+        args.push(&path);
+        run(&r.repo, &args)?;
+    }
+    let _ = run(&r.repo, &["worktree", "prune"]);
+    if let Some(container) = r.path.parent() {
+        let _ = std::fs::remove_dir(container); // only succeeds when empty
+    }
+    if r.created_branch && branch_exists(&r.repo, &r.branch) {
+        // Unmerged commits were checked above (or the user forced it).
+        run(&r.repo, &["branch", "-D", &r.branch])?;
+        Ok(format!("deleted the worktree and branch '{}'", r.branch))
+    } else {
+        Ok("deleted the worktree".into())
+    }
+}
+
+/// Applies `action` to the recorded worktree at `path`. `live` lists the running
+/// sessions inside it; merging or deleting under a running agent is refused.
+pub fn act(cfg: &Config, path: &Path, action: &WorktreeAction, live: &[SessionId]) -> Result<(Option<Record>, String)> {
+    let mut records = load(cfg);
+    let i = records
+        .iter()
+        .position(|r| r.path == path)
+        .ok_or_else(|| anyhow!("{} is not a worktree created by AgentsHub", path.display()))?;
+    let r = records[i].clone();
+    if !matches!(action, WorktreeAction::Forget) {
+        ensure!(live.is_empty(), "{} session(s) still running in this worktree: stop them first", live.len());
+    }
+    let (keep, message) = match action {
+        WorktreeAction::Forget => (false, "AgentsHub no longer tracks this worktree; it was left on disk".to_string()),
+        WorktreeAction::Delete { force } => (false, delete(&r, *force)?),
+        WorktreeAction::Merge { commit_message, delete: then_delete } => {
+            let merged = merge(&r, commit_message.as_deref())?;
+            if *then_delete {
+                (false, format!("{merged}; {}", delete(&r, false)?))
+            } else {
+                (true, merged)
+            }
+        }
+    };
+    if !keep {
+        records.remove(i);
+        store(cfg, &records)?;
+    }
+    Ok((keep.then_some(r), message))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn sh(dir: &Path, script: &str) {
+        let out = Command::new("sh").arg("-c").arg(script).current_dir(dir).env("LC_ALL", "C").output().unwrap();
+        assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// A repository `proj` on `main` with one commit, inside a temp dir.
+    fn repo() -> (tempfile::TempDir, Config, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("proj");
+        std::fs::create_dir_all(root.join("src/deep")).unwrap();
+        sh(
+            &root,
+            "git init -q -b main && git config user.name T && git config user.email t@example.com \
+             && git config commit.gpgsign false && echo one > a.txt && echo x > src/deep/f.txt \
+             && git add -A && git commit -qm init",
+        );
+        let cfg = Config::in_dir(&dir.path().join("hub"), "/bin/true".into());
+        (dir, cfg, root.canonicalize().unwrap())
+    }
+
+    fn spec(branch: &str) -> WorktreeSpec {
+        WorktreeSpec { branch: branch.into(), base: None }
+    }
+
+    #[test]
+    fn repo_info_finds_root_from_a_worktree() {
+        let (dir, cfg, root) = repo();
+        assert_eq!(repo_info(dir.path()).unwrap(), None);
+        let info = repo_info(&root.join("src")).unwrap().unwrap();
+        assert_eq!((info.root.clone(), info.head.as_deref()), (root.clone(), Some("main")));
+        let (r, _) = create(&cfg, &root, &spec("feat/x")).unwrap();
+        let from_wt = repo_info(&r.path).unwrap().unwrap();
+        assert_eq!(from_wt.root, root);
+        assert_eq!(from_wt.toplevel, r.path);
+        assert_eq!(from_wt.head.as_deref(), Some("feat/x"));
+        assert!(from_wt.branches.contains(&"main".to_string()));
+    }
+
+    #[test]
+    fn create_places_worktree_next_to_repo_and_keeps_subfolder() {
+        let (_dir, cfg, root) = repo();
+        let (r, start) = create(&cfg, &root.join("src/deep"), &spec("feat/login")).unwrap();
+        assert_eq!(r.path, root.parent().unwrap().join("proj.worktrees/feat-login"));
+        assert_eq!(start, r.path.join("src/deep"));
+        assert_eq!((r.base.as_str(), r.created_branch), ("main", true));
+        assert_eq!(containing(&cfg, &start).unwrap().path, r.path);
+        // Same branch name again: git refuses (already checked out), nothing recorded.
+        assert!(create(&cfg, &root, &spec("feat/login")).is_err());
+        assert_eq!(load(&cfg).len(), 1);
+        assert!(create(&cfg, &root, &spec("bad..name")).is_err());
+    }
+
+    #[test]
+    fn merge_commits_leftovers_then_delete_cleans_up() {
+        let (_dir, cfg, root) = repo();
+        let (r, _) = create(&cfg, &root, &spec("work")).unwrap();
+        sh(&r.path, "echo two >> a.txt && echo new > b.txt");
+        let st = status(&r, vec![]);
+        assert_eq!((st.changes, st.ahead, st.error.clone()), (2, 0, None));
+
+        let merge = |msg: Option<&str>, delete| WorktreeAction::Merge { commit_message: msg.map(Into::into), delete };
+        let err = act(&cfg, &r.path, &merge(None, true), &[]).unwrap_err().to_string();
+        assert!(err.contains("uncommitted"), "{err}");
+        assert!(act(&cfg, &r.path, &merge(Some("x"), true), &[uuid::Uuid::nil()]).is_err(), "live session");
+
+        let (kept, message) = act(&cfg, &r.path, &merge(Some("agent work"), true), &[]).unwrap();
+        assert!(kept.is_none(), "{message}");
+        assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(), "new\n");
+        assert!(!r.path.exists());
+        assert!(!branch_exists(&root, "work"));
+        assert!(load(&cfg).is_empty());
+        assert!(!r.path.parent().unwrap().exists(), "empty proj.worktrees removed");
+    }
+
+    #[test]
+    fn delete_refuses_to_lose_work_unless_forced() {
+        let (_dir, cfg, root) = repo();
+        let (r, _) = create(&cfg, &root, &spec("wip")).unwrap();
+        sh(&r.path, "echo y > c.txt && git add -A && git commit -qm wip");
+        let err = act(&cfg, &r.path, &WorktreeAction::Delete { force: false }, &[]).unwrap_err().to_string();
+        assert!(err.contains("1 commit(s) not in 'main'"), "{err}");
+        assert!(r.path.exists());
+        act(&cfg, &r.path, &WorktreeAction::Delete { force: true }, &[]).unwrap();
+        assert!(!r.path.exists() && !branch_exists(&root, "wip"));
+    }
+
+    #[test]
+    fn conflicting_merge_is_undone_and_dirty_target_refused() {
+        let (_dir, cfg, root) = repo();
+        let (r, _) = create(&cfg, &root, &spec("clash")).unwrap();
+        sh(&r.path, "echo theirs > a.txt && git commit -qam theirs");
+        sh(&root, "echo ours > a.txt && git commit -qam ours");
+        let merge = WorktreeAction::Merge { commit_message: None, delete: true };
+        let err = act(&cfg, &r.path, &merge, &[]).unwrap_err().to_string();
+        assert!(err.contains("merge failed and was undone"), "{err}");
+        assert!(run(&root, &["status", "--porcelain"]).unwrap().is_empty(), "main checkout left clean");
+        assert!(r.path.exists() && load(&cfg).len() == 1, "worktree kept");
+
+        sh(&root, "echo local > a.txt");
+        let err = act(&cfg, &r.path, &merge, &[]).unwrap_err().to_string();
+        assert!(err.contains("uncommitted changes"), "{err}");
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "local\n");
+    }
+
+    #[test]
+    fn base_not_checked_out_is_fast_forwarded() {
+        let (_dir, cfg, root) = repo();
+        sh(&root, "git branch develop && git checkout -q -b other");
+        let (r, _) = create(&cfg, &root, &WorktreeSpec { branch: "topic".into(), base: Some("develop".into()) }).unwrap();
+        sh(&r.path, "echo t > t.txt && git add -A && git commit -qm topic");
+        let (kept, message) =
+            act(&cfg, &r.path, &WorktreeAction::Merge { commit_message: None, delete: false }, &[]).unwrap();
+        assert!(message.contains("fast-forwarded"), "{message}");
+        assert_eq!(kept.unwrap().path, r.path);
+        assert_eq!(run(&root, &["rev-parse", "develop"]).unwrap(), run(&root, &["rev-parse", "topic"]).unwrap());
+        act(&cfg, &r.path, &WorktreeAction::Forget, &[]).unwrap();
+        assert!(load(&cfg).is_empty() && r.path.exists());
+    }
+}

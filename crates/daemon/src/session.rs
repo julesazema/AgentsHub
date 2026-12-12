@@ -33,6 +33,7 @@ pub struct SpawnArgs {
     pub ring_capacity: usize,
     pub dir: PathBuf,
     pub spec: LaunchSpec,
+    pub worktree: Option<agentshub_protocol::SessionWorktree>,
 }
 
 /// Timing data for heuristic status detection.
@@ -104,6 +105,7 @@ impl Session {
             cols: a.cols,
             rows: a.rows,
             spec: a.spec,
+            worktree: a.worktree,
         };
         let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
         let (in_tx, in_rx) = std_mpsc::channel::<Bytes>();

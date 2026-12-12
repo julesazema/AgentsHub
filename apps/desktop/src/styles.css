@@ -45,7 +45,8 @@ button:hover {
   border-color: #3a4152;
 }
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -66,7 +67,8 @@ button:disabled {
   cursor: default;
 }
 
-input {
+input,
+select {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -691,4 +693,84 @@ button.danger-link:disabled {
   display: block;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Worktrees */
+.tab-branch {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.worktree-dialog,
+.worktree-merge {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.worktree-merge {
+  margin-top: 4px;
+}
+.worktree-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-family: var(--mono, monospace);
+  font-size: 12px;
+  color: var(--muted);
+}
+.worktree-summary {
+  color: var(--text);
+}
+.worktree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.worktree-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.worktree-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.worktree-branch {
+  font-weight: 600;
+}
+.worktree-running {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--working, #7aa2f7);
+}
+.worktree-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.launcher-worktree {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.launcher-worktree .field-row select {
+  max-width: 40%;
 }

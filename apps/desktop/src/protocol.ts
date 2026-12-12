@@ -13,9 +13,46 @@ export interface LaunchSpec {
   env?: Record<string, string>;
   resume?: string | null;
   profile?: string | null;
+  /** Start in a new git worktree (cleared in recorded specs). */
+  worktree?: WorktreeSpec | null;
   cols?: number;
   rows?: number;
 }
+
+export interface WorktreeSpec {
+  branch: string;
+  base?: string | null;
+}
+
+export interface RepoInfo {
+  /** Main working tree. */
+  root: string;
+  /** Checkout containing the folder. */
+  toplevel: string;
+  head: string | null;
+  /** Most recently committed first. */
+  branches: string[];
+}
+
+export interface WorktreeInfo {
+  path: string;
+  repo: string;
+  branch: string;
+  base: string;
+  created_at_ms: number;
+  exists: boolean;
+  changes: number;
+  ahead: number;
+  behind: number;
+  /** Running sessions inside. */
+  sessions: SessionId[];
+  error: string | null;
+}
+
+export type WorktreeAction =
+  | { action: "merge"; commit_message?: string | null; delete?: boolean }
+  | { action: "delete"; force?: boolean }
+  | { action: "forget" };
 
 export interface SessionInfo {
   id: SessionId;
@@ -34,6 +71,8 @@ export interface SessionInfo {
   cols: number;
   rows: number;
   spec: LaunchSpec;
+  /** The AgentsHub worktree it runs in. */
+  worktree: { path: string; branch: string } | null;
 }
 
 export interface Profile {
@@ -64,7 +103,10 @@ export type Request =
   | { method: "list_profiles" }
   | { method: "save_profiles"; params: { profiles: Profile[] } }
   | { method: "recent_dirs" }
-  | { method: "agy_hooks"; params: { enable: boolean | null } };
+  | { method: "agy_hooks"; params: { enable: boolean | null } }
+  | { method: "repo_info"; params: { path: string } }
+  | { method: "list_worktrees" }
+  | { method: "worktree"; params: { path: string } & WorktreeAction };
 
 export type Reply =
   | { kind: "ok" }
@@ -73,6 +115,9 @@ export type Reply =
   | { kind: "profiles"; profiles: Profile[] }
   | { kind: "dirs"; dirs: RecentDir[] }
   | { kind: "integration"; installed: boolean; path: string }
+  | { kind: "repo"; repo: RepoInfo | null }
+  | { kind: "worktrees"; worktrees: WorktreeInfo[] }
+  | { kind: "worktree"; worktree: WorktreeInfo | null; message: string }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =

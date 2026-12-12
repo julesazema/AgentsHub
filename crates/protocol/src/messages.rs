@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
 /// Bump on any incompatible change to messages or framing.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 pub type SessionId = Uuid;
 
@@ -65,6 +65,10 @@ pub struct LaunchSpec {
     /// Profile this spec was built from (informational).
     #[serde(default)]
     pub profile: Option<String>,
+    /// Start in a new git worktree of the repository containing `cwd`. Recorded
+    /// specs have this cleared and `cwd` pointing into the worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<WorktreeSpec>,
     #[serde(default = "default_cols")]
     pub cols: u16,
     #[serde(default = "default_rows")]
@@ -89,10 +93,77 @@ impl LaunchSpec {
             env: BTreeMap::new(),
             resume: None,
             profile: None,
+            worktree: None,
             cols: default_cols(),
             rows: default_rows(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeSpec {
+    /// Branch to check out; created from `base` unless it already exists.
+    pub branch: String,
+    /// Starting point of a new branch. Default: the branch checked out at `cwd`.
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+/// The git repository around a folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RepoInfo {
+    /// Main working tree of the repository.
+    pub root: PathBuf,
+    /// Working tree (checkout) containing the folder.
+    pub toplevel: PathBuf,
+    /// Branch checked out there, if any.
+    pub head: Option<String>,
+    /// Local branches, most recently committed first.
+    pub branches: Vec<String>,
+}
+
+/// A worktree AgentsHub created, with its current state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorktreeInfo {
+    pub path: PathBuf,
+    /// Main working tree of its repository.
+    pub repo: PathBuf,
+    pub branch: String,
+    /// Branch it was created from, the default merge target.
+    pub base: String,
+    pub created_at_ms: u64,
+    /// The folder still exists.
+    pub exists: bool,
+    /// Uncommitted changes (modified, staged and untracked files).
+    pub changes: u32,
+    /// Commits on `branch` that `base` doesn't have.
+    pub ahead: u32,
+    /// Commits on `base` that `branch` doesn't have.
+    pub behind: u32,
+    /// Running sessions inside the worktree.
+    pub sessions: Vec<SessionId>,
+    /// Why the counts above could not be read.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum WorktreeAction {
+    /// Merge the branch into its base. With `commit_message`, uncommitted changes are
+    /// committed first; with `delete`, the worktree and branch are removed afterwards.
+    Merge {
+        #[serde(default)]
+        commit_message: Option<String>,
+        #[serde(default)]
+        delete: bool,
+    },
+    /// Remove the worktree and its branch. Without `force`, refused when work would be lost.
+    Delete {
+        #[serde(default)]
+        force: bool,
+    },
+    /// Stop tracking it; nothing on disk changes.
+    Forget,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +214,15 @@ pub struct SessionInfo {
     pub rows: u16,
     /// How the session was launched, to restart or resume it identically.
     pub spec: LaunchSpec,
+    /// The AgentsHub worktree the session runs in.
+    #[serde(default)]
+    pub worktree: Option<SessionWorktree>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionWorktree {
+    pub path: PathBuf,
+    pub branch: String,
 }
 
 /// A saved way to start an agent. Stored by the daemon in `profiles.toml`.
@@ -262,6 +342,18 @@ pub enum Request {
         #[serde(default)]
         enable: Option<bool>,
     },
+    /// The git repository containing `path` (`repo: None` if there is none).
+    RepoInfo {
+        path: PathBuf,
+    },
+    /// Worktrees created by AgentsHub, with their state.
+    ListWorktrees,
+    /// Merge, delete or forget a worktree (by path).
+    Worktree {
+        path: PathBuf,
+        #[serde(flatten)]
+        action: WorktreeAction,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -280,6 +372,10 @@ pub enum Reply {
     Profiles { profiles: Vec<Profile> },
     Dirs { dirs: Vec<RecentDir> },
     Integration { installed: bool, path: PathBuf },
+    Repo { repo: Option<RepoInfo> },
+    Worktrees { worktrees: Vec<WorktreeInfo> },
+    /// Result of a worktree action: its new state, `None` once deleted or forgotten.
+    Worktree { worktree: Option<WorktreeInfo>, message: String },
     Error { message: String },
 }
 
@@ -321,6 +417,23 @@ mod tests {
             serde_json::to_value(&list).unwrap(),
             json!({"type":"request","id":1,"request":{"method":"list_sessions"}})
         );
+    }
+
+    #[test]
+    fn worktree_request_shape() {
+        let req = Request::Worktree {
+            path: "/w".into(),
+            action: WorktreeAction::Merge { commit_message: None, delete: true },
+        };
+        let value = serde_json::to_value(&req).unwrap();
+        assert_eq!(
+            value,
+            json!({"method":"worktree","params":{"path":"/w","action":"merge","commit_message":null,"delete":true}})
+        );
+        assert_eq!(serde_json::from_value::<Request>(value).unwrap(), req);
+        let forget: Request =
+            serde_json::from_value(json!({"method":"worktree","params":{"path":"/w","action":"forget"}})).unwrap();
+        assert_eq!(forget, Request::Worktree { path: "/w".into(), action: WorktreeAction::Forget });
     }
 
     #[test]

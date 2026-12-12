@@ -44,7 +44,7 @@ function Tab({ info, index, active, onSelect }: { info: SessionInfo; index: numb
       className={classes}
       role="tab"
       aria-selected={active}
-      title={`${info.name} — ${info.status}${info.detail ? `: ${info.detail}` : ""}${hint}`}
+      title={`${info.name} — ${info.status}${info.detail ? `: ${info.detail}` : ""}${info.worktree ? `\nworktree: ${info.worktree.branch}` : ""}${hint}`}
       onMouseDown={(e) => {
         if (e.button === 1) {
           e.preventDefault();
@@ -56,6 +56,7 @@ function Tab({ info, index, active, onSelect }: { info: SessionInfo; index: numb
     >
       <StatusDot status={info.status} attention={info.attention} />
       {renaming ? <RenameInput info={info} /> : <span className="tab-name">{info.name}</span>}
+      {info.worktree && !renaming && <span className="tab-branch">⎇ {info.worktree.branch}</span>}
       <button
         className="tab-close"
         title="Close (Ctrl+Shift+W)"

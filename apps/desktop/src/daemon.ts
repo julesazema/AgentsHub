@@ -7,10 +7,13 @@ import type {
   LaunchSpec,
   Profile,
   RecentDir,
+  RepoInfo,
   Reply,
   Request,
   SessionId,
   SessionInfo,
+  WorktreeAction,
+  WorktreeInfo,
 } from "./protocol";
 
 export interface OutputSink {
@@ -121,4 +124,26 @@ export async function agyHooks(enable: boolean | null): Promise<{ installed: boo
   const reply = await request({ method: "agy_hooks", params: { enable } });
   if (reply.kind !== "integration") throw new Error("unexpected reply to agy_hooks");
   return { installed: reply.installed, path: reply.path };
+}
+
+/** The git repository around `path`, or null. */
+export async function repoInfo(path: string): Promise<RepoInfo | null> {
+  const reply = await request({ method: "repo_info", params: { path } });
+  if (reply.kind !== "repo") throw new Error("unexpected reply to repo_info");
+  return reply.repo;
+}
+
+export async function listWorktrees(): Promise<WorktreeInfo[]> {
+  const reply = await request({ method: "list_worktrees" });
+  if (reply.kind !== "worktrees") throw new Error("unexpected reply to list_worktrees");
+  return reply.worktrees;
+}
+
+export async function worktreeAction(
+  path: string,
+  action: WorktreeAction,
+): Promise<{ worktree: WorktreeInfo | null; message: string }> {
+  const reply = await request({ method: "worktree", params: { path, ...action } });
+  if (reply.kind !== "worktree") throw new Error("unexpected reply to worktree");
+  return { worktree: reply.worktree, message: reply.message };
 }

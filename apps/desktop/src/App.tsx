@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { connectBridge, onBridgeEvent, request } from "./daemon";
 import { useShortcuts } from "./shortcuts";
-import { useApp } from "./store";
+import { overlayOpen, useApp } from "./store";
 import { focusTerminal } from "./terminals";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Launcher } from "./components/Launcher";
 import { Palette } from "./components/Palette";
 import { ProfilesEditor } from "./components/ProfilesEditor";
 import { Settings } from "./components/Settings";
+import { WorktreeDialog, Worktrees } from "./components/Worktrees";
 import { EmptyState, ExitedBanner } from "./components/Placeholders";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
@@ -42,9 +43,10 @@ export function App() {
   const launcherOpen = useApp((s) => s.launcherOpen);
   const profilesOpen = useApp((s) => s.profilesOpen);
   const settingsOpen = useApp((s) => s.settingsOpen);
+  const worktreesOpen = useApp((s) => s.worktreesOpen);
+  const worktreeDialog = useApp((s) => s.worktreeDialog);
   const paletteOpen = useApp((s) => s.paletteOpen);
-  const confirmOpen = useApp((s) => s.confirm !== null);
-  const renaming = useApp((s) => s.renaming !== null);
+  const overlay = useApp(overlayOpen);
 
   useEffect(() => {
     const off = onBridgeEvent((e) => useApp.getState().handleEvent(e));
@@ -56,8 +58,8 @@ export function App() {
 
   // Give the keyboard back to the terminal when overlays close.
   useEffect(() => {
-    if (!launcherOpen && !profilesOpen && !settingsOpen && !paletteOpen && !confirmOpen && !renaming) focusTerminal(active);
-  }, [launcherOpen, profilesOpen, settingsOpen, paletteOpen, confirmOpen, renaming, active]);
+    if (!overlay) focusTerminal(active);
+  }, [overlay, active]);
 
   const activeInfo = active ? sessions[active] : undefined;
   const tabs = order.filter((id) => sessions[id]);
@@ -76,6 +78,8 @@ export function App() {
       {launcherOpen && <Launcher />}
       {profilesOpen && <ProfilesEditor />}
       {settingsOpen && <Settings />}
+      {worktreesOpen && <Worktrees />}
+      {worktreeDialog && <WorktreeDialog path={worktreeDialog} />}
       {paletteOpen && <Palette />}
       <ConfirmDialog />
     </div>
