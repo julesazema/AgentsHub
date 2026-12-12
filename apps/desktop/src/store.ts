@@ -34,6 +34,8 @@ interface AppState {
   connection: Connection;
   daemonVersion: string | null;
   connectionError: string | null;
+  /** A short message shown at the bottom for a few seconds. */
+  toast: string | null;
   /** Bumped on every (re)connection: terminals re-attach when it changes. */
   epoch: number;
   sessions: Record<SessionId, SessionInfo>;
@@ -127,6 +129,7 @@ export const useApp = create<AppState>((set, get) => ({
   connection: "connecting",
   daemonVersion: null,
   connectionError: null,
+  toast: null,
   epoch: 0,
   sessions: {},
   tabs: saved.tabs,

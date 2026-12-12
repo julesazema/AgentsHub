@@ -1545,3 +1545,26 @@ button svg {
 .pane-detail.working {
   color: var(--working);
 }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  z-index: 100;
+  max-width: 70vw;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+.statusbar .session-meta button.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { FolderGit2, FolderOpen, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
+import { revealFolder } from "../actions";
 import { recentDirs } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
@@ -68,6 +69,9 @@ export function Sidebar() {
             <div className="project-head" title={g.path}>
               <FolderGit2 size={14} />
               <span className="project-name">{baseName(g.path)}</span>
+              <button className="icon-button small" title="Open folder in file manager" onClick={() => revealFolder(g.path)}>
+                <FolderOpen size={13} />
+              </button>
               <button className="icon-button small" title="New session in this project" onClick={() => newSessionIn(g.path)}>
                 <Plus size={13} />
               </button>

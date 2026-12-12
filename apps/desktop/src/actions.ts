@@ -1,6 +1,6 @@
 // User-level operations shared by shortcuts, the palette and the UI.
 
-import { createSession, recentDirs, request } from "./daemon";
+import { createSession, recentDirs, request, openFolder } from "./daemon";
 import { findTab, leaves, neighbor, type Placement, type Side } from "./layout";
 import {
   profileSpec,
@@ -227,4 +227,20 @@ export async function resumeConversation(c: Conversation): Promise<void> {
   spec.name = c.title.length > 40 ? c.title.slice(0, 39) + "…" : c.title;
   await launch(spec);
   useApp.setState({ conversationsOpen: false });
+}
+
+let toastTimer: number | undefined;
+/** A short message at the bottom of the window. */
+export function showToast(message: string) {
+  useApp.setState({ toast: message });
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => useApp.setState({ toast: null }), 4000);
+}
+
+/** Shows a folder (by default the focused session's) in the file manager. */
+export function revealFolder(path?: string) {
+  const s = useApp.getState();
+  const target = path ?? (s.active ? s.sessions[s.active]?.cwd : undefined);
+  if (!target) return;
+  openFolder(target).catch((e) => showToast(String(e).replace(/^Error: /, "")));
 }

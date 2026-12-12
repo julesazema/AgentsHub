@@ -9,6 +9,7 @@ import {
   restartSession,
   splitPane,
   toggleZoom,
+  revealFolder,
 } from "../actions";
 import { allSessions, findTab, leaves } from "../layout";
 import { AGENT_LABEL } from "../protocol";
@@ -76,6 +77,7 @@ export function Palette() {
     ];
     if (activeInfo) {
       commands.push(
+        { id: "folder", label: `Open folder of “${activeInfo.name}”`, hint: "file manager", run: () => revealFolder(activeInfo.cwd) },
         { id: "activity", label: `Activity of “${activeInfo.name}”`, run: () => useApp.setState({ historyFor: activeInfo.id }) },
         { id: "rename", label: `Rename “${activeInfo.name}”`, hint: "F2", run: () => useApp.setState({ renaming: activeInfo.id }) },
         { id: "close", label: `Close “${activeInfo.name}”`, hint: "Ctrl+Shift+W", run: () => closeSession(activeInfo.id) },

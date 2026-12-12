@@ -276,3 +276,31 @@ pub fn set_settings(bridge: State<'_, Bridge>, settings: AppSettings) -> Result<
     *bridge.0.settings.lock().unwrap() = settings.clone();
     Ok(settings)
 }
+
+/// Shows a folder in the desktop's file manager.
+#[tauri::command]
+pub fn open_folder(path: String) -> Result<(), String> {
+    let dir = std::path::Path::new(&path);
+    if !dir.is_dir() {
+        return Err(format!("{path} is not a folder (deleted?)"));
+    }
+    #[cfg(target_os = "macos")]
+    let openers: &[&[&str]] = &[&["open"]];
+    #[cfg(not(target_os = "macos"))]
+    let openers: &[&[&str]] = &[&["xdg-open"], &["gio", "open"]];
+    for cmd in openers {
+        let spawned = std::process::Command::new(cmd[0])
+            .args(&cmd[1..])
+            .arg(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if let Ok(mut child) = spawned {
+            // Reap it without blocking the UI.
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
+    }
+    Err("No file manager opener found (xdg-open)".into())
+}

@@ -1,6 +1,6 @@
 import { useMemo, type CSSProperties } from "react";
-import { ListTree, Maximize2, Minimize2, X } from "lucide-react";
-import { closeSession, toggleZoom } from "../actions";
+import { FolderOpen, ListTree, Maximize2, Minimize2, X } from "lucide-react";
+import { closeSession, revealFolder, toggleZoom } from "../actions";
 import { useNow } from "../format";
 import { stateLine } from "../sessionText";
 import { dividers, leaves, rects, setRatio, type Divider, type Rect, type Tab } from "../layout";
@@ -123,6 +123,9 @@ function Pane({
           {info.worktree && <span className="tab-branch">⎇ {info.worktree.branch}</span>}
           <span className={`pane-detail ${info.status}`}>{stateLine(info, now)}</span>
           <span className="tabbar-spacer" />
+          <button className="pane-button" title="Open folder in file manager" onClick={() => revealFolder(info.cwd)}>
+            <FolderOpen size={13} />
+          </button>
           <button className="pane-button" title="Activity" onClick={() => useApp.setState({ historyFor: info.id })}>
             <ListTree size={13} />
           </button>

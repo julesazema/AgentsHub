@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, FolderOpen, GitBranch, History, ListTree, Play, Plus, Square, X } from "lucide-react";
-import { closeSession, launch, quickLaunch, resumeConversation } from "../actions";
+import { closeSession, launch, quickLaunch, resumeConversation, revealFolder } from "../actions";
 import { listConversations, listWorktrees, recentDirs } from "../daemon";
 import { ago, baseName, duration, tildePath, useNow } from "../format";
 import { allSessions } from "../layout";
@@ -221,6 +221,9 @@ function SessionCard({ info, now }: { info: SessionInfo; now: number }) {
         </button>
         <button className="chip" onClick={() => useApp.setState({ historyFor: info.id })}>
           <ListTree size={11} /> Activity
+        </button>
+        <button className="chip" onClick={() => revealFolder(info.cwd)} title={`Open ${info.cwd} in the file manager`}>
+          <FolderOpen size={11} /> Folder
         </button>
         <button className="chip" onClick={() => closeSession(info.id)} title={info.status === "exited" ? "Close" : "Stop"}>
           {info.status === "exited" ? <X size={11} /> : <Square size={10} />} {info.status === "exited" ? "Close" : "Stop"}

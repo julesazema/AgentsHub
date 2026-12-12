@@ -52,6 +52,7 @@ export function App() {
   const conversationsOpen = useApp((s) => s.conversationsOpen);
   const shortcutsOpen = useApp((s) => s.shortcutsOpen);
   const historyFor = useApp((s) => s.historyFor);
+  const toast = useApp((s) => s.toast);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const showHome = useApp((s) => s.home || s.tabs.length === 0);
   const overlay = useApp(overlayOpen);
@@ -90,6 +91,7 @@ export function App() {
       {conversationsOpen && <Conversations />}
       {shortcutsOpen && <ShortcutsHelp />}
       {historyFor && <HistoryDialog session={historyFor} />}
+      {toast && <div className="toast">{toast}</div>}
       <ConfirmDialog />
     </div>
   );

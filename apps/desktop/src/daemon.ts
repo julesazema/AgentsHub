@@ -165,3 +165,8 @@ export async function listConversations(
   if (reply.kind !== "conversations") throw new Error("unexpected reply to list_conversations");
   return reply.conversations;
 }
+
+/** Shows a folder in the file manager. */
+export function openFolder(path: string): Promise<void> {
+  return invoke("open_folder", { path });
+}

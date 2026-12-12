@@ -41,7 +41,8 @@ fn main() {
             bridge::restart_daemon,
             bridge::set_visible_sessions,
             bridge::get_settings,
-            bridge::set_settings
+            bridge::set_settings,
+            bridge::open_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running AgentsHub");

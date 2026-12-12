@@ -83,6 +83,7 @@ AgentsHub/
     - recent conversations.
   - **Open an existing conversation** (Ctrl+Shift+R): claude and agy conversations started anywhere on this computer, searchable, resumed in a new tab. It points to the tab already running one, and warns when one was active in the last two minutes (probably open in another terminal).
   - **Agent activity from hooks**: the current action, last prompt, turn duration, and a per-session activity log (pane header button, palette, `ahub history`).
+  - **Open folder**: shows a session's folder in the file manager (pane header, Home card, sidebar project, status bar path, palette).
   - **Visual**: lucide icons, a richer status bar (state, folder, branch, uptime, counts) and an F1 shortcuts sheet.
 - [x] **Phase 6 — split panes**:
   - **Layout**: a tab holds a tree of panes, one session per pane. Ctrl+Shift+E splits side by side and Ctrl+Shift+O splits below; both open the launcher preset with the focused pane's folder and profile.

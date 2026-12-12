@@ -1,5 +1,5 @@
 import { Folder, GitBranch } from "lucide-react";
-import { nextAttention } from "../actions";
+import { nextAttention, revealFolder } from "../actions";
 import { restartDaemon } from "../daemon";
 import { duration, tildePath, useNow } from "../format";
 import { AGENT_LABEL, type SessionInfo } from "../protocol";
@@ -75,9 +75,9 @@ function SessionMeta({ info }: { info: SessionInfo }) {
   return (
     <span className="session-meta">
       <span className={`meta-state ${info.status}`}>{stateLine(info, now)}</span>
-      <span className="muted" title={info.cwd}>
+      <button className="link muted" title="Open in file manager" onClick={() => revealFolder(info.cwd)}>
         <Folder size={11} /> {tildePath(info.cwd)}
-      </span>
+      </button>
       {info.worktree && (
         <span className="muted">
           <GitBranch size={11} /> {info.worktree.branch}
