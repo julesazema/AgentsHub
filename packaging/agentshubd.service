@@ -1,0 +1,13 @@
+# User service: systemctl --user enable --now agentshubd
+# (Optional: ahub and the desktop app start the daemon on demand anyway.)
+[Unit]
+Description=AgentsHub session daemon
+
+[Service]
+ExecStart=%h/.local/bin/agentshubd
+Restart=on-failure
+# Sessions are children of the daemon: stopping it hangs them up.
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

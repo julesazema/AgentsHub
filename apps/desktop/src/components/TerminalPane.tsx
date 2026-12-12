@@ -1,0 +1,155 @@
+import { useEffect, useRef } from "react";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { request, sendInput, setOutputSink } from "../daemon";
+import type { SessionId } from "../protocol";
+import { useApp } from "../store";
+import { terminals } from "../terminals";
+
+const THEME = {
+  background: "#0f1117",
+  foreground: "#d5d8e0",
+  cursor: "#c0caf5",
+  cursorAccent: "#0f1117",
+  selectionBackground: "#33467c",
+  black: "#1d2029",
+  red: "#f7768e",
+  green: "#9ece6a",
+  yellow: "#e0af68",
+  blue: "#7aa2f7",
+  magenta: "#bb9af7",
+  cyan: "#7dcfff",
+  white: "#c0c4d0",
+  brightBlack: "#565f89",
+  brightRed: "#ff8fa3",
+  brightGreen: "#b5e08a",
+  brightYellow: "#f0c58a",
+  brightBlue: "#9bb8ff",
+  brightMagenta: "#cdb3ff",
+  brightCyan: "#a3ddff",
+  brightWhite: "#eef0f5",
+};
+
+interface Props {
+  id: SessionId;
+  visible: boolean;
+}
+
+export function TerminalPane({ id, visible }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const term = useRef<Terminal | null>(null);
+  const fit = useRef<FitAddon | null>(null);
+  const epoch = useApp((s) => s.epoch);
+
+  // Create the terminal once per session.
+  useEffect(() => {
+    const t = new Terminal({
+      fontFamily: '"JetBrains Mono", "Fira Code", "DejaVu Sans Mono", "Noto Sans Mono", monospace',
+      fontSize: 13,
+      lineHeight: 1.15,
+      cursorBlink: true,
+      scrollback: 20000,
+      allowProposedApi: true,
+      theme: THEME,
+    });
+    const f = new FitAddon();
+    t.loadAddon(f);
+    t.loadAddon(new Unicode11Addon());
+    t.unicode.activeVersion = "11";
+    t.open(host.current!);
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose()); // falls back to the DOM renderer
+      t.loadAddon(webgl);
+    } catch {
+      // No WebGL here: the DOM renderer is used.
+    }
+
+    // Terminal-style copy/paste; plain Ctrl+C/Ctrl+V go to the program.
+    t.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown" || !e.ctrlKey || !e.shiftKey) return true;
+      if (e.code === "KeyC") {
+        const selection = t.getSelection();
+        if (selection) writeText(selection).catch(() => {});
+        return false;
+      }
+      if (e.code === "KeyV") {
+        readText()
+          .then((text) => text && t.paste(text))
+          .catch(() => {});
+        return false;
+      }
+      return true;
+    });
+
+    const input = t.onData((data) => {
+      sendInput(id, data).catch(() => {});
+    });
+    const unsink = setOutputSink(id, {
+      data: (bytes) => t.write(bytes),
+      reset: () => t.reset(),
+    });
+    term.current = t;
+    fit.current = f;
+    terminals.set(id, t);
+
+    return () => {
+      terminals.delete(id);
+      unsink();
+      input.dispose();
+      request({ method: "detach", params: { session: id } }).catch(() => {});
+      t.dispose();
+      term.current = null;
+      fit.current = null;
+    };
+  }, [id]);
+
+  // Attach (again after every daemon reconnection). Hidden tabs keep the session's
+  // current size so they don't shrink the PTY; they are fitted when shown.
+  useEffect(() => {
+    const t = term.current;
+    if (!t || epoch === 0) return;
+    const info = useApp.getState().sessions[id];
+    if (visible) {
+      fit.current?.fit();
+    } else if (info) {
+      t.resize(info.cols, info.rows);
+    }
+    request({ method: "attach", params: { session: id, cols: t.cols, rows: t.rows, redraw: true } }).catch(
+      (e) => t.write(`\r\n\x1b[31m[AgentsHub] cannot attach: ${e}\x1b[0m\r\n`),
+    );
+    // Deliberately not re-run on visibility changes: attach once per connection.
+  }, [id, epoch]);
+
+  // Follow the container size while visible.
+  useEffect(() => {
+    const t = term.current;
+    const el = host.current;
+    if (!visible || !t || !el) return;
+    let timer: number | undefined;
+    const refit = () => {
+      const before = `${t.cols}x${t.rows}`;
+      fit.current?.fit();
+      if (`${t.cols}x${t.rows}` === before) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        request({ method: "resize", params: { session: id, cols: t.cols, rows: t.rows } }).catch(() => {});
+      }, 60);
+    };
+    const observer = new ResizeObserver(refit);
+    observer.observe(el);
+    refit();
+    // Make sure the PTY matches this view even if another client resized it.
+    request({ method: "resize", params: { session: id, cols: t.cols, rows: t.rows } }).catch(() => {});
+    t.focus();
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [id, visible]);
+
+  return <div className="terminal-host" ref={host} style={{ display: visible ? "block" : "none" }} />;
+}

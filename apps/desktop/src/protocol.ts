@@ -1,0 +1,71 @@
+// Mirrors crates/protocol/src/messages.rs (serde JSON shapes).
+
+export type SessionId = string;
+export type AgentKind = "claude" | "agy" | "custom";
+export type SessionStatus = "starting" | "working" | "waiting" | "idle" | "exited";
+
+export interface LaunchSpec {
+  agent: AgentKind;
+  cwd: string;
+  name?: string | null;
+  command?: string[];
+  args?: string[];
+  env?: Record<string, string>;
+  resume?: string | null;
+  cols?: number;
+  rows?: number;
+}
+
+export interface SessionInfo {
+  id: SessionId;
+  name: string;
+  agent: AgentKind;
+  cwd: string;
+  argv: string[];
+  pid: number | null;
+  status: SessionStatus;
+  attention: boolean;
+  detail: string | null;
+  exit_code: number | null;
+  agent_session_id: string | null;
+  created_at_ms: number;
+  status_changed_at_ms: number;
+  cols: number;
+  rows: number;
+}
+
+export type Request =
+  | { method: "list_sessions" }
+  | { method: "create"; params: { spec: LaunchSpec } }
+  | { method: "attach"; params: { session: SessionId; cols: number; rows: number; redraw?: boolean } }
+  | { method: "detach"; params: { session: SessionId } }
+  | { method: "resize"; params: { session: SessionId; cols: number; rows: number } }
+  | { method: "kill"; params: { session: SessionId } }
+  | { method: "remove"; params: { session: SessionId } }
+  | { method: "rename"; params: { session: SessionId; name: string } }
+  | { method: "ack"; params: { session: SessionId } };
+
+export type Reply =
+  | { kind: "ok" }
+  | { kind: "sessions"; sessions: SessionInfo[] }
+  | { kind: "session"; session: SessionInfo }
+  | { kind: "error"; message: string };
+
+export type DaemonEvent =
+  | { kind: "session_updated"; session: SessionInfo }
+  | { kind: "session_removed"; id: SessionId }
+  | { kind: "sessions"; sessions: SessionInfo[] }
+  | { kind: "output_reset"; session: SessionId };
+
+/** Messages added by the desktop bridge (src-tauri/src/bridge.rs). */
+export type BridgeEvent =
+  | DaemonEvent
+  | { kind: "daemon_connected"; version: string }
+  | { kind: "daemon_disconnected" }
+  | { kind: "daemon_error"; message: string };
+
+export const AGENT_LABEL: Record<AgentKind, string> = {
+  claude: "Claude",
+  agy: "agy",
+  custom: "Shell",
+};

@@ -1,0 +1,95 @@
+//! agentshubd: owns agent sessions (PTYs) so they outlive any UI.
+
+pub mod agents;
+pub mod conn;
+pub mod hub;
+pub mod ring;
+pub mod session;
+pub mod status;
+
+use anyhow::{bail, Context, Result};
+use std::{
+    fs::Permissions,
+    future::Future,
+    os::unix::{
+        fs::{DirBuilderExt, PermissionsExt},
+        io::AsRawFd,
+    },
+    path::PathBuf,
+};
+use tokio::net::UnixListener;
+use tracing::{info, warn};
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub socket: PathBuf,
+    /// Holds per-session files (e.g. generated claude settings).
+    pub runtime_dir: PathBuf,
+    /// `ahub` binary that agent hooks call back into.
+    pub ahub_bin: PathBuf,
+    /// Scrollback kept in memory per session, replayed on attach.
+    pub ring_capacity: usize,
+}
+
+impl Config {
+    pub fn for_socket(socket: PathBuf, ahub_bin: PathBuf) -> Self {
+        let runtime_dir = socket.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        Self { socket, runtime_dir, ahub_bin, ring_capacity: 4 * 1024 * 1024 }
+    }
+}
+
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Runs the daemon until `shutdown` resolves. Fails if another daemon holds the socket's lock.
+pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&cfg.runtime_dir)
+        .with_context(|| format!("creating {}", cfg.runtime_dir.display()))?;
+
+    let lock_path = cfg.socket.with_extension("lock");
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .with_context(|| format!("opening {}", lock_path.display()))?;
+    // SAFETY: valid fd owned by `lock`, which lives until the end of this function.
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        bail!("another agentshubd is already running (lock {})", lock_path.display());
+    }
+
+    // We hold the lock, so any existing socket file is stale.
+    let _ = std::fs::remove_file(&cfg.socket);
+    let listener = UnixListener::bind(&cfg.socket)
+        .with_context(|| format!("binding {}", cfg.socket.display()))?;
+    std::fs::set_permissions(&cfg.socket, Permissions::from_mode(0o600))?;
+    info!(socket = %cfg.socket.display(), version = env!("CARGO_PKG_VERSION"), "agentshubd listening");
+
+    let hub = hub::Hub::new(cfg.clone());
+    let ticker = tokio::spawn(status::run_ticker(hub.clone()));
+
+    tokio::pin!(shutdown);
+    loop {
+        tokio::select! {
+            _ = &mut shutdown => break,
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => { tokio::spawn(conn::handle(hub.clone(), stream)); }
+                Err(e) => warn!("accept failed: {e}"),
+            },
+        }
+    }
+
+    info!("shutting down");
+    ticker.abort();
+    hub.shutdown();
+    let _ = std::fs::remove_file(&cfg.socket);
+    drop(lock);
+    Ok(())
+}

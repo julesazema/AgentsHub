@@ -1,0 +1,73 @@
+// Talks to agentshubd through the Tauri bridge.
+
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { BridgeEvent, LaunchSpec, Reply, Request, SessionId, SessionInfo } from "./protocol";
+
+export interface OutputSink {
+  data(bytes: Uint8Array): void;
+  /** The daemon is about to replay the scrollback: clear the terminal. */
+  reset(): void;
+}
+
+const sinks = new Map<SessionId, OutputSink>();
+const listeners = new Set<(e: BridgeEvent) => void>();
+
+function uuidFromBytes(b: Uint8Array): string {
+  const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function toBytes(msg: unknown): Uint8Array | null {
+  if (msg instanceof ArrayBuffer) return new Uint8Array(msg);
+  if (msg instanceof Uint8Array) return msg;
+  if (Array.isArray(msg)) return Uint8Array.from(msg as number[]);
+  return null;
+}
+
+export async function connectBridge(): Promise<void> {
+  const channel = new Channel<unknown>();
+  channel.onmessage = (msg) => {
+    const bytes = toBytes(msg);
+    if (bytes) {
+      if (bytes.length < 16) return;
+      sinks.get(uuidFromBytes(bytes.subarray(0, 16)))?.data(bytes.subarray(16));
+      return;
+    }
+    const event = msg as BridgeEvent;
+    if (event.kind === "output_reset") sinks.get(event.session)?.reset();
+    listeners.forEach((l) => l(event));
+  };
+  await invoke("subscribe", { channel });
+}
+
+export function onBridgeEvent(listener: (e: BridgeEvent) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** One sink per session: the terminal showing it. */
+export function setOutputSink(id: SessionId, sink: OutputSink): () => void {
+  sinks.set(id, sink);
+  return () => {
+    if (sinks.get(id) === sink) sinks.delete(id);
+  };
+}
+
+export function request(req: Request): Promise<Reply> {
+  return invoke<Reply>("daemon_request", { request: req });
+}
+
+export function sendInput(session: SessionId, data: string): Promise<void> {
+  return invoke("send_input", { session, data });
+}
+
+export async function listSessions(): Promise<SessionInfo[]> {
+  const reply = await request({ method: "list_sessions" });
+  return reply.kind === "sessions" ? reply.sessions : [];
+}
+
+export async function createSession(spec: LaunchSpec): Promise<SessionInfo> {
+  const reply = await request({ method: "create", params: { spec } });
+  if (reply.kind !== "session") throw new Error("unexpected reply to create");
+  return reply.session;
+}

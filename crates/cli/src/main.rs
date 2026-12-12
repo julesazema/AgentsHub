@@ -1,0 +1,337 @@
+//! `ahub`: command-line client for agentshubd, and the relay agent hooks call.
+
+use agentshub_protocol::{
+    client::{connect_or_spawn, Client, Incoming},
+    paths, AgentKind, Event, LaunchSpec, Request, SessionId, SessionInfo, SessionStatus,
+};
+use anyhow::{bail, Context, Result};
+use bytes::Bytes;
+use clap::{Parser, Subcommand};
+use std::{
+    io::Read,
+    path::PathBuf,
+    process::ExitCode,
+    time::Duration,
+};
+use tokio::{
+    io::AsyncWriteExt,
+    signal::unix::{signal, SignalKind},
+    sync::mpsc,
+};
+
+/// Ctrl+] detaches from a session, as in telnet.
+const DETACH_KEY: u8 = 0x1d;
+
+#[derive(Parser)]
+#[command(name = "ahub", version, about = "Control AgentsHub agent sessions")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// List sessions (`*` after the status: needs your attention)
+    Ls,
+    /// Start a session: `ahub new claude`, `ahub new agy -- --model x`, `ahub new shell -- htop`
+    New {
+        /// claude, agy or shell
+        #[arg(default_value = "claude")]
+        agent: AgentKind,
+        /// Working directory (default: current)
+        #[arg(short = 'C', long)]
+        cwd: Option<PathBuf>,
+        #[arg(short, long)]
+        name: Option<String>,
+        /// Conversation id to resume
+        #[arg(short, long)]
+        resume: Option<String>,
+        /// Attach right after starting
+        #[arg(short, long)]
+        attach: bool,
+        /// Extra agent arguments; for `shell`, the command to run
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+    /// Attach this terminal to a session (Ctrl+] detaches)
+    Attach { session: String },
+    /// Stop a session (SIGHUP, then SIGTERM, then SIGKILL)
+    Kill { session: String },
+    /// Forget an exited session
+    Rm { session: String },
+    /// Clear a session's attention flag
+    Ack { session: String },
+    /// Type text into a session, then press Enter (unless --no-enter)
+    Send {
+        session: String,
+        text: String,
+        #[arg(long)]
+        no_enter: bool,
+    },
+    /// Print a session's recent output without attaching (raw terminal bytes)
+    Tail { session: String },
+    /// Check that the daemon is up (starts it if needed)
+    Ping,
+    /// Relay an agent hook event to the daemon (called by agent hook configs)
+    #[command(hide = true)]
+    Hook { agent: AgentKind, event: String },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    if let Cmd::Hook { agent, event } = &cli.cmd {
+        relay_hook(*agent, event);
+        return ExitCode::SUCCESS; // never fail or slow down the agent
+    }
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
+    let result = rt.block_on(run(cli.cmd));
+    rt.shutdown_timeout(Duration::from_millis(100));
+    match result {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("ahub: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(cmd: Cmd) -> Result<ExitCode> {
+    let (client, incoming) = connect_or_spawn("ahub").await?;
+    match cmd {
+        Cmd::Ls => print_sessions(&client.list().await?),
+        Cmd::Ping => {
+            let n = client.list().await?.len();
+            println!("agentshubd {} at {} — {n} session(s)", client.daemon_version, paths::socket_path().display());
+        }
+        Cmd::New { agent, cwd, name, resume, attach: and_attach, args } => {
+            let cwd = match cwd {
+                Some(dir) => dir,
+                None => std::env::current_dir()?,
+            };
+            let mut spec = LaunchSpec::new(agent, cwd);
+            spec.name = name;
+            spec.resume = resume;
+            if agent == AgentKind::Custom {
+                spec.command = args;
+            } else {
+                spec.args = args;
+            }
+            if let Ok((cols, rows)) = crossterm::terminal::size() {
+                (spec.cols, spec.rows) = (cols, rows);
+            }
+            let info = client.create(spec).await?;
+            if and_attach {
+                return attach(client, incoming, info).await;
+            }
+            println!("{}", info.id);
+        }
+        Cmd::Attach { session } => {
+            let info = resolve(&client, &session).await?;
+            return attach(client, incoming, info).await;
+        }
+        Cmd::Kill { session } => {
+            let info = resolve(&client, &session).await?;
+            client.request(Request::Kill { session: info.id }).await?;
+        }
+        Cmd::Rm { session } => {
+            let info = resolve(&client, &session).await?;
+            client.request(Request::Remove { session: info.id }).await?;
+        }
+        Cmd::Ack { session } => {
+            let info = resolve(&client, &session).await?;
+            client.request(Request::Ack { session: info.id }).await?;
+        }
+        Cmd::Send { session, text, no_enter } => {
+            let info = resolve(&client, &session).await?;
+            client.send_input(info.id, Bytes::from(text)).await?;
+            if !no_enter {
+                // A separate keystroke, so TUIs don't treat Enter as part of a paste.
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                client.send_input(info.id, Bytes::from_static(b"\r")).await?;
+            }
+            client.list().await?; // round trip: input is delivered before we exit
+        }
+        Cmd::Tail { session } => {
+            let info = resolve(&client, &session).await?;
+            return tail(client, incoming, info).await;
+        }
+        Cmd::Hook { .. } => unreachable!("handled in main"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Finds a session by id prefix or exact name.
+async fn resolve(client: &Client, query: &str) -> Result<SessionInfo> {
+    let sessions = client.list().await?;
+    let matches: Vec<_> = sessions
+        .into_iter()
+        .filter(|s| s.id.to_string().starts_with(query) || s.name == query)
+        .collect();
+    match matches.len() {
+        1 => Ok(matches.into_iter().next().unwrap()),
+        0 => bail!("no session matches '{query}' (see `ahub ls`)"),
+        n => bail!("'{query}' matches {n} sessions; use more of the id"),
+    }
+}
+
+fn print_sessions(sessions: &[SessionInfo]) {
+    if sessions.is_empty() {
+        println!("no sessions — start one with `ahub new claude`");
+        return;
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    println!("{:<8}  {:<6}  {:<9}  {:<28}  CWD", "ID", "AGENT", "STATUS", "NAME");
+    for s in sessions {
+        let mut status = s.status.as_str().to_string();
+        if s.status == SessionStatus::Exited {
+            status = format!("exit {}", s.exit_code.unwrap_or(-1));
+        }
+        if s.attention {
+            status.push('*');
+        }
+        let cwd = s.cwd.to_string_lossy();
+        let cwd = match cwd.strip_prefix(&home) {
+            Some(rest) if !home.is_empty() => format!("~{rest}"),
+            _ => cwd.into_owned(),
+        };
+        let name: String = s.name.chars().take(28).collect();
+        println!("{:<8}  {:<6}  {:<9}  {:<28}  {}", &s.id.to_string()[..8], s.agent.as_str(), status, name, cwd);
+    }
+}
+
+async fn tail(client: Client, mut incoming: mpsc::Receiver<Incoming>, info: SessionInfo) -> Result<ExitCode> {
+    client.attach(info.id, info.cols, info.rows, false).await?;
+    let mut stdout = tokio::io::stdout();
+    // The replay arrives right after the attach reply; stop once output goes quiet.
+    while let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(300), incoming.recv()).await {
+        if let Incoming::Output { session, data } = msg {
+            if session == info.id {
+                stdout.write_all(&data).await?;
+            }
+        }
+    }
+    stdout.flush().await?;
+    let _ = client.request(Request::Detach { session: info.id }).await;
+    Ok(ExitCode::SUCCESS)
+}
+
+struct RawMode;
+impl RawMode {
+    fn enable() -> Result<Self> {
+        crossterm::terminal::enable_raw_mode().context("this command needs a terminal")?;
+        Ok(RawMode)
+    }
+}
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        let _ = crossterm::terminal::disable_raw_mode();
+    }
+}
+
+async fn attach(client: Client, mut incoming: mpsc::Receiver<Incoming>, info: SessionInfo) -> Result<ExitCode> {
+    let id = info.id;
+    let (cols, rows) = crossterm::terminal::size().unwrap_or((120, 40));
+    let raw = RawMode::enable()?;
+    client.attach(id, cols, rows, true).await?;
+
+    // Blocking stdin reader on its own thread: it may stay blocked at exit, which is fine.
+    let (keys_tx, mut keys) = mpsc::channel::<Vec<u8>>(64);
+    std::thread::spawn(move || {
+        let mut stdin = std::io::stdin();
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = stdin.read(&mut buf) {
+            if n == 0 || keys_tx.blocking_send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut stdout = tokio::io::stdout();
+    let mut winch = signal(SignalKind::window_change())?;
+    let outcome = loop {
+        tokio::select! {
+            msg = incoming.recv() => match msg {
+                None => break "lost the connection to agentshubd".to_string(),
+                Some(Incoming::Output { session, data }) if session == id => {
+                    stdout.write_all(&data).await?;
+                    stdout.flush().await?;
+                }
+                Some(Incoming::Event(Event::OutputReset { session })) if session == id => {
+                    stdout.write_all(b"\x1b[H\x1b[2J\x1b[3J").await?;
+                }
+                Some(Incoming::Event(Event::SessionUpdated { session })) if session.id == id && session.status == SessionStatus::Exited => {
+                    // Output and events travel separately: give the last output a moment.
+                    let deadline = tokio::time::Instant::now() + Duration::from_millis(150);
+                    while let Ok(Some(msg)) = tokio::time::timeout_at(deadline, incoming.recv()).await {
+                        if let Incoming::Output { session, data } = msg {
+                            if session == id { stdout.write_all(&data).await?; }
+                        }
+                    }
+                    break format!("session exited with code {}", session.exit_code.unwrap_or(-1));
+                }
+                Some(Incoming::Event(Event::SessionRemoved { id: removed })) if removed == id => {
+                    break "session was removed".to_string();
+                }
+                Some(_) => {}
+            },
+            keys = keys.recv() => {
+                let Some(keys) = keys else { break "stdin closed".to_string() };
+                if let Some(pos) = keys.iter().position(|&b| b == DETACH_KEY) {
+                    if pos > 0 {
+                        client.send_input(id, Bytes::copy_from_slice(&keys[..pos])).await?;
+                    }
+                    break "detached".to_string();
+                }
+                client.send_input(id, Bytes::from(keys)).await?;
+            }
+            _ = winch.recv() => {
+                if let Ok((cols, rows)) = crossterm::terminal::size() {
+                    let _ = client.request(Request::Resize { session: id, cols, rows }).await;
+                }
+            }
+        }
+    };
+    stdout.flush().await?;
+    drop(raw);
+    let _ = client.request(Request::Detach { session: id }).await;
+    eprintln!("\r\n[ahub] {outcome} — {}", info.name);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Payload fields the daemon uses; tool inputs and outputs can be huge, so they are dropped.
+const HOOK_FIELDS: &[&str] = &["session_id", "message", "notification_type", "source", "tool_name", "hook_event_name", "reason"];
+
+/// Called by agent hooks. Silent (claude adds some hooks' stdout to the conversation
+/// and shows stderr as a hook failure), quick, and always successful: a broken relay
+/// must never get in the agent's way.
+fn relay_hook(agent: AgentKind, event: &str) {
+    std::panic::set_hook(Box::new(|_| {}));
+    let _ = std::panic::catch_unwind(|| try_relay_hook(agent, event));
+}
+
+fn try_relay_hook(agent: AgentKind, event: &str) {
+    let Some(session) = std::env::var("AGENTSHUB_SESSION_ID").ok().and_then(|s| s.parse::<SessionId>().ok()) else {
+        return; // not started by AgentsHub
+    };
+    let mut input = Vec::new();
+    let _ = std::io::stdin().take(4 * 1024 * 1024).read_to_end(&mut input);
+    let full: serde_json::Value = serde_json::from_slice(&input).unwrap_or_default();
+    let mut payload = serde_json::Map::new();
+    for key in HOOK_FIELDS {
+        if let Some(v) = full.get(*key) {
+            payload.insert((*key).to_string(), v.clone());
+        }
+    }
+    let socket = std::env::var_os("AGENTSHUB_SOCKET").map(PathBuf::from).unwrap_or_else(paths::socket_path);
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+    let request = Request::Hook { session, agent, event: event.to_string(), payload: payload.into() };
+    rt.block_on(async {
+        // The timer must be created inside the runtime.
+        let _ = tokio::time::timeout(Duration::from_secs(2), async {
+            let (client, rx) = Client::connect(&socket, "ahub-hook").await?;
+            drop(rx);
+            client.request(request).await
+        })
+        .await;
+    });
+}

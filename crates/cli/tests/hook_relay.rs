@@ -1,0 +1,84 @@
+//! Runs the real `ahub hook` binary the way an agent's hook config does.
+
+use agentshub_protocol::{client::Client, AgentKind, LaunchSpec, Request, SessionStatus};
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+fn run_hook(socket: &std::path::Path, session: Option<&str>, event: &str, stdin: &str) -> std::process::Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ahub"));
+    cmd.args(["hook", "claude", event])
+        .env("AGENTSHUB_SOCKET", socket)
+        .env_remove("AGENTSHUB_SESSION_ID")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(id) = session {
+        cmd.env("AGENTSHUB_SESSION_ID", id);
+    }
+    let mut child = cmd.spawn().unwrap();
+    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn assert_silent_success(out: &std::process::Output) {
+    assert!(out.status.success(), "status {:?}", out.status);
+    assert!(out.stdout.is_empty(), "stdout: {}", String::from_utf8_lossy(&out.stdout));
+    assert!(out.stderr.is_empty(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_binary_updates_status_silently() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("d.sock");
+    let cfg = agentshubd::Config::for_socket(socket.clone(), env!("CARGO_BIN_EXE_ahub").into());
+    tokio::spawn(agentshubd::run(cfg, std::future::pending()));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !socket.exists() {
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let (client, _rx) = Client::connect(&socket, "test").await.unwrap();
+    let mut spec = LaunchSpec::new(AgentKind::Custom, dir.path());
+    spec.command = vec!["sleep".into(), "30".into()];
+    let s = client.create(spec).await.unwrap();
+    let id = s.id.to_string();
+
+    let payload = r#"{"session_id":"conv-1","hook_event_name":"SessionStart","tool_response":"huge"}"#;
+    let out = tokio::task::spawn_blocking({
+        let (socket, id) = (socket.clone(), id.clone());
+        move || run_hook(&socket, Some(&id), "SessionStart", payload)
+    })
+    .await
+    .unwrap();
+    assert_silent_success(&out);
+    let out = tokio::task::spawn_blocking({
+        let (socket, id) = (socket.clone(), id.clone());
+        move || run_hook(&socket, Some(&id), "Stop", "{}")
+    })
+    .await
+    .unwrap();
+    assert_silent_success(&out);
+
+    let info = client.list().await.unwrap().remove(0);
+    assert_eq!(info.agent_session_id.as_deref(), Some("conv-1"));
+    assert_eq!(info.status, SessionStatus::Idle);
+    assert!(info.attention);
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+}
+
+#[test]
+fn hook_outside_agentshub_or_without_daemon_is_a_silent_noop() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("nobody-here.sock");
+    assert_silent_success(&run_hook(&missing, None, "Stop", "{}"));
+    let id = uuid_like();
+    assert_silent_success(&run_hook(&missing, Some(&id), "Stop", "not json"));
+}
+
+fn uuid_like() -> String {
+    "6f1c2a4e-0000-4000-8000-000000000000".into()
+}

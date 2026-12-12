@@ -1,0 +1,219 @@
+//! One task per connected client.
+
+use crate::{hub::Hub, session::Session, status};
+use agentshub_protocol::{
+    frame::{read_frame, write_frame},
+    ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, PROTOCOL_VERSION,
+};
+use anyhow::{bail, Context, Result};
+use bytes::{Bytes, BytesMut};
+use std::{collections::HashMap, sync::Arc};
+use tokio::{
+    net::UnixStream,
+    sync::{
+        broadcast::error::{RecvError, TryRecvError},
+        mpsc,
+    },
+    task::JoinHandle,
+};
+use tracing::debug;
+
+/// Largest output frame built by coalescing queued chunks.
+const MAX_COALESCE: usize = 256 * 1024;
+/// Frames queued for a client's socket. A client that stops reading fills this queue,
+/// its output forwarders fall behind and get resynced; the PTYs never block.
+const CLIENT_QUEUE: usize = 256;
+
+pub async fn handle(hub: Arc<Hub>, stream: UnixStream) {
+    if let Err(e) = serve(hub, stream).await {
+        debug!("client connection ended: {e:#}");
+    }
+}
+
+async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
+    let (mut rd, mut wr) = stream.into_split();
+
+    let client = match read_frame(&mut rd).await?.context("closed before hello")? {
+        Frame::Json(d) => match Frame::decode_json::<ClientMsg>(&d)? {
+            ClientMsg::Hello { protocol, client } if protocol == PROTOCOL_VERSION => client,
+            ClientMsg::Hello { protocol, .. } => {
+                let message = format!(
+                    "agentshubd speaks protocol v{PROTOCOL_VERSION}, client v{protocol}"
+                );
+                let reply = ServerMsg::Response { id: 0, result: Reply::Error { message: message.clone() } };
+                write_frame(&mut wr, &Frame::json(&reply)).await?;
+                bail!(message);
+            }
+            _ => bail!("expected hello"),
+        },
+        _ => bail!("expected hello"),
+    };
+    let welcome =
+        ServerMsg::Welcome { protocol: PROTOCOL_VERSION, daemon_version: env!("CARGO_PKG_VERSION").into() };
+    write_frame(&mut wr, &Frame::json(&welcome)).await?;
+    debug!(%client, "client connected");
+
+    let (out, mut out_rx) = mpsc::channel::<Frame>(CLIENT_QUEUE);
+    let writer = tokio::spawn(async move {
+        while let Some(frame) = out_rx.recv().await {
+            if write_frame(&mut wr, &frame).await.is_err() {
+                break;
+            }
+        }
+    });
+    let events = tokio::spawn(forward_events(hub.clone(), out.clone()));
+    let mut attached: HashMap<SessionId, JoinHandle<()>> = HashMap::new();
+
+    let result: Result<()> = async {
+        while let Some(frame) = read_frame(&mut rd).await? {
+            match frame {
+                Frame::Input { session, data } => {
+                    if let Ok(s) = hub.get(session) {
+                        s.write(data);
+                    }
+                }
+                Frame::Output { .. } => {}
+                Frame::Json(d) => {
+                    let ClientMsg::Request { id, request } = Frame::decode_json::<ClientMsg>(&d)? else {
+                        continue;
+                    };
+                    let attach = match &request {
+                        Request::Attach { session, redraw, .. } => Some((*session, *redraw)),
+                        Request::Detach { session } => {
+                            if let Some(task) = attached.remove(session) {
+                                task.abort();
+                            }
+                            None
+                        }
+                        _ => None,
+                    };
+                    let reply = dispatch(&hub, request).unwrap_or_else(|e| Reply::Error { message: format!("{e:#}") });
+                    let ok = !matches!(reply, Reply::Error { .. });
+                    out.send(Frame::json(&ServerMsg::Response { id, result: reply })).await?;
+                    // Output starts only after the reply, so the client knows the attach succeeded.
+                    if let (Some((sid, redraw)), true) = (attach, ok) {
+                        if let Ok(s) = hub.get(sid) {
+                            let task = tokio::spawn(forward_output(s, out.clone(), redraw));
+                            if let Some(old) = attached.insert(sid, task) {
+                                old.abort();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    .await;
+
+    for task in attached.into_values() {
+        task.abort();
+    }
+    events.abort();
+    drop(out);
+    let _ = writer.await;
+    debug!(%client, "client disconnected");
+    result
+}
+
+fn dispatch(hub: &Hub, request: Request) -> Result<Reply> {
+    Ok(match request {
+        Request::ListSessions => Reply::Sessions { sessions: hub.list() },
+        Request::Create { spec } => Reply::Session { session: hub.create(spec)? },
+        Request::Attach { session, cols, rows, .. } => {
+            let s = hub.get(session)?;
+            s.resize(cols, rows)?;
+            Reply::Session { session: s.info() }
+        }
+        Request::Detach { .. } => Reply::Ok,
+        Request::Resize { session, cols, rows } => {
+            hub.get(session)?.resize(cols, rows)?;
+            Reply::Ok
+        }
+        Request::Kill { session } => {
+            hub.get(session)?.kill();
+            Reply::Ok
+        }
+        Request::Remove { session } => {
+            hub.remove(session)?;
+            Reply::Ok
+        }
+        Request::Rename { session, name } => {
+            hub.get(session)?.update(|i| i.name = name);
+            Reply::Ok
+        }
+        Request::Ack { session } => {
+            hub.get(session)?.update(|i| i.attention = false);
+            Reply::Ok
+        }
+        Request::Hook { session, agent, event, payload } => {
+            status::on_hook(&*hub.get(session)?, agent, &event, &payload);
+            Reply::Ok
+        }
+    })
+}
+
+async fn forward_events(hub: Arc<Hub>, out: mpsc::Sender<Frame>) {
+    let mut rx = hub.events.subscribe();
+    loop {
+        let event = match rx.recv().await {
+            Ok(event) => event,
+            Err(RecvError::Lagged(_)) => Event::Sessions { sessions: hub.list() },
+            Err(RecvError::Closed) => return,
+        };
+        if out.send(Frame::json(&ServerMsg::Event { event })).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Clears the client's terminal and replays the scrollback.
+async fn send_replay(s: &Session, out: &mpsc::Sender<Frame>, snapshot: Vec<u8>) -> Result<(), ()> {
+    let reset = ServerMsg::Event { event: Event::OutputReset { session: s.id } };
+    out.send(Frame::json(&reset)).await.map_err(drop)?;
+    for chunk in snapshot.chunks(1024 * 1024) {
+        let frame = Frame::Output { session: s.id, data: Bytes::copy_from_slice(chunk) };
+        out.send(frame).await.map_err(drop)?;
+    }
+    Ok(())
+}
+
+async fn forward_output(s: Arc<Session>, out: mpsc::Sender<Frame>, redraw: bool) {
+    let (snapshot, mut rx) = s.subscribe();
+    if send_replay(&s, &out, snapshot).await.is_err() {
+        return;
+    }
+    if redraw {
+        s.nudge_redraw();
+    }
+    loop {
+        let mut lagged = false;
+        let mut buf = match rx.recv().await {
+            Ok(first) => BytesMut::from(&first[..]),
+            Err(RecvError::Lagged(_)) => {
+                lagged = true;
+                BytesMut::new()
+            }
+            Err(RecvError::Closed) => return,
+        };
+        while !lagged && buf.len() < MAX_COALESCE {
+            match rx.try_recv() {
+                Ok(chunk) => buf.extend_from_slice(&chunk),
+                Err(TryRecvError::Lagged(_)) => lagged = true,
+                Err(_) => break,
+            }
+        }
+        if lagged {
+            // This client fell behind: start over from a fresh snapshot.
+            let (snapshot, fresh) = s.subscribe();
+            rx = fresh;
+            if send_replay(&s, &out, snapshot).await.is_err() {
+                return;
+            }
+            continue;
+        }
+        if out.send(Frame::Output { session: s.id, data: buf.freeze() }).await.is_err() {
+            return;
+        }
+    }
+}

@@ -1,0 +1,108 @@
+# AgentsHub — Plan
+
+A desktop app with tabs to run and control local AI agent sessions (`claude`, `agy`, any shell), built to be robust: sessions keep running when the UI closes.
+
+## Decisions (from kickoff, 2026-12-12)
+
+| Topic | Decision |
+|---|---|
+| Form | Desktop app — **Tauri 2** (Rust backend, web UI) |
+| UI stack | **React + TypeScript** (Vite), xterm.js |
+| Tab model | **Real terminal** per tab (PTY + xterm.js) — the agent CLIs run untouched |
+| Persistence | **Background daemon** owns sessions; UI attaches/detaches (tmux-like) |
+| Remote | Local only for now, **protocol designed so a remote transport can be added** |
+| Agents | `claude` + `agy` built in, plus "custom command" tab |
+| Audience | Personal tool, Ubuntu 24.04 / GNOME / Wayland |
+| Status detection | **Claude Code hooks** for claude, **output heuristics** for agy |
+| Worktrees | Optional per session; **ask on close** (keep / merge / delete, warn if dirty) |
+| Input | **Keyboard-first** + command palette (Ctrl+K) |
+| v1 features | Attention alerts, project launcher + profiles, git worktree per tab, split panes |
+| Later | Session history/resume browser, broadcast input, usage/cost view, scrollback search |
+
+## Architecture
+
+```
+┌──────────────────────────── AgentsHub.app (Tauri) ───────────────────────────┐
+│  React UI: tabs · split panes · xterm.js · palette · launcher · notifications │
+│        ▲ Tauri events/channels (binary output frames)   │ commands            │
+│  Tauri Rust side: thin daemon client  ◄──────────────────┘                    │
+└───────────────┬──────────────────────────────────────────────────────────────┘
+                │ Unix socket  $XDG_RUNTIME_DIR/agentshub.sock  (0600)
+                │ length-prefixed frames: JSON control + raw byte output
+┌───────────────▼─────────────── agentshubd (Rust, systemd --user) ────────────┐
+│ Session registry ─ PTY (portable-pty) per session ─ process group mgmt        │
+│ Ring buffer per session (replay on attach) + on-disk output log               │
+│ Status engine: hook events (claude) + heuristics (agy) → Idle/Working/Waiting │
+│ Worktree manager (git CLI)   ·   SQLite store (profiles, sessions, layouts)   │
+└───────────────▲──────────────────────────────────────────────────────────────┘
+                │ same socket
+   `ahub` CLI ──┘  (used by claude hooks: `ahub hook <event>`; also ahub ls/new/attach/kill)
+```
+
+Why a separate daemon instead of PTYs inside Tauri: the UI can be closed, crash, or be upgraded without killing agents. It also allows a second client later (web or phone, over WebSocket + token), and the core can be tested without any UI.
+
+### Repository layout (Cargo + npm workspace)
+
+```
+AgentsHub/
+  crates/
+    protocol/     # message types, versioned, serde; shared by all
+    daemon/       # agentshubd: pty, sessions, status, worktrees, store
+    cli/          # `ahub` binary: hook relay + debugging client
+  apps/desktop/
+    src-tauri/    # Tauri app (daemon client, notifications, tray)
+    src/          # React UI
+  packaging/      # systemd user unit, .deb config
+  tests/fixtures/ # fake agents (scripts that mimic prompts/waiting)
+```
+
+### Key technical choices
+- **PTY**: `portable-pty`; each session runs in its own process group. Kill sends SIGHUP, waits, then SIGKILL; child processes are reaped. Env gets `AGENTSHUB_SESSION_ID` and `TERM=xterm-256color`.
+- **Output path**: the PTY reader goes into a bounded channel, is coalesced into frames of about 16 ms, then broadcast to attached clients. A slow client is dropped and resynced from the ring buffer, so it never blocks the agent.
+- **Reattach**: replay the ring buffer (about 4 MB per session), then send a resize to force the TUI to redraw (Claude Code redraws on SIGWINCH).
+- **Store**: SQLite (`rusqlite`) at `~/.local/share/agentshub/`. Logs are kept per session with ANSI stripped, ready for the later search feature.
+- **Claude status**: start claude with a per-session `--settings` file that adds hooks (`UserPromptSubmit` → Working, `Notification` → Waiting, `Stop` → Done, `SessionStart` → record claude's session_id for resume). Each hook calls `ahub hook …`, so your global `~/.claude/settings.json` is not touched.
+- **agy status**: heuristics: output idle time plus prompt and approval regexes, set per agent in config.
+- **Notifications and tray**: `tauri-plugin-notification`, plus a tray icon that shows the count of sessions waiting on you.
+- **UI state**: zustand; split layouts are a binary tree per tab using `react-resizable-panels`, saved in the daemon so layouts survive a UI restart.
+- **Logging**: `tracing` with rotating files, with a debug panel in the app.
+
+## Progress
+
+- [x] **Spike 0.2 — claude hooks**: `--settings <file>` injects per-session hooks; `SessionStart`, `UserPromptSubmit`, `Stop` and `SessionEnd` fire, and the env var `AGENTSHUB_SESSION_ID` reaches them. `--session-id <uuid>` lets us choose claude's conversation id, so AgentsHub session id = claude id.
+- [x] **Spike 0.3 — agy**: supports `--conversation <id>` (resume), `--settings` and a hook system (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, …), but hooks only load from `~/.gemini/config/hooks.json` or `<workspace>/.agents/hooks.json`, not per session. Option for Phase 4: install one global agy hook that does nothing unless `AGENTSHUB_SESSION_ID` is set. That needs the user's OK, because it touches their agy config. Until then agy uses heuristics.
+- [ ] **Spike 0.1 — Tauri on WebKitGTK/Wayland**: blocked. The Tauri system packages are not installed and the disk is nearly full.
+- [~] **Phase 2 — desktop shell**: written, not yet run. Done: Tauri bridge (one daemon connection that restarts the daemon if it dies; events as JSON, output as raw bytes on one IPC channel) and React UI (tabs with status dots and attention, xterm terminals kept alive per tab with WebGL and a DOM fallback, reattach and replay, the launcher with recent folders and a folder picker, the command palette, confirm dialog, exited banner with resume or restart, status bar). The frontend typechecks and builds; the Rust side waits on the Tauri system packages.
+- [x] **Phase 1 — daemon + `ahub`**: done. 20 tests cover PTY I/O, replay on reattach, process-group kill, hook and heuristic status, a 30 MB flood with a stalled client, the single-instance lock, and the real `ahub hook` binary. Checked live with claude: status goes idle (1 s after launch), working on the prompt, then idle and flagged for attention on `Stop`, with no hook errors in claude's UI.
+
+## Phases
+
+**0 · Spikes (de-risk first)**
+1. Tauri + xterm.js on WebKitGTK/Wayland: rendering speed, WebGL addon vs canvas fallback, and whether `WEBKIT_DISABLE_DMABUF_RENDERER` is needed.
+2. Confirm claude `--settings` hook injection works and that the hooks fire as expected.
+3. Observe how `agy` behaves: its prompts, approval UI, resume flags, and any hook or JSON mode.
+
+**1 · Daemon core + `ahub` CLI**: protocol v1, create/list/attach/write/resize/kill, ring buffer, SQLite, systemd unit, single-instance lock. Tested headless with fake agents.
+
+**2 · Desktop shell**: tab bar, xterm attach and reattach, start or connect to the daemon automatically, shortcuts, command palette, recover after a daemon or UI restart.
+
+**3 · Launcher + profiles**: folder picker, recent projects, profiles (agent, flags, env, model), and a "custom command" tab.
+
+**4 · Status + attention**: claude hooks, agy heuristics, tab badges, desktop notifications, tray count, and a "jump to next waiting session" shortcut.
+
+**5 · Worktrees**: option at launch to create a worktree and branch, a worktree list, and a close dialog (keep / merge / delete, with a warning about uncommitted changes).
+
+**6 · Split panes**: split horizontally or vertically within a tab, move focus with the keyboard, layouts saved.
+
+**7 · Hardening + packaging**: integration tests (PTY flood, slow client, crash of daemon or UI, reboot → "exited, resume?"), `.deb` and AppImage, autostart of the daemon.
+
+**Later**: history browser that reads `~/.claude/projects` and offers `claude --resume`, broadcast input to a group of sessions, usage and cost view from agent logs, full-text scrollback search, remote transport (WebSocket + token, over Tailscale).
+
+## Shortcuts
+`Ctrl+Shift+T` new session · `Ctrl+Shift+W` close · `Ctrl+Tab`/`Ctrl+Shift+Tab` or `Ctrl+PgDn`/`PgUp` switch · `Alt+1..9` go to tab (9 = last) · `Ctrl+Shift+P` palette · `Ctrl+Shift+J` jump to next session needing you · `F2` rename · `Ctrl+Shift+C`/`V` copy/paste · double-click a tab to rename it, middle-click to close it.
+These keys are never sent to agents, which still get plain `Ctrl+C`, `Ctrl+R`, `Ctrl+K` and `Ctrl+J` (the palette moved off `Ctrl+K` because shells and editors use it). Letters follow the character typed and digits the physical key, so the shortcuts also work on AZERTY.
+
+## Risks
+- **WebKitGTK on Wayland** can be slow or glitchy with xterm.js WebGL. Spike 0.1 checks this; the fallback is the canvas renderer.
+- **agy status heuristics** can misfire. Patterns are kept in config and easy to tune.
+- **Claude hook or flag changes** between Claude Code versions. The hook integration stays in one small module.

@@ -1,0 +1,134 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { closeSession, cycleTabs, nextAttention, quickLaunch, restartSession } from "../actions";
+import { AGENT_LABEL } from "../protocol";
+import { useApp } from "../store";
+import { StatusDot, statusLabel } from "./StatusDot";
+
+interface Item {
+  id: string;
+  label: string;
+  hint?: string;
+  icon?: React.ReactNode;
+  run(): void;
+}
+
+/** Characters of `query` appear in order in `text`; lower is better, -1 = no match. */
+function score(text: string, query: string): number {
+  if (!query) return 0;
+  const t = text.toLowerCase();
+  const q = query.toLowerCase();
+  const direct = t.indexOf(q);
+  if (direct >= 0) return direct;
+  let pos = 0;
+  let gaps = 0;
+  for (const ch of q) {
+    const found = t.indexOf(ch, pos);
+    if (found < 0) return -1;
+    gaps += found - pos;
+    pos = found + 1;
+  }
+  return 100 + gaps;
+}
+
+export function Palette() {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const sessions = useApp((s) => s.sessions);
+  const order = useApp((s) => s.order);
+  const active = useApp((s) => s.active);
+
+  useEffect(() => input.current?.focus(), []);
+  const close = () => useApp.setState({ paletteOpen: false });
+
+  const items = useMemo<Item[]>(() => {
+    const activeInfo = active ? sessions[active] : undefined;
+    const commands: Item[] = [
+      { id: "new", label: "New session…", hint: "Ctrl+Shift+T", run: () => useApp.setState({ launcherOpen: true }) },
+      { id: "new-claude", label: "New Claude in last folder", run: () => quickLaunch("claude") },
+      { id: "new-agy", label: "New agy in last folder", run: () => quickLaunch("agy") },
+      { id: "new-shell", label: "New shell in last folder", run: () => quickLaunch("custom") },
+      { id: "attention", label: "Go to next session needing attention", hint: "Ctrl+Shift+J", run: nextAttention },
+      { id: "next", label: "Next tab", hint: "Ctrl+Tab", run: () => cycleTabs(1) },
+      { id: "prev", label: "Previous tab", hint: "Ctrl+Shift+Tab", run: () => cycleTabs(-1) },
+    ];
+    if (activeInfo) {
+      commands.push(
+        { id: "rename", label: `Rename “${activeInfo.name}”`, hint: "F2", run: () => useApp.setState({ renaming: activeInfo.id }) },
+        { id: "close", label: `Close “${activeInfo.name}”`, hint: "Ctrl+Shift+W", run: () => closeSession(activeInfo.id) },
+      );
+      if (activeInfo.status === "exited") {
+        commands.push({
+          id: "restart",
+          label: activeInfo.agent_session_id ? `Resume “${activeInfo.name}”` : `Restart “${activeInfo.name}”`,
+          run: () => restartSession(activeInfo.id),
+        });
+      }
+    }
+    const goTo: Item[] = order
+      .map((id) => sessions[id])
+      .filter(Boolean)
+      .map((s) => ({
+        id: `go-${s.id}`,
+        label: s.name,
+        hint: `${AGENT_LABEL[s.agent]} · ${statusLabel(s.status)}`,
+        icon: <StatusDot status={s.status} attention={s.attention} />,
+        run: () => useApp.getState().activate(s.id),
+      }));
+    return [...goTo, ...commands];
+  }, [sessions, order, active]);
+
+  const filtered = useMemo(
+    () =>
+      items
+        .map((item) => ({ item, s: score(`${item.label} ${item.hint ?? ""}`, query) }))
+        .filter((x) => x.s >= 0)
+        .sort((a, b) => (query ? a.s - b.s : 0))
+        .map((x) => x.item),
+    [items, query],
+  );
+
+  useEffect(() => setSelected(0), [query]);
+
+  const run = (item: Item | undefined) => {
+    if (!item) return;
+    close();
+    item.run();
+  };
+
+  return (
+    <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="palette" role="dialog" aria-label="Command palette">
+        <input
+          ref={input}
+          value={query}
+          placeholder="Type a command or a session name…"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") close();
+            else if (e.key === "ArrowDown") setSelected((i) => Math.min(i + 1, filtered.length - 1));
+            else if (e.key === "ArrowUp") setSelected((i) => Math.max(i - 1, 0));
+            else if (e.key === "Enter") run(filtered[selected]);
+            else return;
+            e.preventDefault();
+          }}
+        />
+        <ul>
+          {filtered.map((item, i) => (
+            <li
+              key={item.id}
+              className={i === selected ? "selected" : ""}
+              onMouseEnter={() => setSelected(i)}
+              onClick={() => run(item)}
+            >
+              <span className="palette-icon">{item.icon}</span>
+              <span className="palette-label">{item.label}</span>
+              {item.hint && <span className="palette-hint">{item.hint}</span>}
+            </li>
+          ))}
+          {filtered.length === 0 && <li className="empty">No match</li>}
+        </ul>
+      </div>
+    </div>
+  );
+}

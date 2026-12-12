@@ -1,0 +1,263 @@
+//! End-to-end tests: a real daemon on a temp socket, real PTYs, protocol clients.
+
+use agentshub_protocol::{
+    client::{Client, Incoming},
+    AgentKind, Event, LaunchSpec, Reply, Request, SessionId, SessionInfo, SessionStatus,
+};
+use bytes::Bytes;
+use serde_json::json;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use tokio::sync::{mpsc, oneshot};
+
+struct TestDaemon {
+    dir: tempfile::TempDir,
+    socket: PathBuf,
+    stop: Option<oneshot::Sender<()>>,
+    task: tokio::task::JoinHandle<anyhow::Result<()>>,
+}
+
+impl TestDaemon {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("d.sock");
+        let cfg = agentshubd::Config::for_socket(socket.clone(), "/nonexistent/ahub".into());
+        let (stop, stopped) = oneshot::channel::<()>();
+        let task = tokio::spawn(agentshubd::run(cfg, async {
+            let _ = stopped.await;
+        }));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !socket.exists() {
+            assert!(Instant::now() < deadline, "daemon did not start");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Self { dir, socket, stop: Some(stop), task }
+    }
+
+    async fn connect(&self) -> (Client, Watcher) {
+        let (client, rx) = Client::connect(&self.socket, "test").await.unwrap();
+        (client, Watcher { rx, out: HashMap::new(), infos: HashMap::new() })
+    }
+
+    async fn stop(mut self) {
+        self.stop.take().unwrap().send(()).unwrap();
+        self.task.await.unwrap().unwrap();
+    }
+}
+
+/// Collects what a client receives and waits for conditions on it.
+struct Watcher {
+    rx: mpsc::Receiver<Incoming>,
+    out: HashMap<SessionId, Vec<u8>>,
+    infos: HashMap<SessionId, SessionInfo>,
+}
+
+impl Watcher {
+    fn text(&self, id: SessionId) -> String {
+        String::from_utf8_lossy(self.out.get(&id).map(Vec::as_slice).unwrap_or_default()).into_owned()
+    }
+
+    async fn until(&mut self, what: &str, timeout: Duration, mut done: impl FnMut(&Watcher) -> bool) {
+        let deadline = tokio::time::Instant::now() + timeout;
+        while !done(self) {
+            match tokio::time::timeout_at(deadline, self.rx.recv()).await {
+                Ok(Some(Incoming::Output { session, data })) => {
+                    self.out.entry(session).or_default().extend_from_slice(&data)
+                }
+                Ok(Some(Incoming::Event(Event::OutputReset { session }))) => {
+                    self.out.insert(session, Vec::new());
+                }
+                Ok(Some(Incoming::Event(Event::SessionUpdated { session }))) => {
+                    self.infos.insert(session.id, session);
+                }
+                Ok(Some(Incoming::Event(_))) => {}
+                Ok(None) => panic!("connection closed while waiting for {what}"),
+                Err(_) => panic!("timed out waiting for {what}; infos: {:#?}", self.infos),
+            }
+        }
+    }
+
+    async fn until_output(&mut self, id: SessionId, needle: &str) {
+        self.until(needle, Duration::from_secs(10), |w| w.text(id).contains(needle)).await
+    }
+
+    async fn until_info(&mut self, what: &str, id: SessionId, pred: impl Fn(&SessionInfo) -> bool) -> SessionInfo {
+        self.until(what, Duration::from_secs(10), |w| w.infos.get(&id).is_some_and(&pred)).await;
+        self.infos[&id].clone()
+    }
+}
+
+fn shell(dir: &std::path::Path, script: &str) -> LaunchSpec {
+    let mut spec = LaunchSpec::new(AgentKind::Custom, dir);
+    spec.command = vec!["sh".into(), "-c".into(), script.into()];
+    spec
+}
+
+#[tokio::test]
+async fn runs_command_relays_input_and_reports_exit() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let s = client.create(shell(d.dir.path(), "echo ready; read x; echo got:$x; exit 3")).await.unwrap();
+    assert_eq!(s.status, SessionStatus::Starting);
+    client.attach(s.id, 80, 24, false).await.unwrap();
+    w.until_output(s.id, "ready").await;
+    client.send_input(s.id, Bytes::from_static(b"hello\r")).await.unwrap();
+    w.until_output(s.id, "got:hello").await;
+    let info = w.until_info("exit", s.id, |i| i.status == SessionStatus::Exited).await;
+    assert_eq!(info.exit_code, Some(3));
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn second_client_gets_scrollback_replay() {
+    let d = TestDaemon::start().await;
+    let (a, mut wa) = d.connect().await;
+    let s = a.create(shell(d.dir.path(), "echo first-line; sleep 30")).await.unwrap();
+    a.attach(s.id, 80, 24, false).await.unwrap();
+    wa.until_output(s.id, "first-line").await;
+
+    let (b, mut wb) = d.connect().await;
+    b.attach(s.id, 100, 30, true).await.unwrap();
+    wb.until_output(s.id, "first-line").await;
+    assert_eq!(b.list().await.unwrap()[0].cols, 100, "attach resizes the pty");
+    a.request(Request::Kill { session: s.id }).await.unwrap();
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn kill_terminates_the_whole_process_group() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let s = client.create(shell(d.dir.path(), "sleep 100 & sleep 100; wait")).await.unwrap();
+    let pid = s.pid.unwrap() as libc::pid_t;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    w.until_info("exit after kill", s.id, |i| i.status == SessionStatus::Exited).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // SAFETY: signal 0 only checks existence.
+    assert_ne!(unsafe { libc::killpg(pid, 0) }, 0, "background child survived the kill");
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn hooks_drive_status_and_attention() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let s = client.create(shell(d.dir.path(), "sleep 30")).await.unwrap();
+    let hook = |event: &str, payload: serde_json::Value| Request::Hook {
+        session: s.id,
+        agent: AgentKind::Claude,
+        event: event.into(),
+        payload,
+    };
+
+    client.request(hook("SessionStart", json!({"session_id": "abc"}))).await.unwrap();
+    let i = w.until_info("idle", s.id, |i| i.status == SessionStatus::Idle).await;
+    assert_eq!(i.agent_session_id.as_deref(), Some("abc"));
+
+    client.request(hook("UserPromptSubmit", json!({}))).await.unwrap();
+    w.until_info("working", s.id, |i| i.status == SessionStatus::Working).await;
+
+    client.request(hook("Notification", json!({"message": "Claude needs permission"}))).await.unwrap();
+    let i = w.until_info("waiting", s.id, |i| i.status == SessionStatus::Waiting).await;
+    assert!(i.attention);
+    assert_eq!(i.detail.as_deref(), Some("Claude needs permission"));
+
+    client.request(hook("PostToolUse", json!({}))).await.unwrap();
+    let i = w.until_info("working again", s.id, |i| i.status == SessionStatus::Working).await;
+    assert!(!i.attention);
+
+    client.request(hook("Stop", json!({}))).await.unwrap();
+    let i = w.until_info("stopped", s.id, |i| i.status == SessionStatus::Idle).await;
+    assert!(i.attention);
+
+    client.request(Request::Ack { session: s.id }).await.unwrap();
+    w.until_info("acked", s.id, |i| !i.attention).await;
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn heuristic_status_for_unhooked_sessions() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let s = client.create(shell(d.dir.path(), "read x; for i in 1 2 3; do echo tick$i; sleep 0.2; done; sleep 30")).await.unwrap();
+    client.attach(s.id, 80, 24, false).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await; // let the echo window pass after typing
+    client.send_input(s.id, Bytes::from_static(b"go\r")).await.unwrap();
+    w.until_info("working", s.id, |i| i.status == SessionStatus::Working).await;
+    let i = w.until_info("idle after quiet", s.id, |i| i.status == SessionStatus::Idle).await;
+    assert!(i.attention, "a turn the user started should ask for attention");
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn stalled_client_never_blocks_the_session() {
+    let d = TestDaemon::start().await;
+    // This client attaches and then never reads anything.
+    let (stalled, _stalled_rx) = Client::connect(&d.socket, "stalled").await.unwrap();
+    let (client, mut w) = d.connect().await;
+    let script = "yes 0123456789abcdefghijklmnopqrstuvwxyz | head -c 30000000; echo; echo ALL-DONE";
+    let s = client.create(shell(d.dir.path(), script)).await.unwrap();
+    stalled.attach(s.id, 80, 24, false).await.unwrap();
+    client.attach(s.id, 80, 24, false).await.unwrap();
+    w.until("flood to finish", Duration::from_secs(60), |w| {
+        w.infos.get(&s.id).is_some_and(|i| i.status == SessionStatus::Exited)
+    })
+    .await;
+    w.until_output(s.id, "ALL-DONE").await;
+    // The daemon is still responsive.
+    assert_eq!(client.list().await.unwrap().len(), 1);
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn remove_only_after_exit_and_errors_are_reported() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let s = client.create(shell(d.dir.path(), "sleep 30")).await.unwrap();
+    let err = client.request(Request::Remove { session: s.id }).await.unwrap_err();
+    assert!(err.to_string().contains("still running"), "{err}");
+
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    w.until_info("exit", s.id, |i| i.status == SessionStatus::Exited).await;
+    assert_eq!(client.request(Request::Remove { session: s.id }).await.unwrap(), Reply::Ok);
+    assert!(client.list().await.unwrap().is_empty());
+
+    let mut bad_dir = LaunchSpec::new(AgentKind::Custom, "/definitely/not/here");
+    bad_dir.command = vec!["true".into()];
+    assert!(client.create(bad_dir).await.unwrap_err().to_string().contains("not found"));
+
+    let mut bad_cmd = LaunchSpec::new(AgentKind::Custom, d.dir.path());
+    bad_cmd.command = vec!["agentshub-no-such-program".into()];
+    assert!(client.create(bad_cmd).await.is_err());
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn only_one_daemon_per_socket() {
+    let d = TestDaemon::start().await;
+    let cfg = agentshubd::Config::for_socket(d.socket.clone(), "ahub".into());
+    let err = agentshubd::run(cfg, std::future::pending()).await.unwrap_err();
+    assert!(err.to_string().contains("already running"), "{err}");
+    // The first daemon still works.
+    let (client, _) = d.connect().await;
+    assert!(client.list().await.unwrap().is_empty());
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn startup_output_marks_working_then_idle_without_attention() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let s = client.create(shell(d.dir.path(), "echo banner; sleep 30")).await.unwrap();
+    w.until_info("working", s.id, |i| i.status == SessionStatus::Working).await;
+    let i = w.until_info("idle", s.id, |i| i.status == SessionStatus::Idle).await;
+    assert!(!i.attention, "output nobody asked for must not notify");
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    d.stop().await;
+}
