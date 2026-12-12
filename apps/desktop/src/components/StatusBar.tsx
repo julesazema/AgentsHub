@@ -1,7 +1,10 @@
+import { Folder, GitBranch } from "lucide-react";
+import { nextAttention } from "../actions";
 import { restartDaemon } from "../daemon";
-import { AGENT_LABEL } from "../protocol";
+import { duration, tildePath, useNow } from "../format";
+import { AGENT_LABEL, type SessionInfo } from "../protocol";
+import { stateLine } from "../sessionText";
 import { useApp } from "../store";
-import { statusLabel } from "./StatusDot";
 
 function confirmRestart() {
   useApp.setState({
@@ -22,6 +25,8 @@ export function StatusBar() {
   const error = useApp((s) => s.connectionError);
   const info = useApp((s) => (s.active ? s.sessions[s.active] : undefined));
   const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
+  const working = useApp((s) => Object.values(s.sessions).filter((x) => x.status === "working").length);
+  const home = useApp((s) => s.home || s.tabs.length === 0);
 
   if (connection === "outdated") {
     return (
@@ -50,24 +55,37 @@ export function StatusBar() {
         <span className="conn-dot" />
         {connectionText}
       </span>
-      {info && (
-        <span className="session-meta">
-          {AGENT_LABEL[info.agent]} · {statusLabel(info.status)}
-          {info.detail ? ` — ${info.detail}` : ""}
-          <span className="muted"> · {info.cwd}</span>
-          <span className="muted">
-            {" "}
-            · {info.cols}×{info.rows}
-          </span>
-        </span>
-      )}
+      {info && !home && <SessionMeta info={info} />}
       <span className="spacer" />
+      {working > 0 && <span className="muted">{working} working</span>}
       {waiting > 0 && (
-        <span className="attention-count" title="Ctrl+Shift+J jumps to the next one">
+        <button className="attention-count" title="Ctrl+Shift+J jumps to the next one" onClick={nextAttention}>
           {waiting} need{waiting === 1 ? "s" : ""} you
+        </button>
+      )}
+      <button className="link muted" onClick={() => useApp.setState({ shortcutsOpen: true })}>
+        F1 shortcuts
+      </button>
+    </footer>
+  );
+}
+
+function SessionMeta({ info }: { info: SessionInfo }) {
+  const now = useNow(1000);
+  return (
+    <span className="session-meta">
+      <span className={`meta-state ${info.status}`}>{stateLine(info, now)}</span>
+      <span className="muted" title={info.cwd}>
+        <Folder size={11} /> {tildePath(info.cwd)}
+      </span>
+      {info.worktree && (
+        <span className="muted">
+          <GitBranch size={11} /> {info.worktree.branch}
         </span>
       )}
-      <span className="muted">Ctrl+Shift+P commands</span>
-    </footer>
+      <span className="muted">
+        {AGENT_LABEL[info.agent]} · up {duration(now - info.created_at_ms)} · {info.cols}×{info.rows}
+      </span>
+    </span>
   );
 }

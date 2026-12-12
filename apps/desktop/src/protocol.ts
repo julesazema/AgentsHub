@@ -73,6 +73,35 @@ export interface SessionInfo {
   spec: LaunchSpec;
   /** The AgentsHub worktree it runs in. */
   worktree: { path: string; branch: string } | null;
+  /** Git repository main folder, else the session's folder. */
+  project: string | null;
+  /** What the agent is doing, e.g. "Bash: npm test". */
+  activity: string | null;
+  last_prompt: string | null;
+  turn_started_ms: number | null;
+  last_turn_ms: number | null;
+}
+
+export type HistoryKind = "start" | "prompt" | "tool" | "waiting" | "done" | "exit";
+
+export interface HistoryEvent {
+  at_ms: number;
+  kind: HistoryKind;
+  text: string;
+}
+
+/** An agent conversation found on this computer. */
+export interface Conversation {
+  agent: AgentKind;
+  id: string;
+  cwd: string;
+  title: string;
+  last_active_ms: number;
+  branch: string | null;
+  /** Probably still open somewhere else. */
+  recently_active: boolean;
+  /** The AgentsHub session running it. */
+  open_in: SessionId | null;
 }
 
 export interface Profile {
@@ -106,6 +135,8 @@ export type Request =
   | { method: "agy_hooks"; params: { enable: boolean | null } }
   | { method: "repo_info"; params: { path: string } }
   | { method: "list_worktrees" }
+  | { method: "history"; params: { session: SessionId } }
+  | { method: "list_conversations"; params: { agent?: AgentKind | null; cwd?: string | null; limit?: number } }
   | { method: "worktree"; params: { path: string } & WorktreeAction };
 
 export type Reply =
@@ -117,6 +148,8 @@ export type Reply =
   | { kind: "integration"; installed: boolean; path: string }
   | { kind: "repo"; repo: RepoInfo | null }
   | { kind: "worktrees"; worktrees: WorktreeInfo[] }
+  | { kind: "history"; events: HistoryEvent[] }
+  | { kind: "conversations"; conversations: Conversation[] }
   | { kind: "worktree"; worktree: WorktreeInfo | null; message: string }
   | { kind: "error"; message: string };
 

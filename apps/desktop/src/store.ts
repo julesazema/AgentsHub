@@ -54,6 +54,14 @@ interface AppState {
   worktreeQueue: string[];
   settingsOpen: boolean;
   paletteOpen: boolean;
+  /** "Open an existing conversation" dialog. */
+  conversationsOpen: boolean;
+  shortcutsOpen: boolean;
+  /** Session whose activity log is shown. */
+  historyFor: SessionId | null;
+  /** Home (overview) instead of the terminals. */
+  home: boolean;
+  sidebarOpen: boolean;
   renaming: SessionId | null;
   confirm: ConfirmRequest | null;
 
@@ -67,6 +75,7 @@ interface AppState {
 }
 
 const LAYOUT_KEY = "agentshub.layout";
+const SIDEBAR_KEY = "agentshub.sidebar";
 const OLD_TABS_KEY = "agentshub.tabs";
 
 function loadLayout(): { tabs: Tab[]; active: SessionId | null } {
@@ -90,6 +99,9 @@ export function overlayOpen(s: AppState): boolean {
     s.profilesOpen ||
     s.settingsOpen ||
     s.worktreesOpen ||
+    s.conversationsOpen ||
+    s.shortcutsOpen ||
+    s.historyFor !== null ||
     s.worktreeQueue.length > 0 ||
     s.paletteOpen ||
     s.confirm !== null ||
@@ -102,7 +114,8 @@ export function activeTab(s: Pick<AppState, "tabs" | "active">): Tab | undefined
 }
 
 /** Sessions on screen: the active tab's panes (only the focused one when zoomed). */
-export function visibleSessions(s: Pick<AppState, "tabs" | "active">): SessionId[] {
+export function visibleSessions(s: Pick<AppState, "tabs" | "active" | "home">): SessionId[] {
+  if (s.home) return [];
   const tab = activeTab(s);
   if (!tab) return [];
   return tab.zoomed ? [tab.focus] : leaves(tab.root);
@@ -128,6 +141,11 @@ export const useApp = create<AppState>((set, get) => ({
   worktreeQueue: [],
   settingsOpen: false,
   paletteOpen: false,
+  conversationsOpen: false,
+  shortcutsOpen: false,
+  historyFor: null,
+  home: saved.active === null,
+  sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
   renaming: null,
   confirm: null,
 
@@ -204,7 +222,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   activate(id) {
-    set((s) => ({ active: id, tabs: id ? setFocus(s.tabs, id) : s.tabs }));
+    set((s) => ({ active: id, tabs: id ? setFocus(s.tabs, id) : s.tabs, home: id === null ? s.home : false }));
   },
 
   place(id, placement) {
@@ -219,6 +237,7 @@ useApp.subscribe((s, prev) => {
   if (s.tabs !== prev.tabs || s.active !== prev.active) {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tabs: s.tabs, active: s.active }));
   }
+  if (s.sidebarOpen !== prev.sidebarOpen) localStorage.setItem(SIDEBAR_KEY, s.sidebarOpen ? "1" : "0");
   const visible = visibleSessions(s);
   const key = visible.join(",");
   if (key !== lastVisible || s.epoch !== prev.epoch) {

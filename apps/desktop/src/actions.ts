@@ -2,7 +2,14 @@
 
 import { createSession, recentDirs, request } from "./daemon";
 import { findTab, leaves, neighbor, type Placement, type Side } from "./layout";
-import { profileSpec, type LaunchSpec, type Profile, type SessionId, type SessionInfo } from "./protocol";
+import {
+  profileSpec,
+  type Conversation,
+  type LaunchSpec,
+  type Profile,
+  type SessionId,
+  type SessionInfo,
+} from "./protocol";
 import { activeTab, useApp } from "./store";
 
 const LAST_PROFILE_KEY = "agentshub.lastProfile";
@@ -201,4 +208,23 @@ export function restartSession(id: SessionId) {
   launch(spec, { kind: "replace", target: id })
     .then(() => request({ method: "remove", params: { session: id } }))
     .catch((e) => console.error(e));
+}
+
+/**
+ * Resumes a conversation found on this computer in a new tab, with the last used
+ * profile of that agent (else the first one), or shows the session already running it.
+ */
+export async function resumeConversation(c: Conversation): Promise<void> {
+  if (c.open_in && useApp.getState().sessions[c.open_in]) {
+    useApp.getState().activate(c.open_in);
+    useApp.setState({ conversationsOpen: false });
+    return;
+  }
+  const profiles = useApp.getState().profiles.filter((p) => p.agent === c.agent);
+  const profile = profiles.find((p) => p.name === lastProfileName()) ?? profiles[0];
+  const spec: LaunchSpec = profile ? profileSpec(profile, c.cwd) : { agent: c.agent, cwd: c.cwd };
+  spec.resume = c.id;
+  spec.name = c.title.length > 40 ? c.title.slice(0, 39) + "…" : c.title;
+  await launch(spec);
+  useApp.setState({ conversationsOpen: false });
 }

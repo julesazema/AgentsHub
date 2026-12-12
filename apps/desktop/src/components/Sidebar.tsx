@@ -1,0 +1,121 @@
+import { useEffect, useState } from "react";
+import { FolderGit2, FolderOpen, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
+import { recentDirs } from "../daemon";
+import { baseName, tildePath, useNow } from "../format";
+import type { RecentDir, SessionInfo } from "../protocol";
+import { byProject, needsYou, stateLine } from "../sessionText";
+import { useApp } from "../store";
+import { StatusDot } from "./StatusDot";
+
+function newSessionIn(cwd: string) {
+  useApp.setState({ launcherOpen: true, launcherPreset: { cwd } });
+}
+
+export function Sidebar() {
+  const sessions = useApp((s) => s.sessions);
+  const tabs = useApp((s) => s.tabs);
+  const home = useApp((s) => s.home);
+  const epoch = useApp((s) => s.epoch);
+  const [recent, setRecent] = useState<RecentDir[]>([]);
+  const groups = byProject(tabs, sessions);
+  const count = Object.keys(sessions).length;
+  const waiting = Object.values(sessions).filter(needsYou).length;
+
+  // Refresh recent folders when sessions come and go.
+  useEffect(() => {
+    recentDirs()
+      .then(setRecent)
+      .catch(() => {});
+  }, [epoch, count]);
+
+  const shown = new Set(groups.map((g) => g.path));
+  const idleProjects = recent
+    .filter((d) => !shown.has(d.path) && ![...shown].some((p) => d.path.startsWith(p + "/")))
+    .slice(0, 6);
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-head">
+        <span className="brand">AgentsHub</span>
+        <button
+          className="icon-button"
+          title="Hide sidebar (Ctrl+Shift+B)"
+          onClick={() => useApp.setState({ sidebarOpen: false })}
+        >
+          <PanelLeftClose size={16} />
+        </button>
+      </div>
+
+      <nav className="sidebar-nav">
+        <button className={`nav-item${home ? " selected" : ""}`} onClick={() => useApp.setState({ home: true })}>
+          <Home size={15} /> Home
+          {waiting > 0 && <span className="nav-badge">{waiting}</span>}
+        </button>
+        <button className="nav-item" onClick={() => useApp.setState({ launcherOpen: true })}>
+          <Plus size={15} /> New session
+          <kbd>Ctrl+Shift+T</kbd>
+        </button>
+        <button className="nav-item" onClick={() => useApp.setState({ conversationsOpen: true })}>
+          <History size={15} /> Open conversation
+          <kbd>Ctrl+Shift+R</kbd>
+        </button>
+      </nav>
+
+      <div className="sidebar-scroll">
+        {groups.length > 0 && <div className="sidebar-section">Projects</div>}
+        {groups.map((g) => (
+          <div className="project" key={g.path}>
+            <div className="project-head" title={g.path}>
+              <FolderGit2 size={14} />
+              <span className="project-name">{baseName(g.path)}</span>
+              <button className="icon-button small" title="New session in this project" onClick={() => newSessionIn(g.path)}>
+                <Plus size={13} />
+              </button>
+            </div>
+            {g.sessions.map((info) => (
+              <SessionRow key={info.id} info={info} />
+            ))}
+          </div>
+        ))}
+
+        {idleProjects.length > 0 && <div className="sidebar-section">Recent folders</div>}
+        {idleProjects.map((d) => (
+          <button key={d.path} className="recent-row" title={`New session in ${d.path}`} onClick={() => newSessionIn(d.path)}>
+            <FolderOpen size={14} />
+            <span className="project-name">{baseName(d.path)}</span>
+            <span className="muted small recent-path">{tildePath(d.path)}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="sidebar-foot">
+        <button className="nav-item" onClick={() => useApp.setState({ worktreesOpen: true })}>
+          <GitBranch size={15} /> Worktrees
+        </button>
+        <button className="icon-button" title="Settings" onClick={() => useApp.setState({ settingsOpen: true })}>
+          <Settings size={16} />
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+function SessionRow({ info }: { info: SessionInfo }) {
+  const now = useNow(1000);
+  const active = useApp((s) => s.active === info.id && !s.home);
+  const classes = ["session-row", active && "selected", needsYou(info) && "needs-you", info.status === "exited" && "exited"]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <button className={classes} onClick={() => useApp.getState().activate(info.id)} title={info.cwd}>
+      <StatusDot status={info.status} attention={info.attention} />
+      <span className="session-row-text">
+        <span className="session-row-name">
+          {info.name}
+          {info.worktree && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
+        </span>
+        <span className="session-row-state">{stateLine(info, now)}</span>
+      </span>
+    </button>
+  );
+}

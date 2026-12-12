@@ -63,6 +63,10 @@ export function Palette() {
         hint: AGENT_LABEL[p.agent],
         run: () => void quickLaunch(p),
       })),
+      { id: "conversations", label: "Open an existing conversation…", hint: "Ctrl+Shift+R", run: () => useApp.setState({ conversationsOpen: true }) },
+      { id: "home", label: "Home", hint: "Ctrl+Shift+H", run: () => useApp.setState({ home: true }) },
+      { id: "sidebar", label: "Show / hide the sidebar", hint: "Ctrl+Shift+B", run: () => useApp.setState((s) => ({ sidebarOpen: !s.sidebarOpen })) },
+      { id: "shortcuts", label: "Keyboard shortcuts", hint: "F1", run: () => useApp.setState({ shortcutsOpen: true }) },
       { id: "profiles", label: "Edit launch profiles…", run: () => useApp.setState({ profilesOpen: true }) },
       { id: "worktrees", label: "Worktrees…", hint: "merge, delete", run: () => useApp.setState({ worktreesOpen: true }) },
       { id: "settings", label: "Settings…", hint: "notifications, tray, agy", run: () => useApp.setState({ settingsOpen: true }) },
@@ -72,6 +76,7 @@ export function Palette() {
     ];
     if (activeInfo) {
       commands.push(
+        { id: "activity", label: `Activity of “${activeInfo.name}”`, run: () => useApp.setState({ historyFor: activeInfo.id }) },
         { id: "rename", label: `Rename “${activeInfo.name}”`, hint: "F2", run: () => useApp.setState({ renaming: activeInfo.id }) },
         { id: "close", label: `Close “${activeInfo.name}”`, hint: "Ctrl+Shift+W", run: () => closeSession(activeInfo.id) },
       );

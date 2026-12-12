@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Home, PanelLeftOpen, Plus, Settings, X } from "lucide-react";
 import { closeTab } from "../actions";
 import { request } from "../daemon";
 import { leaves, type Tab as TabModel } from "../layout";
@@ -8,10 +9,27 @@ import { StatusDot } from "./StatusDot";
 
 export function TabBar() {
   const tabs = useApp((s) => s.tabs);
-  const current = useApp(activeTab);
+  const shown = useApp(activeTab);
+  const home = useApp((s) => s.home || s.tabs.length === 0);
+  const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
+  const current = home ? undefined : shown;
 
   return (
     <div className="tabbar" role="tablist">
+      {!sidebarOpen && (
+        <button className="tab-icon" title="Show sidebar (Ctrl+Shift+B)" onClick={() => useApp.setState({ sidebarOpen: true })}>
+          <PanelLeftOpen size={16} />
+        </button>
+      )}
+      <button
+        className={`tab tab-home${home ? " active" : ""}`}
+        title="Home (Ctrl+Shift+H)"
+        onClick={() => useApp.setState({ home: true })}
+      >
+        <Home size={14} />
+        {waiting > 0 && <span className="nav-badge">{waiting}</span>}
+      </button>
       {tabs.map((tab, i) => (
         <Tab key={tab.id} tab={tab} index={i} active={tab === current} />
       ))}
@@ -20,12 +38,14 @@ export function TabBar() {
         title="New session (Ctrl+Shift+T)"
         onClick={() => useApp.setState({ launcherOpen: true })}
       >
-        +
+        <Plus size={16} />
       </button>
       <span className="tabbar-spacer" />
-      <button className="tab-settings" title="Settings" aria-label="Settings" onClick={() => useApp.setState({ settingsOpen: true })}>
-        ⚙
-      </button>
+      {!sidebarOpen && (
+        <button className="tab-icon" title="Settings" aria-label="Settings" onClick={() => useApp.setState({ settingsOpen: true })}>
+          <Settings size={15} />
+        </button>
+      )}
     </div>
   );
 }
@@ -91,7 +111,7 @@ function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boo
           closeTab(tab.id);
         }}
       >
-        ×
+        <X size={13} />
       </button>
     </div>
   );

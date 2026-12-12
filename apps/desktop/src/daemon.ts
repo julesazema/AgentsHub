@@ -2,7 +2,10 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  AgentKind,
   AppSettings,
+  Conversation,
+  HistoryEvent,
   BridgeEvent,
   LaunchSpec,
   Profile,
@@ -147,4 +150,18 @@ export async function worktreeAction(
   const reply = await request({ method: "worktree", params: { path, ...action } });
   if (reply.kind !== "worktree") throw new Error("unexpected reply to worktree");
   return { worktree: reply.worktree, message: reply.message };
+}
+
+export async function sessionHistory(session: SessionId): Promise<HistoryEvent[]> {
+  const reply = await request({ method: "history", params: { session } });
+  if (reply.kind !== "history") throw new Error("unexpected reply to history");
+  return reply.events;
+}
+
+export async function listConversations(
+  opts: { agent?: AgentKind | null; cwd?: string | null; limit?: number } = {},
+): Promise<Conversation[]> {
+  const reply = await request({ method: "list_conversations", params: opts });
+  if (reply.kind !== "conversations") throw new Error("unexpected reply to list_conversations");
+  return reply.conversations;
 }

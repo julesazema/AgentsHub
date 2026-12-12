@@ -9,14 +9,20 @@ import { Palette } from "./components/Palette";
 import { ProfilesEditor } from "./components/ProfilesEditor";
 import { Settings } from "./components/Settings";
 import { WorktreeDialog, Worktrees } from "./components/Worktrees";
+import { Conversations } from "./components/Conversations";
+import { HistoryDialog } from "./components/HistoryDialog";
+import { Home } from "./components/Home";
+import { ShortcutsHelp } from "./components/ShortcutsHelp";
+import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
 import { Workspace } from "./components/Workspace";
 
 /** Clears the attention flag of the session the user is looking at. */
 function useAttentionAck() {
-  const active = useApp((s) => s.active);
-  const attention = useApp((s) => (s.active ? (s.sessions[s.active]?.attention ?? false) : false));
+  // Under the home page no session is in view.
+  const active = useApp((s) => (s.home ? null : s.active));
+  const attention = useApp((s) => (s.active && !s.home ? (s.sessions[s.active]?.attention ?? false) : false));
   const [focused, setFocused] = useState(() => document.hasFocus());
   useEffect(() => {
     const on = () => setFocused(true);
@@ -43,6 +49,11 @@ export function App() {
   const worktreesOpen = useApp((s) => s.worktreesOpen);
   const worktreeDialog = useApp((s) => s.worktreeQueue[0] ?? null);
   const paletteOpen = useApp((s) => s.paletteOpen);
+  const conversationsOpen = useApp((s) => s.conversationsOpen);
+  const shortcutsOpen = useApp((s) => s.shortcutsOpen);
+  const historyFor = useApp((s) => s.historyFor);
+  const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const showHome = useApp((s) => s.home || s.tabs.length === 0);
   const overlay = useApp(overlayOpen);
 
   useEffect(() => {
@@ -55,21 +66,30 @@ export function App() {
 
   // Give the keyboard back to the terminal when overlays close.
   useEffect(() => {
-    if (!overlay) focusTerminal(active);
-  }, [overlay, active]);
+    if (!overlay && !showHome) focusTerminal(active);
+  }, [overlay, active, showHome]);
 
 
   return (
-    <div className="app">
-      <TabBar />
-      <Workspace />
-      <StatusBar />
+    <div className={`app${sidebarOpen ? " with-sidebar" : ""}`}>
+      {sidebarOpen && <Sidebar />}
+      <div className="main">
+        <TabBar />
+        <div className="main-body">
+          <Workspace hidden={showHome} />
+          {showHome && <Home />}
+        </div>
+        <StatusBar />
+      </div>
       {launcherOpen && <Launcher />}
       {profilesOpen && <ProfilesEditor />}
       {settingsOpen && <Settings />}
       {worktreesOpen && <Worktrees />}
       {worktreeDialog && <WorktreeDialog key={worktreeDialog} path={worktreeDialog} />}
       {paletteOpen && <Palette />}
+      {conversationsOpen && <Conversations />}
+      {shortcutsOpen && <ShortcutsHelp />}
+      {historyFor && <HistoryDialog session={historyFor} />}
       <ConfirmDialog />
     </div>
   );

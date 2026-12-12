@@ -1,9 +1,12 @@
 import { useMemo, type CSSProperties } from "react";
+import { ListTree, Maximize2, Minimize2, X } from "lucide-react";
 import { closeSession, toggleZoom } from "../actions";
+import { useNow } from "../format";
+import { stateLine } from "../sessionText";
 import { dividers, leaves, rects, setRatio, type Divider, type Rect, type Tab } from "../layout";
 import type { SessionInfo } from "../protocol";
 import { activeTab, useApp } from "../store";
-import { EmptyState, ExitedBanner } from "./Placeholders";
+import { ExitedBanner } from "./Placeholders";
 import { StatusDot } from "./StatusDot";
 import { RenameInput } from "./TabBar";
 import { TerminalPane } from "./TerminalPane";
@@ -31,11 +34,13 @@ function paneStyle(r: Rect): CSSProperties {
  * in creation order, so a layout change never moves a terminal in the DOM (which
  * would cost it its focus and, for WebGL, possibly its canvas).
  */
-export function Workspace() {
+export function Workspace({ hidden }: { hidden: boolean }) {
   const sessions = useApp((s) => s.sessions);
   const tabs = useApp((s) => s.tabs);
   const active = useApp((s) => s.active);
-  const current = useApp(activeTab);
+  const shownTab = useApp(activeTab);
+  // Under the home page every pane is hidden (but stays mounted).
+  const current = hidden ? undefined : shownTab;
 
   const placed = useMemo(() => {
     const where = new Map<string, { tab: Tab; rect: Rect | undefined; multi: boolean }>();
@@ -53,7 +58,7 @@ export function Workspace() {
   );
 
   return (
-    <main className="workspace">
+    <main className="workspace" style={hidden ? { visibility: "hidden" } : undefined}>
       {ordered.map((info) => {
         const p = placed.get(info.id);
         if (!p) return null;
@@ -71,7 +76,6 @@ export function Workspace() {
         );
       })}
       {current && !current.zoomed && dividers(current.root).map((d) => <DividerHandle key={d.path.join("")} tab={current} divider={d} />)}
-      {tabs.length === 0 && <EmptyState />}
     </main>
   );
 }
@@ -92,6 +96,7 @@ function Pane({
   zoomed: boolean;
 }) {
   const renaming = useApp((s) => s.renaming === info.id);
+  const now = useNow(multi || zoomed ? 1000 : 60_000);
   const classes = ["pane", multi && "multi", focused && "focused", info.attention && "attention", zoomed && "zoomed"]
     .filter(Boolean)
     .join(" ");
@@ -116,13 +121,16 @@ function Pane({
             </span>
           )}
           {info.worktree && <span className="tab-branch">⎇ {info.worktree.branch}</span>}
-          {info.detail && info.status === "waiting" && <span className="pane-detail">{info.detail}</span>}
+          <span className={`pane-detail ${info.status}`}>{stateLine(info, now)}</span>
           <span className="tabbar-spacer" />
+          <button className="pane-button" title="Activity" onClick={() => useApp.setState({ historyFor: info.id })}>
+            <ListTree size={13} />
+          </button>
           <button className="pane-button" title={zoomed ? "Show all panes (Ctrl+Shift+Z)" : "Zoom (Ctrl+Shift+Z)"} onClick={() => toggleZoom()}>
-            {zoomed ? "⊟" : "⊞"}
+            {zoomed ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </button>
           <button className="pane-button" title="Close pane (Ctrl+Shift+W)" onClick={() => closeSession(info.id)}>
-            ×
+            <X size={14} />
           </button>
         </div>
       )}

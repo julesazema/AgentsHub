@@ -48,6 +48,17 @@ function handle(e: KeyboardEvent): boolean {
         return true;
       case "z":
         return toggleZoom();
+      case "b":
+        useApp.setState({ sidebarOpen: !s.sidebarOpen });
+        return true;
+      case "h":
+        // Home, or back to the session that was in view.
+        if (s.home && s.active) s.activate(s.active);
+        else useApp.setState({ home: true });
+        return true;
+      case "r":
+        useApp.setState({ conversationsOpen: true });
+        return true;
     }
     const arrows: Record<string, Side> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
     if (e.key in arrows) return focusPane(arrows[e.key]);
@@ -59,6 +70,10 @@ function handle(e: KeyboardEvent): boolean {
   if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) {
     const n = Number(e.code.slice(5));
     goToTab(n === 9 ? s.tabs.length - 1 : n - 1);
+    return true;
+  }
+  if (e.key === "F1" && !e.ctrlKey && !e.altKey) {
+    useApp.setState({ shortcutsOpen: true });
     return true;
   }
   if (e.key === "F2" && !e.ctrlKey && !e.altKey && s.active) {

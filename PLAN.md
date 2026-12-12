@@ -73,6 +73,17 @@ AgentsHub/
 - [x] **Spike 0.3 — agy**: supports `--conversation <id>` (resume), `--settings` and a hook system (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, …), but hooks only load from `~/.gemini/config/hooks.json` or `<workspace>/.agents/hooks.json`, not per session. Option for Phase 4: install one global agy hook that does nothing unless `AGENTSHUB_SESSION_ID` is set. That needs the user's OK, because it touches their agy config. Until then agy uses heuristics.
 - [ ] **Spike 0.1 — Tauri on WebKitGTK/Wayland**: blocked. The Tauri system packages are not installed and the disk is nearly full.
 - [~] **Phase 2 — desktop shell**: written, not yet run. Done: Tauri bridge (one daemon connection that restarts the daemon if it dies; events as JSON, output as raw bytes on one IPC channel) and React UI (tabs with status dots and attention, xterm terminals kept alive per tab with WebGL and a DOM fallback, reattach and replay, the launcher with recent folders and a folder picker, the command palette, confirm dialog, exited banner with resume or restart, status bar). The frontend typechecks and builds; the Rust side waits on the Tauri system packages.
+- [x] **Consolidation (before Phase 7)**:
+  - **Sidebar** (Ctrl+Shift+B): sessions grouped by project (repository main folder), each with status, branch and a live line such as "Edit: src/app.ts · 1m 20s". It also lists recent folders without sessions and has Home, New session, Open conversation, Worktrees and Settings.
+  - **Home** (Ctrl+Shift+H, and the view when nothing is open):
+    - what needs you;
+    - one card per session (state, project, branch, last prompt, uptime, with Open, Activity and Stop);
+    - worktrees to review;
+    - per-profile quick start in recent folders;
+    - recent conversations.
+  - **Open an existing conversation** (Ctrl+Shift+R): claude and agy conversations started anywhere on this computer, searchable, resumed in a new tab. It points to the tab already running one, and warns when one was active in the last two minutes (probably open in another terminal).
+  - **Agent activity from hooks**: the current action, last prompt, turn duration, and a per-session activity log (pane header button, palette, `ahub history`).
+  - **Visual**: lucide icons, a richer status bar (state, folder, branch, uptime, counts) and an F1 shortcuts sheet.
 - [x] **Phase 6 — split panes**:
   - **Layout**: a tab holds a tree of panes, one session per pane. Ctrl+Shift+E splits side by side and Ctrl+Shift+O splits below; both open the launcher preset with the focused pane's folder and profile.
   - **Panes**: drag a divider to resize it, double-click it to reset to 50/50. Ctrl+Shift+arrows move focus by position, and Ctrl+Shift+Z zooms. The palette can move a pane to its own tab or show a session from another tab beside the current one.
@@ -130,7 +141,7 @@ AgentsHub/
 **Later**: history browser that reads `~/.claude/projects` and offers `claude --resume`, broadcast input to a group of sessions, usage and cost view from agent logs, full-text scrollback search, remote transport (WebSocket + token, over Tailscale).
 
 ## Shortcuts
-`Ctrl+Shift+T` new session · `Ctrl+Shift+W` close the focused pane · `Ctrl+Shift+E` split side by side · `Ctrl+Shift+O` split below (both as in Terminator) · `Ctrl+Shift+←↑→↓` move to the next pane (the key goes to the terminal when there is none) · `Ctrl+Shift+Z` zoom the pane · `Ctrl+Tab`/`Ctrl+Shift+Tab` or `Ctrl+PgDn`/`PgUp` switch · `Alt+1..9` go to tab (9 = last) · `Ctrl+Shift+P` palette · `Ctrl+Shift+J` jump to next session needing you · `F2` rename · `Ctrl+Shift+C`/`V` copy/paste · double-click a tab to rename it, middle-click to close it.
+`Ctrl+Shift+T` new session · `Ctrl+Shift+R` open an existing conversation · `Ctrl+Shift+H` home · `Ctrl+Shift+B` sidebar · `F1` shortcuts sheet · `Ctrl+Shift+W` close the focused pane · `Ctrl+Shift+E` split side by side · `Ctrl+Shift+O` split below (both as in Terminator) · `Ctrl+Shift+←↑→↓` move to the next pane (the key goes to the terminal when there is none) · `Ctrl+Shift+Z` zoom the pane · `Ctrl+Tab`/`Ctrl+Shift+Tab` or `Ctrl+PgDn`/`PgUp` switch · `Alt+1..9` go to tab (9 = last) · `Ctrl+Shift+P` palette · `Ctrl+Shift+J` jump to next session needing you · `F2` rename · `Ctrl+Shift+C`/`V` copy/paste · double-click a tab to rename it, middle-click to close it.
 These keys are never sent to agents, which still get plain `Ctrl+C`, `Ctrl+R`, `Ctrl+K` and `Ctrl+J` (the palette moved off `Ctrl+K` because shells and editors use it). Letters follow the character typed and digits the physical key, so the shortcuts also work on AZERTY.
 
 ## Risks
