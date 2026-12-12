@@ -8,30 +8,7 @@ import { request, sendInput, setOutputSink } from "../daemon";
 import type { SessionId } from "../protocol";
 import { useApp } from "../store";
 import { terminals } from "../terminals";
-
-const THEME = {
-  background: "#0f1117",
-  foreground: "#d5d8e0",
-  cursor: "#c0caf5",
-  cursorAccent: "#0f1117",
-  selectionBackground: "#33467c",
-  black: "#1d2029",
-  red: "#f7768e",
-  green: "#9ece6a",
-  yellow: "#e0af68",
-  blue: "#7aa2f7",
-  magenta: "#bb9af7",
-  cyan: "#7dcfff",
-  white: "#c0c4d0",
-  brightBlack: "#565f89",
-  brightRed: "#ff8fa3",
-  brightGreen: "#b5e08a",
-  brightYellow: "#f0c58a",
-  brightBlue: "#9bb8ff",
-  brightMagenta: "#cdb3ff",
-  brightCyan: "#a3ddff",
-  brightWhite: "#eef0f5",
-};
+import { themeById } from "../themes";
 
 interface Props {
   id: SessionId;
@@ -53,7 +30,7 @@ export function TerminalPane({ id, visible }: Props) {
       cursorBlink: true,
       scrollback: 20000,
       allowProposedApi: true,
-      theme: THEME,
+      theme: themeById(useApp.getState().theme).terminal,
     });
     const f = new FitAddon();
     t.loadAddon(f);
@@ -147,6 +124,12 @@ export function TerminalPane({ id, visible }: Props) {
     );
     // Deliberately not re-run on visibility changes: attach once per connection.
   }, [id, epoch]);
+
+  // Follow the color theme.
+  const theme = useApp((s) => s.theme);
+  useEffect(() => {
+    if (term.current) term.current.options.theme = themeById(theme).terminal;
+  }, [theme]);
 
   // Follow the container size while visible.
   useEffect(() => {

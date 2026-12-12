@@ -3,6 +3,7 @@ import { agyHooks, getSettings, setSettings } from "../daemon";
 import type { AppSettings } from "../protocol";
 import { useApp } from "../store";
 import { Modal } from "./Modal";
+import { ThemePicker } from "./ThemePicker";
 
 function Toggle({
   label,
@@ -60,9 +61,13 @@ export function Settings() {
   };
 
   return (
-    <Modal title="Settings" onClose={close}>
+    <Modal title="Settings" onClose={close} wide>
       {settings && (
         <div className="settings">
+          <section>
+            <h3>Appearance</h3>
+            <ThemePicker />
+          </section>
           <section>
             <h3>Desktop notifications</h3>
             <Toggle label="Show notifications" checked={settings.notifications} onChange={(v) => change({ notifications: v })} />

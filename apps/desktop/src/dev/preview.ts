@@ -1,0 +1,303 @@
+// Design preview: runs the real UI in a plain browser against a fake daemon.
+// Open /preview.html?view=home|tabs|split[&dialog=conversations|history|palette|launcher].
+import type { Conversation, HistoryEvent, Profile, RecentDir, SessionInfo, WorktreeInfo } from "../protocol";
+
+const params = new URLSearchParams(location.search);
+const view = params.get("view") ?? "home";
+const now = Date.now();
+const min = 60_000;
+const HOME = "/home/alex";
+
+function session(p: Partial<SessionInfo> & Pick<SessionInfo, "id" | "name" | "agent" | "cwd" | "status">): SessionInfo {
+  return {
+    argv: [p.agent],
+    pid: 4242,
+    attention: false,
+    detail: null,
+    exit_code: null,
+    agent_session_id: null,
+    created_at_ms: now - 42 * min,
+    status_changed_at_ms: now - 2 * min,
+    cols: 120,
+    rows: 40,
+    spec: { agent: p.agent, cwd: p.cwd, profile: p.agent === "claude" ? "Claude" : p.agent },
+    worktree: null,
+    project: null,
+    activity: null,
+    last_prompt: null,
+    turn_started_ms: null,
+    last_turn_ms: null,
+    ...p,
+  };
+}
+
+const sessions: SessionInfo[] = [
+  session({
+    id: "11111111-1111-4111-8111-111111111111",
+    name: "API refactor",
+    agent: "claude",
+    cwd: `${HOME}/code/shop-api`,
+    project: `${HOME}/code/shop-api`,
+    status: "working",
+    activity: "Edit: src/routes/orders.ts",
+    turn_started_ms: now - 80_000,
+    last_prompt: "Split the orders router and add pagination to the list endpoint",
+  }),
+  session({
+    id: "22222222-2222-4222-8222-222222222222",
+    name: "shop-api",
+    agent: "claude",
+    cwd: `${HOME}/code/shop-api.worktrees/fix-auth`,
+    project: `${HOME}/code/shop-api`,
+    worktree: { path: `${HOME}/code/shop-api.worktrees/fix-auth`, branch: "fix-auth" },
+    status: "waiting",
+    attention: true,
+    detail: "Allow Bash: npm run migrate?",
+    last_prompt: "The login token expires too early, find out why",
+    created_at_ms: now - 15 * min,
+  }),
+  session({
+    id: "33333333-3333-4333-8333-333333333333",
+    name: "Landing page",
+    agent: "agy",
+    cwd: `${HOME}/code/website`,
+    project: `${HOME}/code/website`,
+    status: "idle",
+    last_turn_ms: 3 * min + 12_000,
+    last_prompt: "Make the pricing section responsive",
+    created_at_ms: now - 3 * 60 * min,
+  }),
+  session({
+    id: "44444444-4444-4444-8444-444444444444",
+    name: "notes",
+    agent: "custom",
+    cwd: `${HOME}/notes`,
+    project: `${HOME}/notes`,
+    status: "exited",
+    exit_code: 0,
+    created_at_ms: now - 5 * 60 * min,
+  }),
+];
+
+const profiles: Profile[] = [
+  { name: "Claude", agent: "claude" },
+  { name: "Claude Opus", agent: "claude", model: "opus" },
+  { name: "agy", agent: "agy" },
+  { name: "Shell", agent: "custom", command: ["bash"] },
+];
+const dirs: RecentDir[] = [
+  { path: `${HOME}/code/shop-api`, last_used_ms: now - 10 * min, uses: 30 },
+  { path: `${HOME}/code/website`, last_used_ms: now - 3 * 60 * min, uses: 12 },
+  { path: `${HOME}/code/mobile-app`, last_used_ms: now - 26 * 60 * min, uses: 8 },
+  { path: `${HOME}/code/infra`, last_used_ms: now - 3 * 24 * 60 * min, uses: 5 },
+  { path: `${HOME}/notes`, last_used_ms: now - 5 * 60 * min, uses: 3 },
+];
+const worktrees: WorktreeInfo[] = [
+  {
+    path: `${HOME}/code/shop-api.worktrees/fix-auth`,
+    repo: `${HOME}/code/shop-api`,
+    branch: "fix-auth",
+    base: "main",
+    exists: true,
+    changes: 3,
+    ahead: 2,
+    behind: 0,
+    sessions: ["22222222-2222-4222-8222-222222222222"],
+    created_at_ms: now - 15 * min,
+    error: null,
+  },
+  {
+    path: `${HOME}/code/website.worktrees/dark-mode`,
+    repo: `${HOME}/code/website`,
+    branch: "dark-mode",
+    base: "main",
+    exists: true,
+    changes: 0,
+    ahead: 4,
+    behind: 1,
+    sessions: [],
+    created_at_ms: now - 2 * 24 * 60 * min,
+    error: null,
+  },
+];
+const conversations: Conversation[] = [
+  ["claude", "Add Stripe webhooks", `${HOME}/code/shop-api`, 50, "main"],
+  ["claude", "Why is CI slow on the integration tests?", `${HOME}/code/shop-api`, 26 * 60, "main"],
+  ["agy", "Hero section animation", `${HOME}/code/website`, 5 * 60, null],
+  ["claude", "Offline sync for the cart", `${HOME}/code/mobile-app`, 2 * 24 * 60, "sync"],
+  ["claude", "Terraform: move the DB to a private subnet", `${HOME}/code/infra`, 4 * 24 * 60, "main"],
+  ["agy", "Translate the FAQ into French", `${HOME}/code/website`, 6 * 24 * 60, null],
+  ["claude", "Push notifications on Android", `${HOME}/code/mobile-app`, 9 * 24 * 60, "main"],
+].map(([agent, title, cwd, ago, branch], i) => ({
+  agent: agent as Conversation["agent"],
+  id: `c0ffee${i}0-0000-4000-8000-000000000000`,
+  cwd: cwd as string,
+  title: title as string,
+  last_active_ms: now - (ago as number) * min,
+  branch: branch as string | null,
+  recently_active: i === 0,
+  open_in: null,
+}));
+const history: HistoryEvent[] = [
+  { at_ms: now - 6 * min, kind: "start", text: "Started claude" },
+  { at_ms: now - 5 * min, kind: "prompt", text: "Split the orders router and add pagination to the list endpoint" },
+  { at_ms: now - 5 * min + 4000, kind: "tool", text: "Read: src/routes/orders.ts" },
+  { at_ms: now - 4 * min, kind: "tool", text: "Grep: limit|offset" },
+  { at_ms: now - 3 * min, kind: "tool", text: "Bash: npm test -- orders" },
+  { at_ms: now - 2 * min, kind: "waiting", text: "Allow Bash: npm run migrate?" },
+  { at_ms: now - 90_000, kind: "done", text: "Turn finished in 3m 40s" },
+  { at_ms: now - 80_000, kind: "tool", text: "Edit: src/routes/orders.ts" },
+];
+
+// Sample terminal screens.
+const E = "\x1b[";
+const screens: Record<string, string> = {
+  [sessions[0].id]: [
+    `${E}38;5;245m╭───────────────────────────────────────────────────────╮${E}0m`,
+    `${E}38;5;245m│${E}0m ${E}1mclaude${E}0m  ·  ~/code/shop-api                             ${E}38;5;245m│${E}0m`,
+    `${E}38;5;245m╰───────────────────────────────────────────────────────╯${E}0m`,
+    "",
+    `${E}1m> Split the orders router and add pagination to the list endpoint${E}0m`,
+    "",
+    `${E}32m●${E}0m I'll start by reading the current router.`,
+    "",
+    `${E}32m●${E}0m ${E}1mRead${E}0m(src/routes/orders.ts)`,
+    `  ⎿  Read 214 lines`,
+    "",
+    `${E}32m●${E}0m ${E}1mBash${E}0m(npm test -- orders)`,
+    `  ⎿  ${E}32m✓${E}0m 18 passed  ${E}38;5;245m(2.1s)${E}0m`,
+    "",
+    `${E}32m●${E}0m ${E}1mUpdate${E}0m(src/routes/orders.ts)`,
+    `  ⎿  Updated with ${E}32m24 additions${E}0m and ${E}31m9 removals${E}0m`,
+    `     ${E}38;5;245m41${E}0m ${E}32m+  const limit = Math.min(Number(req.query.limit ?? 20), 100);${E}0m`,
+    `     ${E}38;5;245m42${E}0m ${E}32m+  const cursor = req.query.cursor as string | undefined;${E}0m`,
+    `     ${E}38;5;245m43${E}0m ${E}31m-  const orders = await db.orders.findMany();${E}0m`,
+    "",
+    `${E}33m✻${E}0m Editing… ${E}38;5;245m(1m 20s · esc to interrupt)${E}0m`,
+  ].join("\r\n"),
+  [sessions[1].id]: [
+    `${E}1m> The login token expires too early, find out why${E}0m`,
+    "",
+    `${E}32m●${E}0m The refresh token TTL is read in seconds but set in milliseconds.`,
+    `  I need to run the migration that fixes existing tokens.`,
+    "",
+    `${E}33m╭─ Allow this command? ──────────────────────────╮${E}0m`,
+    `${E}33m│${E}0m  npm run migrate                                ${E}33m│${E}0m`,
+    `${E}33m│${E}0m  ${E}1m❯ 1. Yes${E}0m                                     ${E}33m│${E}0m`,
+    `${E}33m│${E}0m    2. Yes, and don't ask again                  ${E}33m│${E}0m`,
+    `${E}33m│${E}0m    3. No                                        ${E}33m│${E}0m`,
+    `${E}33m╰────────────────────────────────────────────────╯${E}0m`,
+  ].join("\r\n"),
+};
+
+function bytes(id: string, text: string): Uint8Array {
+  const head = Uint8Array.from(id.replace(/-/g, "").match(/../g)!.map((h) => parseInt(h, 16)));
+  const body = new TextEncoder().encode(text);
+  const out = new Uint8Array(16 + body.length);
+  out.set(head);
+  out.set(body, 16);
+  return out;
+}
+
+let channel: { onmessage: (m: unknown) => void } | null = null;
+let callbacks = 0;
+
+function reply(request: { method: string; params?: Record<string, unknown> }): unknown {
+  switch (request.method) {
+    case "list_sessions":
+      return { kind: "sessions", sessions };
+    case "attach": {
+      const id = request.params!.session as string;
+      const text = screens[id] ?? `${E}38;5;245m$ ${E}0m`;
+      setTimeout(() => channel?.onmessage(bytes(id, `\x1b[2J\x1b[H${text}`)), 50);
+      return { kind: "ok" };
+    }
+    case "list_profiles":
+      return { kind: "profiles", profiles };
+    case "recent_dirs":
+      return { kind: "dirs", dirs };
+    case "list_worktrees":
+      return { kind: "worktrees", worktrees };
+    case "list_conversations":
+      return { kind: "conversations", conversations };
+    case "history":
+      return { kind: "history", events: history };
+    case "repo_info":
+      return { kind: "repo", repo: null };
+    case "agy_hooks":
+      return { kind: "integration", installed: true, path: "~/.gemini/config/hooks.json" };
+    case "create":
+    case "kill":
+    case "remove":
+      return { kind: "error", message: "Preview: no daemon" };
+    default:
+      return { kind: "ok" };
+  }
+}
+
+const settings = {
+  notifications: true,
+  notify_waiting: true,
+  notify_finished: true,
+  notify_crashed: true,
+  close_to_tray: true,
+  tray_hint_shown: true,
+};
+
+(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+  transformCallback: () => ++callbacks,
+  unregisterCallback: () => {},
+  convertFileSrc: (p: string) => p,
+  async invoke(cmd: string, args: Record<string, unknown> = {}) {
+    switch (cmd) {
+      case "subscribe":
+        channel = args.channel as typeof channel;
+        setTimeout(() => {
+          channel?.onmessage({ kind: "daemon_connected", version: "preview" });
+          channel?.onmessage({ kind: "sessions", sessions });
+        }, 0);
+        return null;
+      case "daemon_request":
+        return reply(args.request as never);
+      case "get_settings":
+      case "set_settings":
+        return settings;
+      default:
+        return null;
+    }
+  },
+};
+
+// Layout for the requested view.
+localStorage.clear();
+const [a, b, c] = sessions;
+if (view === "tabs" || view === "split") {
+  const tab = (id: string) => ({ id: `t-${id}`, root: { kind: "leaf", session: id }, focus: id });
+  const first =
+    view === "split"
+      ? {
+          id: "t-split",
+          root: { kind: "split", dir: "row", ratio: 0.55, a: { kind: "leaf", session: a.id }, b: { kind: "leaf", session: b.id } },
+          focus: a.id,
+        }
+      : tab(a.id);
+  const tabs = view === "split" ? [first, tab(c.id), tab(sessions[3].id)] : [first, tab(b.id), tab(c.id), tab(sessions[3].id)];
+  localStorage.setItem("agentshub.layout", JSON.stringify({ tabs, active: a.id }));
+}
+if (params.get("theme")) localStorage.setItem("agentshub.theme", params.get("theme")!);
+if (params.get("sidebar") === "0") localStorage.setItem("agentshub.sidebar", "0");
+
+await import("../main");
+
+const dialog = params.get("dialog");
+if (dialog) {
+  const { useApp } = await import("../store");
+  setTimeout(() => {
+    if (dialog === "conversations") useApp.setState({ conversationsOpen: true });
+    if (dialog === "history") useApp.setState({ historyFor: a.id });
+    if (dialog === "launcher") useApp.setState({ launcherOpen: true });
+    if (dialog === "palette") useApp.setState({ paletteOpen: true });
+    if (dialog === "shortcuts") useApp.setState({ shortcutsOpen: true });
+    if (dialog === "settings") useApp.setState({ settingsOpen: true });
+  }, 300);
+}

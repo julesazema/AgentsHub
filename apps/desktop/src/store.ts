@@ -1,3 +1,4 @@
+import { applyTheme, themeById } from "./themes";
 import { create } from "zustand";
 import { listProfiles, listSessions, request, setVisibleSessions } from "./daemon";
 import {
@@ -64,6 +65,8 @@ interface AppState {
   /** Home (overview) instead of the terminals. */
   home: boolean;
   sidebarOpen: boolean;
+  /** Color theme id (themes.ts). */
+  theme: string;
   renaming: SessionId | null;
   confirm: ConfirmRequest | null;
 
@@ -78,6 +81,7 @@ interface AppState {
 
 const LAYOUT_KEY = "agentshub.layout";
 const SIDEBAR_KEY = "agentshub.sidebar";
+const THEME_KEY = "agentshub.theme";
 const OLD_TABS_KEY = "agentshub.tabs";
 
 function loadLayout(): { tabs: Tab[]; active: SessionId | null } {
@@ -149,6 +153,7 @@ export const useApp = create<AppState>((set, get) => ({
   historyFor: null,
   home: saved.active === null,
   sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
+  theme: themeById(localStorage.getItem(THEME_KEY)).id,
   renaming: null,
   confirm: null,
 
@@ -241,6 +246,10 @@ useApp.subscribe((s, prev) => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tabs: s.tabs, active: s.active }));
   }
   if (s.sidebarOpen !== prev.sidebarOpen) localStorage.setItem(SIDEBAR_KEY, s.sidebarOpen ? "1" : "0");
+  if (s.theme !== prev.theme) {
+    localStorage.setItem(THEME_KEY, s.theme);
+    applyTheme(s.theme);
+  }
   const visible = visibleSessions(s);
   const key = visible.join(",");
   if (key !== lastVisible || s.epoch !== prev.epoch) {

@@ -12,9 +12,19 @@
   --starting: #7c8396;
   --exited: #4a5062;
   --danger: #f7768e;
+  --raised: #20253a;
+  --border-strong: #3a4152;
+  --accent-fg: #0f1117;
+  --waiting-fg: #1b1408;
+  --code: #b9c0d0;
+  --shadow: rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(5, 6, 10, 0.6);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --radius: 8px;
   color-scheme: dark;
-  font-family: Inter, "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  font-family: "Inter Variable", Inter, "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
   font-size: 13px;
   color: var(--text);
   background: var(--bg);
@@ -42,7 +52,31 @@ button {
   cursor: pointer;
 }
 button:hover {
-  border-color: #3a4152;
+  border-color: var(--border-strong);
+  background: var(--raised);
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
 }
 button:focus-visible,
 input:focus-visible,
@@ -53,13 +87,17 @@ select:focus-visible {
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0f1117;
+  color: var(--accent-fg);
   font-weight: 600;
+}
+button.primary:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
 }
 button.danger {
   background: var(--danger);
   border-color: var(--danger);
-  color: #0f1117;
+  color: var(--accent-fg);
   font-weight: 600;
 }
 button:disabled {
@@ -156,6 +194,7 @@ kbd {
   background: var(--bg);
   border-color: var(--border);
   margin-bottom: -1px;
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 .tab.attention:not(.active) .tab-name {
   color: var(--waiting);
@@ -228,7 +267,7 @@ kbd {
   background: var(--exited);
 }
 .status-dot.attention {
-  box-shadow: 0 0 0 3px rgba(224, 175, 104, 0.35);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--waiting) 35%, transparent);
 }
 
 @keyframes pulse {
@@ -325,7 +364,7 @@ kbd {
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px var(--shadow);
 }
 
 /* Modals */
@@ -336,7 +375,8 @@ kbd {
   align-items: flex-start;
   justify-content: center;
   padding-top: 12vh;
-  background: rgba(5, 6, 10, 0.55);
+  background: var(--backdrop);
+  backdrop-filter: blur(2px);
   z-index: 10;
 }
 .modal {
@@ -344,8 +384,8 @@ kbd {
   padding: 20px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px var(--shadow);
 }
 .modal h2 {
   margin: 0 0 16px;
@@ -433,7 +473,7 @@ kbd {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 16px 48px var(--shadow);
   overflow: hidden;
 }
 .palette input {
@@ -547,7 +587,7 @@ button.link {
   color: var(--muted);
 }
 .agent-badge.claude {
-  color: #e0a37a;
+  color: color-mix(in srgb, #e07b4f 75%, var(--text));
 }
 .agent-badge.agy {
   color: var(--accent);
@@ -933,7 +973,7 @@ button svg {
   padding: 0 5px;
   border-radius: 9px;
   background: var(--waiting);
-  color: #1b1408;
+  color: var(--waiting-fg);
   font-size: 11px;
   font-weight: 700;
   line-height: 18px;
@@ -966,7 +1006,7 @@ button svg {
   height: 9px;
   margin-right: 8px;
   border-radius: 3px;
-  background: linear-gradient(135deg, var(--accent), #bb9af7);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 45%, var(--danger)));
 }
 .sidebar-nav,
 .sidebar-foot {
@@ -999,7 +1039,7 @@ button svg {
   background: var(--panel-2);
 }
 .nav-item.selected {
-  background: var(--panel-2);
+  background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .nav-item svg {
@@ -1082,7 +1122,7 @@ button svg {
   background: var(--panel-2);
 }
 .session-row.selected {
-  background: var(--panel-2);
+  background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .session-row .status-dot {
@@ -1125,7 +1165,7 @@ button svg {
   inset: 0;
   overflow-y: auto;
   background:
-    radial-gradient(1200px 400px at 10% -10%, rgba(122, 162, 247, 0.07), transparent 60%),
+    radial-gradient(1200px 420px at 10% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
     var(--bg);
 }
 .home-inner {
@@ -1204,7 +1244,8 @@ button svg {
   transition: border-color 0.12s, transform 0.12s;
 }
 .session-card:hover {
-  border-color: #3a4152;
+  border-color: var(--border-strong);
+  background: var(--raised);
   transform: translateY(-1px);
 }
 .session-card.needs-you {
@@ -1466,7 +1507,7 @@ button svg {
 .history-tool .history-text {
   font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
   font-size: 12px;
-  color: #b9c0d0;
+  color: var(--code);
 }
 .history-waiting .history-text,
 .history-waiting .history-icon {
@@ -1557,7 +1598,7 @@ button svg {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel-2);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 6px 24px var(--shadow);
 }
 .statusbar .session-meta button.link {
   display: inline-flex;
@@ -1567,4 +1608,120 @@ button svg {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0;
+}
+
+/* Rows in the sidebar */
+.nav-item,
+.session-row,
+.recent-row {
+  border-radius: 6px;
+}
+
+/* Theme picker */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.theme-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--panel);
+  text-align: left;
+}
+.theme-option.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.theme-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-weight: 600;
+}
+.theme-option.selected .theme-name {
+  color: var(--accent);
+}
+.swatch {
+  display: flex;
+  width: 100%;
+  height: 72px;
+  border: 1px solid;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.swatch-side {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 28%;
+  padding: 8px 6px;
+  border-right: 1px solid;
+}
+.swatch i,
+.swatch b,
+.swatch em {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+}
+.swatch-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.swatch-tabs {
+  display: flex;
+  gap: 4px;
+  height: 14px;
+  padding: 3px 4px 0;
+  border-bottom: 1px solid;
+}
+.swatch-tabs b {
+  width: 34%;
+  height: 100%;
+  border-radius: 3px 3px 0 0;
+}
+.swatch-term {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+}
+.swatch-term span {
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+}
+.swatch-term em {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+/* Final touches */
+.modal {
+  max-height: 84vh;
+  overflow-y: auto;
+}
+.modal-backdrop {
+  padding-top: 8vh;
+}
+.session-card {
+  border-radius: 12px;
+}
+.session-card.needs-you {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--waiting) 7%, var(--panel)), var(--panel));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--waiting) 25%, transparent);
+}
+.session-card.working {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--working) 6%, var(--panel)), var(--panel));
+}
+.home-header h1 {
+  letter-spacing: -0.01em;
 }

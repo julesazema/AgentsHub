@@ -14,6 +14,7 @@ import {
 import { allSessions, findTab, leaves } from "../layout";
 import { AGENT_LABEL } from "../protocol";
 import { useApp } from "../store";
+import { THEMES } from "../themes";
 import { StatusDot, statusLabel } from "./StatusDot";
 
 interface Item {
@@ -106,6 +107,9 @@ export function Palette() {
           run: () => restartSession(activeInfo.id),
         });
       }
+    }
+    for (const t of THEMES) {
+      commands.push({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, hint: t.description, run: () => useApp.setState({ theme: t.id }) });
     }
     const goTo: Item[] = allSessions(tabs)
       .map((id) => sessions[id])
