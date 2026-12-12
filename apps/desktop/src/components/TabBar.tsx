@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Home, PanelLeftOpen, Plus, Settings, X } from "lucide-react";
+import { Bot, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
 import { closeTab } from "../actions";
 import { request } from "../daemon";
 import { leaves, type Tab as TabModel } from "../layout";
 import type { SessionInfo, SessionStatus } from "../protocol";
 import { activeTab, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
+import { useNow } from "../format";
+import { stateLine } from "../sessionText";
+
+const AGENT_ICON = { claude: Sparkles, agy: Bot, custom: SquareTerminal } as const;
 
 export function TabBar() {
   const tabs = useApp((s) => s.tabs);
@@ -14,9 +18,10 @@ export function TabBar() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
   const current = home ? undefined : shown;
+  const tabStyle = useApp((s) => s.tabStyle);
 
   return (
-    <div className="tabbar" role="tablist">
+    <div className={`tabbar tabs-${tabStyle}`} role="tablist">
       {!sidebarOpen && (
         <button className="tab-icon" title="Show sidebar (Ctrl+Shift+B)" onClick={() => useApp.setState({ sidebarOpen: true })}>
           <PanelLeftOpen size={16} />
@@ -61,14 +66,20 @@ function summary(infos: SessionInfo[], focus: SessionInfo): { status: SessionSta
 
 function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boolean }) {
   const sessions = useApp((s) => s.sessions);
+  const twoLines = useApp((s) => s.tabStyle === "cards");
+  const now = useNow(twoLines ? 1000 : 60_000);
   const infos = leaves(tab.root).flatMap((id) => (sessions[id] ? [sessions[id]] : []));
   // Split tabs rename in the pane header instead.
   const renaming = useApp((s) => s.renaming === tab.focus) && infos.length === 1;
   const info = sessions[tab.focus] ?? infos[0];
   if (!info) return null;
   const dot = summary(infos, info);
+  // The pane that needs the user, else the focused one.
+  const shownInfo = infos.find((i) => i.status === "waiting") ?? infos.find((i) => i.attention) ?? info;
+  const AgentIcon = AGENT_ICON[info.agent] ?? SquareTerminal;
   const classes = [
     "tab",
+    `status-${dot.status}`,
     active && "active",
     dot.attention && "attention",
     infos.every((i) => i.status === "exited") && "exited",
@@ -96,7 +107,13 @@ function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boo
       onDoubleClick={() => useApp.setState({ renaming: info.id })}
     >
       <StatusDot status={dot.status} attention={dot.attention} />
-      {renaming ? <RenameInput info={info} /> : <span className="tab-name">{info.name}</span>}
+      <span className="tab-agent">
+        <AgentIcon size={14} />
+      </span>
+      <span className="tab-text">
+        {renaming ? <RenameInput info={info} /> : <span className="tab-name">{info.name}</span>}
+        {twoLines && <span className={`tab-sub ${shownInfo.status}`}>{stateLine(shownInfo, now)}</span>}
+      </span>
       {info.worktree && !renaming && <span className="tab-branch">⎇ {info.worktree.branch}</span>}
       {infos.length > 1 && (
         <span className="tab-panes" title={`${infos.length} panes`}>

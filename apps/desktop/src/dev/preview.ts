@@ -285,6 +285,7 @@ if (view === "tabs" || view === "split") {
   localStorage.setItem("agentshub.layout", JSON.stringify({ tabs, active: a.id }));
 }
 if (params.get("theme")) localStorage.setItem("agentshub.theme", params.get("theme")!);
+if (params.get("tabs")) localStorage.setItem("agentshub.tabStyle", params.get("tabs")!);
 if (params.get("sidebar") === "0") localStorage.setItem("agentshub.sidebar", "0");
 
 await import("../main");

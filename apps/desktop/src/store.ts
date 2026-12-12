@@ -67,6 +67,7 @@ interface AppState {
   sidebarOpen: boolean;
   /** Color theme id (themes.ts). */
   theme: string;
+  tabStyle: TabStyle;
   renaming: SessionId | null;
   confirm: ConfirmRequest | null;
 
@@ -82,6 +83,20 @@ interface AppState {
 const LAYOUT_KEY = "agentshub.layout";
 const SIDEBAR_KEY = "agentshub.sidebar";
 const THEME_KEY = "agentshub.theme";
+const TAB_STYLE_KEY = "agentshub.tabStyle";
+
+export const TAB_STYLES = [
+  { id: "classic", name: "Classic", description: "Browser-like tabs attached to the terminal" },
+  { id: "pills", name: "Pills", description: "Rounded, floating" },
+  { id: "underline", name: "Underline", description: "Flat, an accent line under the active one" },
+  { id: "cards", name: "Cards", description: "Two lines: name and what the agent is doing" },
+  { id: "segments", name: "Segments", description: "Equal widths across the bar" },
+] as const;
+export type TabStyle = (typeof TAB_STYLES)[number]["id"];
+function loadTabStyle(): TabStyle {
+  const v = localStorage.getItem(TAB_STYLE_KEY);
+  return TAB_STYLES.find((t) => t.id === v)?.id ?? "classic";
+}
 const OLD_TABS_KEY = "agentshub.tabs";
 
 function loadLayout(): { tabs: Tab[]; active: SessionId | null } {
@@ -154,6 +169,7 @@ export const useApp = create<AppState>((set, get) => ({
   home: saved.active === null,
   sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
   theme: themeById(localStorage.getItem(THEME_KEY)).id,
+  tabStyle: loadTabStyle(),
   renaming: null,
   confirm: null,
 
@@ -246,6 +262,7 @@ useApp.subscribe((s, prev) => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tabs: s.tabs, active: s.active }));
   }
   if (s.sidebarOpen !== prev.sidebarOpen) localStorage.setItem(SIDEBAR_KEY, s.sidebarOpen ? "1" : "0");
+  if (s.tabStyle !== prev.tabStyle) localStorage.setItem(TAB_STYLE_KEY, s.tabStyle);
   if (s.theme !== prev.theme) {
     localStorage.setItem(THEME_KEY, s.theme);
     applyTheme(s.theme);

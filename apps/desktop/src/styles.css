@@ -1725,3 +1725,230 @@ button svg {
 .home-header h1 {
   letter-spacing: -0.01em;
 }
+
+/* ── Tab styles (Settings → Appearance) ─────────────────────────── */
+.tab-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.tab-agent {
+  display: none;
+  color: var(--muted);
+}
+.tab-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tab-sub.waiting {
+  color: var(--waiting);
+}
+.tab-sub.working {
+  color: var(--working);
+}
+
+/* Pills */
+.tabbar.tabs-pills {
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+}
+.tabs-pills .tab {
+  min-width: 0;
+  padding: 5px 8px 5px 12px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  box-shadow: none;
+}
+.tabs-pills .tab:hover {
+  background: var(--panel-2);
+}
+.tabs-pills .tab.active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: none;
+}
+.tabs-pills .tab.attention:not(.active) {
+  background: color-mix(in srgb, var(--waiting) 12%, transparent);
+}
+.tabs-pills .tab-close {
+  border-radius: 999px;
+}
+
+/* Underline */
+.tabbar.tabs-underline {
+  gap: 0;
+  padding: 0 6px;
+}
+.tabs-underline .tab {
+  min-width: 0;
+  padding: 10px 8px 9px 14px;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 transparent;
+  transition: box-shadow 0.15s, color 0.15s;
+}
+.tabs-underline .tab:hover {
+  background: none;
+  box-shadow: inset 0 -2px 0 var(--border-strong);
+}
+.tabs-underline .tab.active {
+  background: none;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.tabs-underline .tab.attention:not(.active) {
+  box-shadow: inset 0 -2px 0 var(--waiting);
+}
+.tabs-underline .tab-agent {
+  display: inline-flex;
+}
+.tabs-underline .tab .status-dot {
+  display: none;
+}
+.tabs-underline .tab.tab-home .nav-badge,
+.tabs-underline .tab .tab-agent {
+  margin-left: -2px;
+}
+.tabs-underline .tab.status-working .tab-agent {
+  color: var(--working);
+}
+.tabs-underline .tab.status-waiting .tab-agent,
+.tabs-underline .tab.attention .tab-agent {
+  color: var(--waiting);
+}
+.tabs-underline .tab.status-idle .tab-agent {
+  color: var(--idle);
+}
+.tabs-underline .tab.status-working .tab-agent svg {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* Cards: two lines, status as a colored edge */
+.tabbar.tabs-cards {
+  gap: 6px;
+  padding: 6px 8px;
+}
+.tabs-cards .tab {
+  position: relative;
+  margin: 0;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  box-shadow: none;
+  overflow: hidden;
+}
+.tabs-cards .tab:not(.tab-home) {
+  min-width: 170px;
+  max-width: 260px;
+}
+.tabs-cards .tab:hover {
+  background: var(--raised);
+}
+.tabs-cards .tab.active {
+  background: var(--raised);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.tabs-cards .tab:not(.tab-home)::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--starting);
+}
+.tabs-cards .tab.status-working::before {
+  background: var(--working);
+}
+.tabs-cards .tab.status-waiting::before,
+.tabs-cards .tab.attention::before {
+  background: var(--waiting);
+}
+.tabs-cards .tab.status-idle::before {
+  background: var(--idle);
+}
+.tabs-cards .tab.status-exited::before {
+  background: var(--exited);
+}
+.tabs-cards .tab .status-dot {
+  display: none;
+}
+.tabs-cards .tab-agent {
+  display: inline-flex;
+  align-self: center;
+}
+.tabs-cards .tab-name {
+  font-weight: 600;
+}
+.tabs-cards .tab.tab-home {
+  padding: 0 12px;
+}
+.tabs-cards .tab-new,
+.tabs-cards .tab-icon {
+  align-self: center;
+}
+
+/* Segments: equal widths */
+.tabbar.tabs-segments {
+  gap: 0;
+  padding: 0;
+}
+.tabs-segments .tab {
+  flex: 1 1 0;
+  max-width: none;
+  min-width: 110px;
+  justify-content: center;
+  margin: 0;
+  padding: 9px 8px 9px 12px;
+  border: none;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
+.tabs-segments .tab.tab-home {
+  flex: none;
+  min-width: 0;
+  padding: 9px 14px;
+}
+.tabs-segments .tab.active {
+  background: var(--bg);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.tabs-segments .tab.attention:not(.active) {
+  background: color-mix(in srgb, var(--waiting) 10%, transparent);
+}
+.tabs-segments .tab-text {
+  flex: 0 1 auto;
+}
+.tabs-segments .tabbar-spacer {
+  display: none;
+}
+
+/* Tab style picker */
+.tab-style-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+.tab-style-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel);
+  text-align: left;
+}
+.tab-style-option.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.tab-style-option .theme-name {
+  margin: 0;
+}

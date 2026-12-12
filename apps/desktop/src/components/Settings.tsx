@@ -3,7 +3,7 @@ import { agyHooks, getSettings, setSettings } from "../daemon";
 import type { AppSettings } from "../protocol";
 import { useApp } from "../store";
 import { Modal } from "./Modal";
-import { ThemePicker } from "./ThemePicker";
+import { TabStylePicker, ThemePicker } from "./ThemePicker";
 
 function Toggle({
   label,
@@ -67,6 +67,8 @@ export function Settings() {
           <section>
             <h3>Appearance</h3>
             <ThemePicker />
+            <p className="muted small">Tabs</p>
+            <TabStylePicker />
           </section>
           <section>
             <h3>Desktop notifications</h3>
