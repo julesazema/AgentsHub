@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
 /// Bump on any incompatible change to messages or framing.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 pub type SessionId = Uuid;
 
@@ -217,6 +217,59 @@ pub struct SessionInfo {
     /// The AgentsHub worktree the session runs in.
     #[serde(default)]
     pub worktree: Option<SessionWorktree>,
+    /// Project the session belongs to: its git repository's main folder, else its folder.
+    #[serde(default)]
+    pub project: Option<PathBuf>,
+    /// What the agent is doing right now, e.g. `Bash: npm test` (from hooks).
+    #[serde(default)]
+    pub activity: Option<String>,
+    /// The user's latest prompt (first line, shortened).
+    #[serde(default)]
+    pub last_prompt: Option<String>,
+    /// When the current turn started.
+    #[serde(default)]
+    pub turn_started_ms: Option<u64>,
+    /// How long the last finished turn took.
+    #[serde(default)]
+    pub last_turn_ms: Option<u64>,
+}
+
+/// One line of a session's activity log.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryEvent {
+    pub at_ms: u64,
+    pub kind: HistoryKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryKind {
+    Start,
+    Prompt,
+    Tool,
+    Waiting,
+    Done,
+    Exit,
+}
+
+/// An agent conversation found on this computer, that a session can resume.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Conversation {
+    pub agent: AgentKind,
+    /// Id to resume (claude `--resume`, agy `--conversation`).
+    pub id: String,
+    /// Folder it ran in.
+    pub cwd: PathBuf,
+    /// The agent's title for it, else the first prompt.
+    pub title: String,
+    pub last_active_ms: u64,
+    /// Git branch it was on, when known.
+    pub branch: Option<String>,
+    /// Written to in the last two minutes: probably still open somewhere.
+    pub recently_active: bool,
+    /// The AgentsHub session already running it.
+    pub open_in: Option<SessionId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,6 +401,20 @@ pub enum Request {
     },
     /// Worktrees created by AgentsHub, with their state.
     ListWorktrees,
+    /// A session's activity log, oldest first.
+    History {
+        session: SessionId,
+    },
+    /// Agent conversations on this computer, most recent first.
+    ListConversations {
+        #[serde(default)]
+        agent: Option<AgentKind>,
+        /// Only those started in this folder or below.
+        #[serde(default)]
+        cwd: Option<PathBuf>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
     /// Merge, delete or forget a worktree (by path).
     Worktree {
         path: PathBuf,
@@ -374,6 +441,8 @@ pub enum Reply {
     Integration { installed: bool, path: PathBuf },
     Repo { repo: Option<RepoInfo> },
     Worktrees { worktrees: Vec<WorktreeInfo> },
+    History { events: Vec<HistoryEvent> },
+    Conversations { conversations: Vec<Conversation> },
     /// Result of a worktree action: its new state, `None` once deleted or forgotten.
     Worktree { worktree: Option<WorktreeInfo>, message: String },
     Error { message: String },

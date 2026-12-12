@@ -67,6 +67,37 @@ async fn hook_binary_updates_status_silently() {
     assert_eq!(info.agent_session_id.as_deref(), Some("conv-1"));
     assert_eq!(info.status, SessionStatus::Idle);
     assert!(info.attention);
+
+    // A turn: the prompt and the tool in use are summarized by the relay.
+    let cwd = dir.path().to_string_lossy().into_owned();
+    let hooks = [
+        ("UserPromptSubmit", r#"{"prompt":"Run the tests\nthen fix them"}"#.to_string()),
+        (
+            "PreToolUse",
+            format!(r#"{{"tool_name":"Edit","cwd":"{cwd}","tool_input":{{"file_path":"{cwd}/src/a.rs","old_string":"secret"}}}}"#),
+        ),
+    ];
+    for (event, payload) in hooks {
+        let out = tokio::task::spawn_blocking({
+            let (socket, id) = (socket.clone(), id.clone());
+            move || run_hook(&socket, Some(&id), event, &payload)
+        })
+        .await
+        .unwrap();
+        assert_silent_success(&out);
+    }
+    let info = client.list().await.unwrap().remove(0);
+    assert_eq!(info.status, SessionStatus::Working);
+    assert_eq!(info.last_prompt.as_deref(), Some("Run the tests…"));
+    assert_eq!(info.activity.as_deref(), Some("Edit: src/a.rs"));
+    assert!(info.turn_started_ms.is_some());
+    let history = match client.request(Request::History { session: s.id }).await.unwrap() {
+        agentshub_protocol::Reply::History { events } => events,
+        other => panic!("unexpected {other:?}"),
+    };
+    let texts: Vec<_> = history.iter().map(|e| e.text.as_str()).collect();
+    assert!(texts.contains(&"Edit: src/a.rs") && texts.contains(&"Run the tests…"), "{texts:?}");
+    assert!(!format!("{history:?}").contains("secret"), "tool inputs stay out of the daemon");
     client.request(Request::Kill { session: s.id }).await.unwrap();
 }
 

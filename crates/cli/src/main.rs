@@ -1,6 +1,7 @@
 //! `ahub`: command-line client for agentshubd, and the relay agent hooks call.
 
 use agentshub_protocol::{
+    activity::{one_line, summarize_tool},
     client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
     paths, AgentKind, Event, LaunchSpec, Profile, Reply, Request, SessionId, SessionInfo, SessionStatus,
     WorktreeAction, WorktreeInfo, WorktreeSpec,
@@ -91,6 +92,19 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
+    /// Agent conversations on this computer (resume one with `ahub new <agent> -r <id>`)
+    Convs {
+        /// Only claude or agy
+        #[arg(long)]
+        agent: Option<AgentKind>,
+        /// Only those started in this folder or below
+        #[arg(short = 'C', long)]
+        cwd: Option<PathBuf>,
+        #[arg(short = 'n', long, default_value_t = 30)]
+        limit: usize,
+    },
+    /// What a session's agent did: prompts, tools, turns
+    History { session: String },
     /// Worktrees created by AgentsHub: list, merge, delete or forget
     #[command(subcommand)]
     Wt(WtCmd),
@@ -171,6 +185,40 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
             }
         }
         Cmd::Wt(cmd) => worktree_cmd(&client, cmd).await?,
+        Cmd::Convs { agent, cwd, limit } => {
+            let cwd = cwd.map(|c| std::fs::canonicalize(&c).unwrap_or(c));
+            match client.request(Request::ListConversations { agent, cwd, limit: Some(limit) }).await? {
+                Reply::Conversations { conversations } => {
+                    if conversations.is_empty() {
+                        println!("no conversations found");
+                    }
+                    for c in conversations {
+                        let mark = if c.open_in.is_some() {
+                            " [open]"
+                        } else if c.recently_active {
+                            " [active]"
+                        } else {
+                            ""
+                        };
+                        println!("{:<6} {:<38} {:<34} {}{mark}", c.agent.to_string(), c.id, tilde(&c.cwd), c.title);
+                    }
+                }
+                other => bail!("unexpected reply {other:?}"),
+            }
+        }
+        Cmd::History { session } => {
+            let info = resolve(&client, &session).await?;
+            match client.request(Request::History { session: info.id }).await? {
+                Reply::History { events } => {
+                    for e in events {
+                        let secs = e.at_ms / 1000;
+                        let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
+                        println!("{h:02}:{m:02}:{s:02} UTC  {:<8} {}", format!("{:?}", e.kind).to_lowercase(), e.text);
+                    }
+                }
+                other => bail!("unexpected reply {other:?}"),
+            }
+        }
         Cmd::New { agent, profile, cwd, name, resume, attach: and_attach, worktree, base, args } => {
             let cwd = match cwd {
                 Some(dir) => dir,
@@ -533,6 +581,17 @@ fn try_relay_hook(agent: AgentKind, event: &str) {
         if let Some(v) = full.get(*key) {
             payload.insert((*key).to_string(), v.clone());
         }
+    }
+    // What the agent does, summarized here so tool inputs (file contents…) stay out
+    // of the daemon; and the prompt, shortened.
+    let field = |keys: &[&str]| keys.iter().find_map(|k| full.get(*k)).cloned();
+    if let Some(name) = field(&["tool_name", "toolName"]).and_then(|v| v.as_str().map(str::to_owned)) {
+        let input = field(&["tool_input", "toolInput", "toolArgs"]).unwrap_or_default();
+        let cwd = full.get("cwd").and_then(|v| v.as_str());
+        payload.insert("tool_summary".into(), summarize_tool(&name, &input, cwd).into());
+    }
+    if let Some(prompt) = field(&["prompt", "userPrompt"]).and_then(|v| v.as_str().map(str::to_owned)) {
+        payload.insert("prompt".into(), one_line(&prompt, 300).into());
     }
     let socket = std::env::var_os("AGENTSHUB_SOCKET").map(PathBuf::from).unwrap_or_else(paths::socket_path);
     let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };

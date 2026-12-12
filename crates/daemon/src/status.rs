@@ -1,7 +1,7 @@
 //! Session status: precise from agent hooks when available, heuristic otherwise.
 
 use crate::{hub::Hub, now_ms, session::Session};
-use agentshub_protocol::{AgentKind, SessionStatus};
+use agentshub_protocol::{activity::one_line, AgentKind, HistoryKind, SessionStatus};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -124,9 +124,28 @@ fn set_working(s: &Session, new_turn: bool) {
         if new_turn || i.status == SessionStatus::Waiting {
             i.attention = false; // a new prompt, or the user answered the prompt
         }
+        if new_turn || i.turn_started_ms.is_none() {
+            i.turn_started_ms = Some(now_ms());
+        }
+        if new_turn {
+            i.activity = None;
+        }
         i.status = SessionStatus::Working;
         i.detail = None;
     });
+}
+
+fn text_of(payload: &serde_json::Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|k| payload.get(*k).and_then(|v| v.as_str())).map(str::to_owned)
+}
+
+fn format_duration(ms: u64) -> String {
+    let s = ms / 1000;
+    match s {
+        0..=59 => format!("{s}s"),
+        60..=3599 => format!("{}m {:02}s", s / 60, s % 60),
+        _ => format!("{}h {:02}m", s / 3600, (s % 3600) / 60),
+    }
 }
 
 /// Applies an agent hook event. claude and agy share event names for the events
@@ -146,31 +165,76 @@ pub fn on_hook(s: &Session, _agent: AgentKind, event: &str, payload: &serde_json
                 }
             });
         }
-        "UserPromptSubmit" => set_working(s, true),
+        "UserPromptSubmit" => {
+            let prompt = text_of(payload, &["prompt", "userPrompt"]).map(|p| one_line(&p, 200));
+            if let Some(p) = &prompt {
+                s.record(HistoryKind::Prompt, p.clone());
+            }
+            set_working(s, true);
+            s.update(|i| {
+                if prompt.is_some() {
+                    i.last_prompt = prompt;
+                }
+            });
+        }
         // agy: before every model call; call 0 starts a turn.
         "PreInvocation" => set_working(s, payload.get("invocationNum").and_then(|v| v.as_u64()) == Some(0)),
-        "PreToolUse" | "PostToolUse" => set_working(s, false),
+        "PreToolUse" | "PostToolUse" => {
+            let summary = text("tool_summary");
+            if let Some(t) = &summary {
+                s.record(HistoryKind::Tool, t.clone()); // Pre and Post of one call: logged once
+            }
+            set_working(s, false);
+            if event == "PreToolUse" || summary.is_some() {
+                s.update(|i| {
+                    if i.status == SessionStatus::Working {
+                        i.activity = summary;
+                    }
+                });
+            }
+        }
         // claude: mid-turn notifications are permission prompts; at the prompt it's the
         // "still waiting for input" reminder, which needs no status change.
         "Notification" => {
             let message = text("message");
+            let mut waiting = false;
             s.update(|i| {
                 if i.status == SessionStatus::Working {
                     i.status = SessionStatus::Waiting;
                 }
                 if i.status == SessionStatus::Waiting {
                     i.attention = true;
-                    i.detail = message;
+                    i.detail = message.clone();
+                    waiting = true;
                 }
             });
-        }
-        "Stop" => s.update(|i| {
-            if i.status != SessionStatus::Exited {
-                i.status = SessionStatus::Idle;
-                i.attention = true;
-                i.detail = None;
+            if waiting {
+                s.record(HistoryKind::Waiting, message.unwrap_or_else(|| "Waiting for you".into()));
             }
-        }),
+        }
+        "Stop" => {
+            let mut took = None;
+            s.update(|i| {
+                if i.status != SessionStatus::Exited {
+                    i.status = SessionStatus::Idle;
+                    i.attention = true;
+                    i.detail = None;
+                    i.activity = None;
+                    if let Some(start) = i.turn_started_ms.take() {
+                        let ms = now_ms().saturating_sub(start);
+                        i.last_turn_ms = Some(ms);
+                        took = Some(ms);
+                    }
+                }
+            });
+            s.record(
+                HistoryKind::Done,
+                match took {
+                    Some(ms) => format!("Turn finished in {}", format_duration(ms)),
+                    None => "Turn finished".into(),
+                },
+            );
+        }
         _ => {}
     }
 }

@@ -4,6 +4,7 @@
 //! `[u32 BE length][u8 kind][payload]`. JSON frames carry control messages,
 //! binary frames carry terminal bytes so output is never base64-encoded.
 
+pub mod activity;
 pub mod client;
 pub mod frame;
 pub mod messages;

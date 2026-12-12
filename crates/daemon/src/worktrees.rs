@@ -104,6 +104,17 @@ pub fn repo_info(path: &Path) -> Result<Option<RepoInfo>> {
     Ok(Some(RepoInfo { root, head: current_branch(path), toplevel, branches }))
 }
 
+/// Main folder of the git repository containing `dir` (also from a linked worktree).
+pub fn project_root(dir: &Path) -> Option<PathBuf> {
+    let out = run(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).ok()?;
+    let common = PathBuf::from(out.lines().next()?);
+    if common.file_name().is_some_and(|n| n == ".git") {
+        common.parent().map(Path::to_path_buf)
+    } else {
+        run(dir, &["rev-parse", "--show-toplevel"]).ok().map(PathBuf::from)
+    }
+}
+
 fn validate_branch(dir: &Path, branch: &str) -> Result<()> {
     ensure!(!branch.trim().is_empty(), "branch name is empty");
     ensure!(!branch.starts_with('-'), "branch name can't start with '-'");

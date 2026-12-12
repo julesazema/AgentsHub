@@ -1,5 +1,8 @@
 use crate::{now_ms, ring::Ring, status};
-use agentshub_protocol::{AgentKind, Event, LaunchSpec, SessionId, SessionInfo, SessionStatus};
+use agentshub_protocol::{
+    AgentKind, Event, HistoryEvent, HistoryKind, LaunchSpec, SessionId, SessionInfo, SessionStatus,
+};
+use std::collections::VecDeque;
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
@@ -18,6 +21,8 @@ use tracing::{debug, info};
 
 /// Output chunks buffered per subscriber before it is considered lagging.
 const OUTPUT_CHANNEL: usize = 1024;
+/// Activity log entries kept per session.
+const HISTORY: usize = 300;
 
 pub struct SpawnArgs {
     pub id: SessionId,
@@ -34,6 +39,7 @@ pub struct SpawnArgs {
     pub dir: PathBuf,
     pub spec: LaunchSpec,
     pub worktree: Option<agentshub_protocol::SessionWorktree>,
+    pub project: Option<PathBuf>,
 }
 
 /// Timing data for heuristic status detection.
@@ -61,6 +67,7 @@ pub struct Session {
     input: Mutex<Option<std_mpsc::Sender<Bytes>>>,
     events: broadcast::Sender<Event>,
     hooked: AtomicBool,
+    history: Mutex<VecDeque<HistoryEvent>>,
 }
 
 fn pty_size(cols: u16, rows: u16) -> PtySize {
@@ -106,6 +113,11 @@ impl Session {
             rows: a.rows,
             spec: a.spec,
             worktree: a.worktree,
+            project: a.project,
+            activity: None,
+            last_prompt: None,
+            turn_started_ms: None,
+            last_turn_ms: None,
         };
         let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
         let (in_tx, in_rx) = std_mpsc::channel::<Bytes>();
@@ -125,7 +137,9 @@ impl Session {
             input: Mutex::new(Some(in_tx)),
             events,
             hooked: AtomicBool::new(a.hooked),
+            history: Mutex::new(VecDeque::new()),
         });
+        session.record(HistoryKind::Start, format!("Started {program}"));
         // Announce before any thread can emit an update for this session.
         let _ = session.events.send(Event::SessionUpdated { session: info });
         info!(id = %session.id, ?pid, %program, "session started");
@@ -296,10 +310,29 @@ impl Session {
     fn on_exit(&self, code: i32) {
         *self.input.lock().unwrap() = None; // stops the writer thread
         info!(id = %self.id, code, "session exited");
+        self.record(HistoryKind::Exit, format!("Exited with code {code}"));
         self.update(|i| {
             i.status = SessionStatus::Exited;
             i.exit_code = Some(code);
             i.detail = None;
+            i.activity = None;
+            i.turn_started_ms = None;
         });
+    }
+
+    /// Adds a line to the activity log (the same text twice in a row is kept once).
+    pub fn record(&self, kind: HistoryKind, text: String) {
+        let mut h = self.history.lock().unwrap();
+        if h.back().is_some_and(|e| e.kind == kind && e.text == text) {
+            return;
+        }
+        if h.len() == HISTORY {
+            h.pop_front();
+        }
+        h.push_back(HistoryEvent { at_ms: now_ms(), kind, text });
+    }
+
+    pub fn history(&self) -> Vec<HistoryEvent> {
+        self.history.lock().unwrap().iter().cloned().collect()
     }
 }

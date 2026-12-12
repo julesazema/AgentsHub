@@ -83,6 +83,11 @@ mod tests {
             rows: 24,
             spec: LaunchSpec::new(AgentKind::Claude, "/x"),
             worktree: None,
+            project: None,
+            activity: None,
+            last_prompt: None,
+            turn_started_ms: None,
+            last_turn_ms: None,
         }
     }
 

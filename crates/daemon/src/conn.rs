@@ -1,9 +1,9 @@
 //! One task per connected client.
 
-use crate::{hub::Hub, integrations, profiles, recent, session::Session, status, worktrees};
+use crate::{conversations, hub::Hub, integrations, profiles, recent, session::Session, status, worktrees};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
-    ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, PROTOCOL_VERSION,
+    ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, SessionStatus, PROTOCOL_VERSION,
 };
 use anyhow::{bail, Context, Result};
 use bytes::{Bytes, BytesMut};
@@ -132,7 +132,10 @@ async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
 fn is_slow(request: &Request) -> bool {
     match request {
         Request::Create { spec } => spec.worktree.is_some(),
-        Request::RepoInfo { .. } | Request::ListWorktrees | Request::Worktree { .. } => true,
+        Request::RepoInfo { .. }
+        | Request::ListWorktrees
+        | Request::Worktree { .. }
+        | Request::ListConversations { .. } => true,
         _ => false,
     }
 }
@@ -179,6 +182,19 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
                 integrations::set_agy_hooks(&hub.cfg, enable)?;
             }
             Reply::Integration { installed: integrations::agy_hooks_installed(&hub.cfg)?, path: hub.cfg.agy_hooks.clone() }
+        }
+        Request::History { session } => Reply::History { events: hub.get(session)?.history() },
+        Request::ListConversations { agent, cwd, limit } => {
+            let mut found = conversations::list(&hub.cfg, agent, cwd.as_deref(), limit.unwrap_or(100).min(1000));
+            // Point at the sessions already running them.
+            let running: Vec<_> = hub.list().into_iter().filter(|s| s.status != SessionStatus::Exited).collect();
+            for c in &mut found {
+                c.open_in = running
+                    .iter()
+                    .find(|s| s.agent == c.agent && s.agent_session_id.as_deref() == Some(c.id.as_str()))
+                    .map(|s| s.id);
+            }
+            Reply::Conversations { conversations: found }
         }
         Request::RepoInfo { path } => Reply::Repo { repo: worktrees::repo_info(&path)? },
         Request::ListWorktrees => Reply::Worktrees { worktrees: hub.list_worktrees() },

@@ -68,6 +68,10 @@ impl Hub {
         let record = created_worktree.clone().or_else(|| worktrees::containing(&self.cfg, &cwd));
         // In a worktree, name sessions after the repository: the tab shows the branch.
         let name_dir = record.as_ref().map(|r| r.repo.clone()).unwrap_or_else(|| cwd.clone());
+        let project = match &record {
+            Some(r) => r.repo.clone(),
+            None => worktrees::project_root(&cwd).unwrap_or_else(|| cwd.clone()),
+        };
         let worktree = record.map(|r| SessionWorktree { path: r.path, branch: r.branch });
 
         let id = Uuid::new_v4();
@@ -96,6 +100,7 @@ impl Hub {
                     dir: dir.clone(),
                     spec: LaunchSpec { cwd: cwd.clone(), worktree: None, ..spec.clone() },
                     worktree,
+                    project: Some(project),
                 },
                 self.events.clone(),
             )

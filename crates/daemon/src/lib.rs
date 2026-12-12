@@ -2,6 +2,7 @@
 
 pub mod agents;
 pub mod conn;
+pub mod conversations;
 mod fsutil;
 pub mod hub;
 pub mod integrations;
@@ -40,6 +41,10 @@ pub struct Config {
     pub state_dir: PathBuf,
     /// agy's global hooks file (`~/.gemini/config/hooks.json`).
     pub agy_hooks: PathBuf,
+    /// claude's data folder (`$CLAUDE_CONFIG_DIR` or `~/.claude`), for its conversations.
+    pub claude_dir: PathBuf,
+    /// agy's data folder (`~/.gemini/antigravity-cli`), for its conversations.
+    pub agy_dir: PathBuf,
 }
 
 impl Config {
@@ -52,10 +57,11 @@ impl Config {
             ring_capacity: 4 * 1024 * 1024,
             config_dir: agentshub_protocol::paths::config_dir(),
             state_dir: agentshub_protocol::paths::state_dir(),
-            agy_hooks: std::env::var_os("HOME")
+            agy_hooks: home().join(".gemini/config/hooks.json"),
+            claude_dir: std::env::var_os("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
-                .unwrap_or_default()
-                .join(".gemini/config/hooks.json"),
+                .unwrap_or_else(|| home().join(".claude")),
+            agy_dir: home().join(".gemini/antigravity-cli"),
         }
     }
 
@@ -65,9 +71,15 @@ impl Config {
             config_dir: dir.join("config"),
             state_dir: dir.join("state"),
             agy_hooks: dir.join("agy/hooks.json"),
+            claude_dir: dir.join("claude"),
+            agy_dir: dir.join("agy-data"),
             ..Self::for_socket(dir.join("d.sock"), ahub_bin)
         }
     }
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
 pub(crate) fn now_ms() -> u64 {
