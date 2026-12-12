@@ -1933,7 +1933,7 @@ button svg {
 /* Tab style picker */
 .tab-style-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 .tab-style-option {
@@ -1951,4 +1951,68 @@ button svg {
 }
 .tab-style-option .theme-name {
   margin: 0;
+}
+
+/* Wide underline: underline look, segment widths */
+.tabbar.tabs-wide {
+  gap: 0;
+  padding: 0 6px;
+}
+.tabs-wide .tab {
+  flex: 1 1 0;
+  max-width: none;
+  min-width: 110px;
+  justify-content: center;
+  margin: 0;
+  padding: 10px 8px 9px 12px;
+  border: none;
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 var(--border);
+  transition: box-shadow 0.15s, color 0.15s, background 0.15s;
+}
+.tabs-wide .tab.tab-home {
+  flex: none;
+  min-width: 0;
+  padding: 10px 14px 9px;
+}
+.tabs-wide .tab:hover {
+  background: color-mix(in srgb, var(--panel-2) 60%, transparent);
+  box-shadow: inset 0 -2px 0 var(--border-strong);
+}
+.tabs-wide .tab.active {
+  background: none;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.tabs-wide .tab.attention:not(.active) {
+  box-shadow: inset 0 -2px 0 var(--waiting);
+}
+.tabs-wide .tab-text {
+  flex: 0 1 auto;
+}
+.tabs-wide .tabbar-spacer {
+  display: none;
+}
+.tabs-wide .tab .status-dot {
+  display: none;
+}
+.tabs-wide .tab-agent {
+  display: inline-flex;
+}
+.tabs-wide .tab.status-working .tab-agent {
+  color: var(--working);
+}
+.tabs-wide .tab.status-working .tab-agent svg {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.tabs-wide .tab.status-waiting .tab-agent,
+.tabs-wide .tab.attention .tab-agent {
+  color: var(--waiting);
+}
+.tabs-wide .tab.status-idle .tab-agent {
+  color: var(--idle);
+}
+/* Equal widths, but the active tab always shows its whole name. */
+.tabs-segments .tab.active,
+.tabs-wide .tab.active {
+  min-width: max-content;
 }

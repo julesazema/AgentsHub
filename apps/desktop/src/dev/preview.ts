@@ -268,9 +268,34 @@ const settings = {
   },
 };
 
+// ?many=1: a busy day, eight tabs.
+if (params.get("many")) {
+  const extra: [string, SessionInfo["agent"], SessionInfo["status"], string | null][] = [
+    ["Mobile cart", "claude", "working", "Bash: npm run test:e2e"],
+    ["infra plan", "claude", "idle", null],
+    ["Docs FAQ", "agy", "working", "Edit: content/faq.md"],
+    ["db shell", "custom", "idle", null],
+  ];
+  extra.forEach(([name, agent, status, activity], i) =>
+    sessions.push(
+      session({
+        id: `5555555${i}-5555-4555-8555-555555555555`,
+        name,
+        agent,
+        status,
+        activity,
+        cwd: `${HOME}/code/project-${i}`,
+        project: `${HOME}/code/project-${i}`,
+        turn_started_ms: status === "working" ? now - 40_000 : null,
+        last_turn_ms: status === "idle" ? 95_000 : null,
+      }),
+    ),
+  );
+}
+
 // Layout for the requested view.
 localStorage.clear();
-const [a, b, c] = sessions;
+const [a, b] = sessions;
 if (view === "tabs" || view === "split") {
   const tab = (id: string) => ({ id: `t-${id}`, root: { kind: "leaf", session: id }, focus: id });
   const first =
@@ -281,7 +306,8 @@ if (view === "tabs" || view === "split") {
           focus: a.id,
         }
       : tab(a.id);
-  const tabs = view === "split" ? [first, tab(c.id), tab(sessions[3].id)] : [first, tab(b.id), tab(c.id), tab(sessions[3].id)];
+  const rest = sessions.slice(view === "split" ? 2 : 1).map((s) => tab(s.id));
+  const tabs = [first, ...rest];
   localStorage.setItem("agentshub.layout", JSON.stringify({ tabs, active: a.id }));
 }
 if (params.get("theme")) localStorage.setItem("agentshub.theme", params.get("theme")!);

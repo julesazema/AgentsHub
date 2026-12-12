@@ -91,6 +91,7 @@ export const TAB_STYLES = [
   { id: "underline", name: "Underline", description: "Flat, an accent line under the active one" },
   { id: "cards", name: "Cards", description: "Two lines: name and what the agent is doing" },
   { id: "segments", name: "Segments", description: "Equal widths across the bar" },
+  { id: "wide", name: "Wide underline", description: "Underline, at equal widths across the bar" },
 ] as const;
 export type TabStyle = (typeof TAB_STYLES)[number]["id"];
 function loadTabStyle(): TabStyle {
