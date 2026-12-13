@@ -15,9 +15,10 @@ const GROUPS: [string, [string, string][]][] = [
   [
     "Tabs and panes",
     [
-      ["Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"],
-      ["Ctrl+PgDn / Ctrl+PgUp", "Next / previous tab"],
+      ["Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab of the project"],
+      ["Ctrl+PgDn / Ctrl+PgUp", "Next / previous tab of the project"],
       ["Alt+1…9", "Go to tab (9 = last)"],
+      ["Alt+PgDn / Alt+PgUp", "Next / previous project"],
       ["Ctrl+Shift+E", "Split side by side"],
       ["Ctrl+Shift+O", "Split below"],
       ["Ctrl+Shift+←↑→↓", "Move to the neighbouring pane"],

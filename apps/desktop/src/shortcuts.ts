@@ -7,7 +7,17 @@
 // to type them.
 
 import { useEffect } from "react";
-import { closeSession, cycleTabs, focusPane, goToTab, nextAttention, splitPane, toggleHome, toggleZoom } from "./actions";
+import {
+  closeSession,
+  cycleProjects,
+  cycleTabs,
+  focusPane,
+  goToTab,
+  nextAttention,
+  splitPane,
+  toggleHome,
+  toggleZoom,
+} from "./actions";
 import type { Side } from "./layout";
 import { overlayOpen, useApp } from "./store";
 
@@ -61,13 +71,17 @@ function handle(e: KeyboardEvent): boolean {
     const arrows: Record<string, Side> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
     if (e.key in arrows) return focusPane(arrows[e.key]);
   }
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "PageDown" || e.key === "PageUp")) {
+    cycleProjects(e.key === "PageUp" ? -1 : 1);
+    return true;
+  }
   if (e.ctrlKey && !e.altKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
     cycleTabs(e.key === "PageUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1);
     return true;
   }
   if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) {
     const n = Number(e.code.slice(5));
-    goToTab(n === 9 ? s.tabs.length - 1 : n - 1);
+    goToTab(n === 9 ? -1 : n - 1);
     return true;
   }
   if (e.key === "F1" && !e.ctrlKey && !e.altKey) {

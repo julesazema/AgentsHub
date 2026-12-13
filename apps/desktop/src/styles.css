@@ -1076,9 +1076,13 @@ button svg {
 .nav-item:hover {
   background: var(--panel-2);
 }
+/* Like the session in view (Gradient + contrast): an accent tint fading to the right. */
 .nav-item.selected {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: linear-gradient(90deg, var(--accent-soft), transparent 80%);
+  font-weight: 600;
+}
+.nav-item.selected svg {
+  color: var(--accent);
 }
 .nav-item svg {
   color: var(--muted);
@@ -1114,6 +1118,18 @@ button svg {
   gap: 7px;
   padding: 4px 4px 4px 8px;
   color: var(--muted);
+}
+.project-head {
+  border-radius: 6px;
+  cursor: pointer;
+}
+.project-head:hover {
+  background: var(--panel-2);
+}
+/* The project whose tabs are in the tab bar: its name in the accent color, no box. */
+.project.current .project-head > svg,
+.project.current .project-name {
+  color: var(--accent);
 }
 .project-head .icon-button {
   margin-left: auto;
@@ -1159,9 +1175,66 @@ button svg {
 .recent-row:hover {
   background: var(--panel-2);
 }
-.session-row.selected {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
+/* The session in view. On trial: one style per .sel-* class (Settings → Appearance). */
+.session-row {
+  position: relative;
+}
+.session-row.selected .session-row-name {
+  font-weight: 600;
+}
+/* Bar: a short accent bar beside the name. */
+.sel-bar .session-row.selected::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 3px;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+/* Tree guide: a line along the project's sessions, accented at the one in view. */
+.sel-tree .session-row {
+  border-radius: 0 6px 6px 0;
+}
+.sel-tree .session-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 6px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.sel-tree .session-row.selected::before {
+  left: 5px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+/* Contrast: the other names dimmed. */
+.sel-contrast .session-row:not(.selected) .session-row-name,
+.sel-gradient-contrast .session-row:not(.selected) .session-row-name {
+  color: var(--muted);
+}
+.sel-contrast .session-row:not(.selected):hover .session-row-name,
+.sel-gradient-contrast .session-row:not(.selected):hover .session-row-name {
+  color: var(--text);
+}
+/* Halo: an accent ring around the status dot. */
+.sel-halo .session-row.selected .status-dot {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 3.5px var(--accent);
+}
+/* Gradient: an accent tint fading to the right. */
+.sel-gradient .session-row.selected,
+.sel-gradient-contrast .session-row.selected {
+  background: linear-gradient(90deg, var(--accent-soft), transparent 80%);
+}
+/* Outline: a thin frame, no fill. */
+.sel-outline .session-row.selected {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .session-row .status-dot {
   margin-top: 5px;
@@ -1902,6 +1975,9 @@ button svg {
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
+.tab-style-grid.three {
+  grid-template-columns: repeat(3, 1fr);
+}
 .tab-style-option {
   display: flex;
   flex-direction: column;
@@ -1976,4 +2052,21 @@ button svg {
 .tabs-segments .tab.active,
 .tabs-wide .tab.active {
   min-width: max-content;
+}
+
+/* Project of the tabs, when the sidebar is hidden. */
+.tab-project {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  margin: 0 6px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.tab-project svg {
+  color: var(--accent);
 }

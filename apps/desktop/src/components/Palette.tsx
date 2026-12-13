@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   bringBeside,
   closeSession,
+  cycleProjects,
   cycleTabs,
   movePaneToNewTab,
+  projectsWithTabs,
+  selectProject,
   nextAttention,
   quickLaunch,
   restartSession,
@@ -11,9 +14,10 @@ import {
   toggleZoom,
   revealFolder,
 } from "../actions";
+import { baseName, tildePath } from "../format";
 import { allSessions, findTab, leaves } from "../layout";
 import { AGENT_LABEL } from "../protocol";
-import { TAB_STYLES, useApp } from "../store";
+import { SELECTION_STYLES, TAB_STYLES, useApp } from "../store";
 import { THEMES } from "../themes";
 import { StatusDot, statusLabel } from "./StatusDot";
 
@@ -75,6 +79,9 @@ export function Palette() {
       { id: "attention", label: "Go to next session needing attention", hint: "Ctrl+Shift+J", run: nextAttention },
       { id: "next", label: "Next tab", hint: "Ctrl+Tab", run: () => cycleTabs(1) },
       { id: "prev", label: "Previous tab", hint: "Ctrl+Shift+Tab", run: () => cycleTabs(-1) },
+      { id: "next-project", label: "Next project", hint: "Alt+PgDn", run: () => cycleProjects(1) },
+      { id: "prev-project", label: "Previous project", hint: "Alt+PgUp", run: () => cycleProjects(-1) },
+      ...projectsWithTabs().map((p) => ({ id: `project-${p}`, label: `Project: ${baseName(p)}`, hint: tildePath(p), run: () => selectProject(p) })),
     ];
     if (activeInfo) {
       commands.push(
@@ -110,6 +117,9 @@ export function Palette() {
     }
     for (const t of THEMES) {
       commands.push({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, hint: t.description, run: () => useApp.setState({ theme: t.id }) });
+    }
+    for (const t of SELECTION_STYLES) {
+      commands.push({ id: `sel-${t.id}`, label: `Sidebar selection: ${t.name}`, hint: t.description, run: () => useApp.setState({ selectionStyle: t.id }) });
     }
     for (const t of TAB_STYLES) {
       commands.push({ id: `tabs-${t.id}`, label: `Tab style: ${t.name}`, hint: t.description, run: () => useApp.setState({ tabStyle: t.id }) });

@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { Bot, FolderGit2, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
 import { closeTab, toggleHome } from "../actions";
 import { request } from "../daemon";
+import { baseName } from "../format";
 import { leaves, type Tab as TabModel } from "../layout";
 import type { SessionInfo, SessionStatus } from "../protocol";
-import { activeTab, useApp } from "../store";
+import { activeTab, currentProject, projectTabs, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
 
 const AGENT_ICON = { claude: Sparkles, agy: Bot, custom: SquareTerminal } as const;
 
 export function TabBar() {
-  const tabs = useApp((s) => s.tabs);
+  // Only the current project's tabs; the sidebar (or Alt+PgUp/PgDn) picks the project.
+  const tabs = useApp(useShallow(projectTabs));
+  const project = useApp(currentProject);
   const shown = useApp(activeTab);
   const home = useApp((s) => s.home || s.tabs.length === 0);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
@@ -25,6 +29,12 @@ export function TabBar() {
         <button className="tab-icon" title="Show sidebar (Ctrl+Shift+B)" onClick={() => useApp.setState({ sidebarOpen: true })}>
           <PanelLeftOpen size={16} />
         </button>
+      )}
+      {!sidebarOpen && project && (
+        <span className="tab-project" title={`${project}\nAlt+PgUp / Alt+PgDn: other projects`}>
+          <FolderGit2 size={14} />
+          {baseName(project)}
+        </span>
       )}
       <button
         className={`tab tab-home${home ? " active" : ""}`}

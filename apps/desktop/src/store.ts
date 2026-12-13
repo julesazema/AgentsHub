@@ -14,6 +14,7 @@ import {
   type Tab,
 } from "./layout";
 import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
+import { tabProject } from "./sessionText";
 
 export type Connection = "connecting" | "connected" | "disconnected" | "outdated";
 
@@ -42,8 +43,10 @@ interface AppState {
   sessions: Record<SessionId, SessionInfo>;
   /** Tabs, each a tree of panes. */
   tabs: Tab[];
-  /** The pane with the keyboard; its tab is the visible one. */
+  /** The pane with the keyboard; its tab is the visible one, and its project's tabs are in the tab bar. */
   active: SessionId | null;
+  /** Per project, the pane last used there: where selecting the project goes back to. */
+  lastInProject: Record<string, SessionId>;
   /** Sessions closed from the UI: removed from the daemon once they have exited. */
   closing: SessionId[];
   /** Launch profiles, as stored by the daemon. */
@@ -68,6 +71,8 @@ interface AppState {
   /** Color theme id (themes.ts). */
   theme: string;
   tabStyle: TabStyle;
+  /** How the sidebar marks the session in view. */
+  selectionStyle: SelectionStyle;
   renaming: SessionId | null;
   confirm: ConfirmRequest | null;
 
@@ -95,6 +100,23 @@ export type TabStyle = (typeof TAB_STYLES)[number]["id"];
 function loadTabStyle(): TabStyle {
   const v = localStorage.getItem(TAB_STYLE_KEY);
   return TAB_STYLES.find((t) => t.id === v)?.id ?? "wide";
+}
+
+// On trial: how the sidebar marks the session in view (keep one, drop the others).
+const SELECTION_STYLE_KEY = "agentshub.selectionStyle";
+export const SELECTION_STYLES = [
+  { id: "bar", name: "Bar", description: "A short accent bar beside the name" },
+  { id: "tree", name: "Tree guide", description: "A line along each project, accented at the session" },
+  { id: "contrast", name: "Contrast", description: "Other names dimmed, nothing drawn" },
+  { id: "halo", name: "Halo", description: "An accent ring around the status dot" },
+  { id: "gradient", name: "Gradient", description: "An accent tint fading to the right" },
+  { id: "gradient-contrast", name: "Gradient + contrast", description: "The tint, and the other names dimmed" },
+  { id: "outline", name: "Outline", description: "A thin frame, no fill" },
+] as const;
+export type SelectionStyle = (typeof SELECTION_STYLES)[number]["id"];
+function loadSelectionStyle(): SelectionStyle {
+  const v = localStorage.getItem(SELECTION_STYLE_KEY);
+  return SELECTION_STYLES.find((t) => t.id === v)?.id ?? "gradient-contrast";
 }
 const OLD_TABS_KEY = "agentshub.tabs";
 
@@ -133,6 +155,17 @@ export function activeTab(s: Pick<AppState, "tabs" | "active">): Tab | undefined
   return s.active ? findTab(s.tabs, s.active) : undefined;
 }
 
+/** The project shown in the tab bar: the active tab's. */
+export function currentProject(s: Pick<AppState, "tabs" | "active" | "sessions">): string | null {
+  const tab = activeTab(s);
+  return tab ? tabProject(tab, s.sessions) : null;
+}
+
+/** Tabs of `project` (by default the current one), in order. */
+export function projectTabs(s: Pick<AppState, "tabs" | "active" | "sessions">, project = currentProject(s)): Tab[] {
+  return project === null ? [] : s.tabs.filter((t) => tabProject(t, s.sessions) === project);
+}
+
 /** Sessions on screen: the active tab's panes (only the focused one when zoomed). */
 export function visibleSessions(s: Pick<AppState, "tabs" | "active" | "home">): SessionId[] {
   if (s.home) return [];
@@ -152,6 +185,7 @@ export const useApp = create<AppState>((set, get) => ({
   sessions: {},
   tabs: saved.tabs,
   active: saved.active,
+  lastInProject: {},
   closing: [],
   profiles: [],
   profilesError: null,
@@ -169,6 +203,7 @@ export const useApp = create<AppState>((set, get) => ({
   sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
   theme: themeById(localStorage.getItem(THEME_KEY)).id,
   tabStyle: loadTabStyle(),
+  selectionStyle: loadSelectionStyle(),
   renaming: null,
   confirm: null,
 
@@ -208,23 +243,28 @@ export const useApp = create<AppState>((set, get) => ({
         break;
       }
       case "session_removed": {
-        const { tabs, active, sessions, closing } = get();
+        const { tabs, active, sessions, closing, home } = get();
         const tab = findTab(tabs, e.id);
-        const index = tab ? tabs.indexOf(tab) : -1;
+        const project = tab ? tabProject(tab, sessions) : null;
+        const siblings = projectTabs({ tabs, active: e.id, sessions }, project);
+        const index = tab ? siblings.indexOf(tab) : -1;
         const nextTabs = removeSession(tabs, e.id);
-        let nextActive = active;
-        if (active === e.id) {
-          // Next pane of the same tab, else the tab now at the same place.
-          const same = tab && nextTabs.find((t) => t.id === tab.id);
-          nextActive = same?.focus ?? nextTabs[Math.min(index, nextTabs.length - 1)]?.focus ?? null;
-        }
         const rest = { ...sessions };
         delete rest[e.id];
+        let nextActive = active;
+        if (active === e.id) {
+          // Next pane of the same tab, else the project's tab now at the same place;
+          // Home once the project has none left.
+          const same = tab && nextTabs.find((t) => t.id === tab.id);
+          const left = projectTabs({ tabs: nextTabs, active: null, sessions: rest }, project);
+          nextActive = same?.focus ?? left[Math.min(index, left.length - 1)]?.focus ?? null;
+        }
         set({
           sessions: rest,
           tabs: nextTabs,
           closing: closing.filter((id) => id !== e.id),
           active: nextActive,
+          home: home || nextActive === null,
         });
         break;
       }
@@ -245,7 +285,16 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   activate(id) {
-    set((s) => ({ active: id, tabs: id ? setFocus(s.tabs, id) : s.tabs, home: id === null ? s.home : false }));
+    set((s) => {
+      const tab = id ? findTab(s.tabs, id) : undefined;
+      const project = tab ? tabProject(tab, s.sessions) : null;
+      return {
+        active: id,
+        tabs: id ? setFocus(s.tabs, id) : s.tabs,
+        home: id === null ? s.home : false,
+        lastInProject: id && project ? { ...s.lastInProject, [project]: id } : s.lastInProject,
+      };
+    });
   },
 
   place(id, placement) {
@@ -262,6 +311,7 @@ useApp.subscribe((s, prev) => {
   }
   if (s.sidebarOpen !== prev.sidebarOpen) localStorage.setItem(SIDEBAR_KEY, s.sidebarOpen ? "1" : "0");
   if (s.tabStyle !== prev.tabStyle) localStorage.setItem(TAB_STYLE_KEY, s.tabStyle);
+  if (s.selectionStyle !== prev.selectionStyle) localStorage.setItem(SELECTION_STYLE_KEY, s.selectionStyle);
   if (s.theme !== prev.theme) {
     localStorage.setItem(THEME_KEY, s.theme);
     applyTheme(s.theme);

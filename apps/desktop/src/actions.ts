@@ -10,7 +10,8 @@ import {
   type SessionId,
   type SessionInfo,
 } from "./protocol";
-import { activeTab, useApp, visibleSessions } from "./store";
+import { activeTab, projectTabs, useApp, visibleSessions } from "./store";
+import { tabProject } from "./sessionText";
 
 const LAST_PROFILE_KEY = "agentshub.lastProfile";
 
@@ -50,17 +51,48 @@ export function toggleHome() {
   else useApp.setState({ home: true });
 }
 
+/** Next or previous tab of the current project. */
 export function cycleTabs(delta: number) {
   const s = useApp.getState();
-  if (s.tabs.length === 0) return;
+  const tabs = projectTabs(s);
+  if (tabs.length === 0) return;
   const current = activeTab(s);
-  const i = current ? s.tabs.indexOf(current) : -1;
-  s.activate(s.tabs[(i + delta + s.tabs.length) % s.tabs.length].focus);
+  const i = current ? tabs.indexOf(current) : -1;
+  s.activate(tabs[(i + delta + tabs.length) % tabs.length].focus);
 }
 
+/** Tab `n` of the current project; -1 for the last one. */
 export function goToTab(n: number) {
-  const { tabs, activate } = useApp.getState();
-  if (tabs[n]) activate(tabs[n].focus);
+  const s = useApp.getState();
+  const tabs = projectTabs(s);
+  const tab = n < 0 ? tabs[tabs.length - 1] : tabs[n];
+  if (tab) s.activate(tab.focus);
+}
+
+/** Shows a project's tabs, back on the pane last used there. */
+export function selectProject(project: string) {
+  const s = useApp.getState();
+  const tabs = projectTabs(s, project);
+  if (tabs.length === 0) return;
+  const last = s.lastInProject[project];
+  const lastTab = last ? tabs.find((t) => leaves(t.root).includes(last)) : undefined;
+  s.activate(lastTab ? last : tabs[0].focus);
+}
+
+/** Projects that have tabs, in tab order. */
+export function projectsWithTabs(): string[] {
+  const s = useApp.getState();
+  return [...new Set(s.tabs.flatMap((t) => tabProject(t, s.sessions) ?? []))];
+}
+
+/** The next or previous project (in sidebar order). */
+export function cycleProjects(delta: number) {
+  const s = useApp.getState();
+  const projects = projectsWithTabs();
+  if (projects.length === 0) return;
+  const current = activeTab(s);
+  const i = current ? projects.indexOf(tabProject(current, s.sessions) ?? "") : -1;
+  selectProject(projects[(i + delta + projects.length) % projects.length]);
 }
 
 /** Next session that needs the user, waiting ones first, cycling after the active pane. */

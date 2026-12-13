@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { FolderGit2, FolderOpen, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
-import { revealFolder } from "../actions";
+import { revealFolder, selectProject } from "../actions";
 import { recentDirs } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
-import { useApp } from "../store";
+import { currentProject, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
 
 function newSessionIn(cwd: string) {
@@ -16,6 +16,8 @@ export function Sidebar() {
   const sessions = useApp((s) => s.sessions);
   const tabs = useApp((s) => s.tabs);
   const home = useApp((s) => s.home);
+  const current = useApp(currentProject);
+  const selectionStyle = useApp((s) => s.selectionStyle);
   const epoch = useApp((s) => s.epoch);
   const [recent, setRecent] = useState<RecentDir[]>([]);
   const groups = byProject(tabs, sessions);
@@ -35,7 +37,7 @@ export function Sidebar() {
     .slice(0, 6);
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar sel-${selectionStyle}`}>
       <div className="sidebar-head">
         <span className="brand">AgentsHub</span>
         <button
@@ -65,14 +67,33 @@ export function Sidebar() {
       <div className="sidebar-scroll">
         {groups.length > 0 && <div className="sidebar-section">Projects</div>}
         {groups.map((g) => (
-          <div className="project" key={g.path}>
-            <div className="project-head" title={g.path}>
+          <div className={`project${g.path === current ? " current" : ""}`} key={g.path}>
+            <div
+              className="project-head"
+              title={`${g.path}\nShow this project's tabs`}
+              role="button"
+              onClick={() => selectProject(g.path)}
+            >
               <FolderGit2 size={14} />
               <span className="project-name">{baseName(g.path)}</span>
-              <button className="icon-button small" title="Open folder in file manager" onClick={() => revealFolder(g.path)}>
+              <button
+                className="icon-button small"
+                title="Open folder in file manager"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  revealFolder(g.path);
+                }}
+              >
                 <FolderOpen size={13} />
               </button>
-              <button className="icon-button small" title="New session in this project" onClick={() => newSessionIn(g.path)}>
+              <button
+                className="icon-button small"
+                title="New session in this project"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  newSessionIn(g.path);
+                }}
+              >
                 <Plus size={13} />
               </button>
             </div>

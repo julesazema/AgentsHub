@@ -1,7 +1,7 @@
 // How sessions are described in the sidebar, the home page and the status bar.
 
 import { duration } from "./format";
-import { allSessions, type Tab } from "./layout";
+import { allSessions, leaves, type Tab } from "./layout";
 import type { SessionInfo } from "./protocol";
 
 /** One line: what the session is doing now. */
@@ -36,13 +36,26 @@ export interface ProjectGroup {
   sessions: SessionInfo[];
 }
 
+/** The project a session belongs to: its repository's main folder, else its folder. */
+export function projectOf(info: SessionInfo): string {
+  return info.project ?? info.spec.cwd ?? info.cwd;
+}
+
+/** A tab belongs to the project of its first pane (null until its sessions are known). */
+export function tabProject(tab: Tab, sessions: Record<string, SessionInfo>): string | null {
+  for (const id of leaves(tab.root)) {
+    if (sessions[id]) return projectOf(sessions[id]);
+  }
+  return null;
+}
+
 /** Sessions grouped by project, in tab order. */
 export function byProject(tabs: Tab[], sessions: Record<string, SessionInfo>): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>();
   for (const id of allSessions(tabs)) {
     const info = sessions[id];
     if (!info) continue;
-    const path = info.project ?? info.spec.cwd ?? info.cwd;
+    const path = projectOf(info);
     if (!groups.has(path)) groups.set(path, { path, sessions: [] });
     groups.get(path)!.sessions.push(info);
   }
