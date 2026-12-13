@@ -44,6 +44,11 @@ export function activeId(): SessionId | null {
   return useApp.getState().active;
 }
 
+/** Shows or hides the files panel. */
+export function toggleFiles() {
+  useApp.setState((s) => ({ filesOpen: !s.filesOpen }));
+}
+
 /** Opens Home, or goes back to the session that was in view. */
 export function toggleHome() {
   const s = useApp.getState();

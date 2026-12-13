@@ -1,8 +1,9 @@
 //! Session status: precise from agent hooks when available, heuristic otherwise.
 
 use crate::{hub::Hub, now_ms, session::Session};
-use agentshub_protocol::{activity::one_line, AgentKind, HistoryKind, SessionStatus};
+use agentshub_protocol::{activity::one_line, AgentKind, HistoryKind, SessionStatus, TOUCHED_MAX};
 use std::{
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -135,6 +136,15 @@ fn set_working(s: &Session, new_turn: bool) {
     });
 }
 
+/// Puts `file` first in the session's written files.
+fn touch(s: &Session, file: PathBuf) {
+    s.update(|i| {
+        i.touched_files.retain(|f| f != &file);
+        i.touched_files.insert(0, file);
+        i.touched_files.truncate(TOUCHED_MAX);
+    });
+}
+
 fn text_of(payload: &serde_json::Value, keys: &[&str]) -> Option<String> {
     keys.iter().find_map(|k| payload.get(*k).and_then(|v| v.as_str())).map(str::to_owned)
 }
@@ -208,6 +218,9 @@ pub fn on_hook(s: &Session, _agent: AgentKind, event: &str, payload: &serde_json
                 s.record(HistoryKind::Tool, t.clone()); // Pre and Post of one call: logged once
             }
             set_working(s, false);
+            if let Some(file) = text("edited_file").filter(|_| event == "PostToolUse") {
+                touch(s, PathBuf::from(file));
+            }
             if event == "PreToolUse" || summary.is_some() {
                 s.update(|i| {
                     if i.status == SessionStatus::Working {

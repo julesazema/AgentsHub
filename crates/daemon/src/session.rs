@@ -120,6 +120,7 @@ impl Session {
             turn_started_ms: None,
             last_turn_ms: None,
             interrupted: false,
+            touched_files: Vec::new(),
         };
         let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
         let (in_tx, in_rx) = std_mpsc::channel::<Bytes>();

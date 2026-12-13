@@ -16,6 +16,9 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     /// The "still running in the tray" hint was shown once.
     pub tray_hint_shown: bool,
+    /// Command that opens files from the files panel, e.g. `code -g`; `{file}` marks
+    /// where the path goes (else it is appended). Empty: the desktop's default app.
+    pub editor: String,
 }
 
 impl Default for AppSettings {
@@ -27,6 +30,7 @@ impl Default for AppSettings {
             notify_crashed: true,
             close_to_tray: true,
             tray_hint_shown: false,
+            editor: String::new(),
         }
     }
 }

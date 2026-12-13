@@ -1,6 +1,6 @@
 //! One task per connected client.
 
-use crate::{conversations, hub::Hub, integrations, profiles, recent, session::Session, status, worktrees};
+use crate::{conversations, files, hub::Hub, integrations, profiles, recent, session::Session, status, worktrees};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
     ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, SessionStatus, PROTOCOL_VERSION,
@@ -74,8 +74,20 @@ async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
                 }
                 Frame::Output { .. } => {}
                 Frame::Json(d) => {
-                    let ClientMsg::Request { id, request } = Frame::decode_json::<ClientMsg>(&d)? else {
-                        continue;
+                    let (id, request) = match Frame::decode_json::<ClientMsg>(&d) {
+                        Ok(ClientMsg::Request { id, request }) => (id, request),
+                        Ok(_) => continue,
+                        Err(e) => {
+                            // A request this daemon doesn't know (newer client): answer
+                            // with an error instead of hanging up.
+                            let id = serde_json::from_slice::<serde_json::Value>(&d)
+                                .ok()
+                                .and_then(|v| v.get("id")?.as_u64());
+                            let Some(id) = id else { return Err(e.into()) };
+                            let result = Reply::Error { message: format!("this agentshubd does not support that request: {e}") };
+                            out.send(Frame::json(&ServerMsg::Response { id, result })).await?;
+                            continue;
+                        }
                     };
                     let attach = match &request {
                         Request::Attach { session, redraw, .. } => Some((*session, *redraw)),
@@ -135,7 +147,9 @@ fn is_slow(request: &Request) -> bool {
         Request::RepoInfo { .. }
         | Request::ListWorktrees
         | Request::Worktree { .. }
-        | Request::ListConversations { .. } => true,
+        | Request::ListConversations { .. }
+        | Request::ListDir { .. }
+        | Request::GitChanges { .. } => true,
         _ => false,
     }
 }
@@ -201,6 +215,14 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
         Request::Worktree { path, action } => {
             let (worktree, message) = hub.worktree_action(&path, &action)?;
             Reply::Worktree { worktree, message }
+        }
+        Request::ListDir { path } => {
+            let (entries, truncated) = files::list_dir(&path)?;
+            Reply::Dir { entries, truncated }
+        }
+        Request::GitChanges { path } => {
+            let (root, changes) = files::git_changes(&path)?;
+            Reply::GitChanges { root, changes }
         }
         Request::Shutdown => {
             tracing::info!("shutdown requested by a client");

@@ -42,6 +42,7 @@ const sessions: SessionInfo[] = [
     activity: "Edit: src/routes/orders.ts",
     turn_started_ms: now - 80_000,
     last_prompt: "Split the orders router and add pagination to the list endpoint",
+    touched_files: [`${HOME}/code/shop-api/src/routes/pagination.ts`, `${HOME}/code/shop-api/src/routes/orders.ts`],
   }),
   session({
     id: "22222222-2222-4222-8222-222222222222",
@@ -202,8 +203,30 @@ function bytes(id: string, text: string): Uint8Array {
 let channel: { onmessage: (m: unknown) => void } | null = null;
 let callbacks = 0;
 
+// A small project for the files panel.
+const SHOP = `${HOME}/code/shop-api`;
+const tree: Record<string, [string, boolean, boolean?][]> = {
+  [SHOP]: [["node_modules", true, true], ["src", true], ["test", true], [".env", false, true], [".gitignore", false], ["package.json", false], ["README.md", false]],
+  [`${SHOP}/src`]: [["db", true], ["routes", true], ["app.ts", false], ["server.ts", false]],
+  [`${SHOP}/src/routes`]: [["orders.ts", false], ["pagination.ts", false], ["users.ts", false]],
+  [`${SHOP}/src/db`]: [["client.ts", false], ["schema.ts", false]],
+  [`${SHOP}/test`]: [["orders.test.ts", false], ["users.test.ts", false]],
+};
+const gitChanges = [
+  { path: `${SHOP}/src/routes/orders.ts`, status: " M" },
+  { path: `${SHOP}/src/routes/pagination.ts`, status: "??" },
+  { path: `${SHOP}/test/orders.test.ts`, status: " M" },
+  { path: `${SHOP}/package.json`, status: "M " },
+];
+
 function reply(request: { method: string; params?: Record<string, unknown> }): unknown {
   switch (request.method) {
+    case "list_dir": {
+      const entries = (tree[request.params!.path as string] ?? []).map(([name, dir, ignored]) => ({ name, dir, ignored: !!ignored }));
+      return { kind: "dir", entries, truncated: false };
+    }
+    case "git_changes":
+      return { kind: "git_changes", root: SHOP, changes: gitChanges };
     case "list_sessions":
       return { kind: "sessions", sessions };
     case "attach": {
@@ -242,6 +265,7 @@ const settings = {
   notify_crashed: true,
   close_to_tray: true,
   tray_hint_shown: true,
+  editor: "",
 };
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -314,6 +338,7 @@ if (params.get("theme")) localStorage.setItem("agentshub.theme", params.get("the
 if (params.get("tabs")) localStorage.setItem("agentshub.tabStyle", params.get("tabs")!);
 if (params.get("sel")) localStorage.setItem("agentshub.selectionStyle", params.get("sel")!);
 if (params.get("sidebar") === "0") localStorage.setItem("agentshub.sidebar", "0");
+if (params.get("files")) localStorage.setItem("agentshub.files", "1");
 
 await import("../main");
 

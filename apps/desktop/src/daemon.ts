@@ -5,6 +5,8 @@ import type {
   AgentKind,
   AppSettings,
   Conversation,
+  DirEntry,
+  FileChange,
   HistoryEvent,
   BridgeEvent,
   LaunchSpec,
@@ -164,6 +166,30 @@ export async function listConversations(
   const reply = await request({ method: "list_conversations", params: opts });
   if (reply.kind !== "conversations") throw new Error("unexpected reply to list_conversations");
   return reply.conversations;
+}
+
+/** A folder's entries, folders first. */
+export async function listDir(path: string): Promise<{ entries: DirEntry[]; truncated: boolean }> {
+  const reply = await request({ method: "list_dir", params: { path } });
+  if (reply.kind !== "dir") throw new Error("unexpected reply to list_dir");
+  return { entries: reply.entries, truncated: reply.truncated };
+}
+
+/** Uncommitted changes of the repository containing `path` (root null outside one). */
+export async function gitChanges(path: string): Promise<{ root: string | null; changes: FileChange[] }> {
+  const reply = await request({ method: "git_changes", params: { path } });
+  if (reply.kind !== "git_changes") throw new Error("unexpected reply to git_changes");
+  return { root: reply.root, changes: reply.changes };
+}
+
+/** Opens a file with the editor setting, else the desktop's default app. */
+export function openFile(path: string): Promise<void> {
+  return invoke("open_file", { path });
+}
+
+/** Shows a file selected in the file manager. */
+export function revealFile(path: string): Promise<void> {
+  return invoke("reveal_file", { path });
 }
 
 /** Shows a folder in the file manager. */

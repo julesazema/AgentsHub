@@ -65,6 +65,10 @@ interface AppState {
   shortcutsOpen: boolean;
   /** Session whose activity log is shown. */
   historyFor: SessionId | null;
+  /** Files panel beside the terminals (follows the focused pane). */
+  filesOpen: boolean;
+  /** Its width in px. */
+  filesWidth: number;
   /** Home (overview) instead of the terminals. */
   home: boolean;
   sidebarOpen: boolean;
@@ -87,6 +91,9 @@ interface AppState {
 
 const LAYOUT_KEY = "agentshub.layout";
 const SIDEBAR_KEY = "agentshub.sidebar";
+const FILES_KEY = "agentshub.files";
+const FILES_WIDTH_KEY = "agentshub.filesWidth";
+export const FILES_WIDTH = { min: 200, max: 640, initial: 300 };
 const THEME_KEY = "agentshub.theme";
 const TAB_STYLE_KEY = "agentshub.tabStyle";
 
@@ -199,6 +206,8 @@ export const useApp = create<AppState>((set, get) => ({
   conversationsOpen: false,
   shortcutsOpen: false,
   historyFor: null,
+  filesOpen: localStorage.getItem(FILES_KEY) === "1",
+  filesWidth: Math.min(FILES_WIDTH.max, Math.max(FILES_WIDTH.min, Number(localStorage.getItem(FILES_WIDTH_KEY)) || FILES_WIDTH.initial)),
   home: saved.active === null,
   sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
   theme: themeById(localStorage.getItem(THEME_KEY)).id,
@@ -310,6 +319,8 @@ useApp.subscribe((s, prev) => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tabs: s.tabs, active: s.active }));
   }
   if (s.sidebarOpen !== prev.sidebarOpen) localStorage.setItem(SIDEBAR_KEY, s.sidebarOpen ? "1" : "0");
+  if (s.filesOpen !== prev.filesOpen) localStorage.setItem(FILES_KEY, s.filesOpen ? "1" : "0");
+  if (s.filesWidth !== prev.filesWidth) localStorage.setItem(FILES_WIDTH_KEY, String(Math.round(s.filesWidth)));
   if (s.tabStyle !== prev.tabStyle) localStorage.setItem(TAB_STYLE_KEY, s.tabStyle);
   if (s.selectionStyle !== prev.selectionStyle) localStorage.setItem(SELECTION_STYLE_KEY, s.selectionStyle);
   if (s.theme !== prev.theme) {

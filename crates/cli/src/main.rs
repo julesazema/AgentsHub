@@ -1,7 +1,7 @@
 //! `ahub`: command-line client for agentshubd, and the relay agent hooks call.
 
 use agentshub_protocol::{
-    activity::{one_line, summarize_tool},
+    activity::{edited_file, one_line, summarize_tool},
     client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
     paths, AgentKind, Event, LaunchSpec, Profile, Reply, Request, SessionId, SessionInfo, SessionStatus,
     WorktreeAction, WorktreeInfo, WorktreeSpec,
@@ -589,6 +589,14 @@ fn try_relay_hook(agent: AgentKind, event: &str) {
         let input = field(&["tool_input", "toolInput", "toolArgs"]).unwrap_or_default();
         let cwd = full.get("cwd").and_then(|v| v.as_str());
         payload.insert("tool_summary".into(), summarize_tool(&name, &input, cwd).into());
+        // For the files panel: which file it wrote (absolute).
+        if let Some(file) = edited_file(&name, &input) {
+            let file = match cwd {
+                Some(cwd) if !file.starts_with('/') => format!("{}/{file}", cwd.trim_end_matches('/')),
+                _ => file.to_string(),
+            };
+            payload.insert("edited_file".into(), file.into());
+        }
     }
     if let Some(prompt) = field(&["prompt", "userPrompt"]).and_then(|v| v.as_str().map(str::to_owned)) {
         payload.insert("prompt".into(), one_line(&prompt, 300).into());

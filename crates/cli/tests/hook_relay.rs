@@ -72,6 +72,12 @@ async fn hook_binary_updates_status_silently() {
     let cwd = dir.path().to_string_lossy().into_owned();
     let hooks = [
         ("UserPromptSubmit", r#"{"prompt":"Run the tests\nthen fix them"}"#.to_string()),
+        // Written files are kept for the files panel (relative paths resolved); reads are not.
+        (
+            "PostToolUse",
+            format!(r#"{{"tool_name":"Write","cwd":"{cwd}","tool_input":{{"file_path":"notes/b.md","content":"secret"}}}}"#),
+        ),
+        ("PostToolUse", format!(r#"{{"tool_name":"Read","cwd":"{cwd}","tool_input":{{"file_path":"{cwd}/c.rs"}}}}"#)),
         (
             "PreToolUse",
             format!(r#"{{"tool_name":"Edit","cwd":"{cwd}","tool_input":{{"file_path":"{cwd}/src/a.rs","old_string":"secret"}}}}"#),
@@ -90,6 +96,7 @@ async fn hook_binary_updates_status_silently() {
     assert_eq!(info.status, SessionStatus::Working);
     assert_eq!(info.last_prompt.as_deref(), Some("Run the tests…"));
     assert_eq!(info.activity.as_deref(), Some("Edit: src/a.rs"));
+    assert_eq!(info.touched_files, [std::path::PathBuf::from(format!("{cwd}/notes/b.md"))]);
     assert!(info.turn_started_ms.is_some());
     let history = match client.request(Request::History { session: s.id }).await.unwrap() {
         agentshub_protocol::Reply::History { events } => events,

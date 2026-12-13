@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
 /// Bump on any incompatible change to messages or framing.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 pub type SessionId = Uuid;
 
@@ -236,6 +236,31 @@ pub struct SessionInfo {
     /// exited, to be resumed.
     #[serde(default)]
     pub interrupted: bool,
+    /// Files the agent wrote (from its hooks), most recent first, at most `TOUCHED_MAX`.
+    #[serde(default)]
+    pub touched_files: Vec<PathBuf>,
+}
+
+/// Files kept in `SessionInfo::touched_files`.
+pub const TOUCHED_MAX: usize = 200;
+
+/// One entry of a folder listing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DirEntry {
+    pub name: String,
+    /// A folder (or a link to one).
+    pub dir: bool,
+    /// Matched by `.gitignore` (shown dimmed, never listed unless opened).
+    #[serde(default)]
+    pub ignored: bool,
+}
+
+/// A file with uncommitted changes, from `git status`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileChange {
+    pub path: PathBuf,
+    /// git's two-letter code (index, worktree): ` M`, `A `, `??`, `D `, `R `…
+    pub status: String,
 }
 
 /// One line of a session's activity log.
@@ -425,6 +450,14 @@ pub enum Request {
         #[serde(flatten)]
         action: WorktreeAction,
     },
+    /// A folder's entries (without `.git`), folders first.
+    ListDir {
+        path: PathBuf,
+    },
+    /// Uncommitted changes of the git repository containing `path`.
+    GitChanges {
+        path: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -449,6 +482,10 @@ pub enum Reply {
     Conversations { conversations: Vec<Conversation> },
     /// Result of a worktree action: its new state, `None` once deleted or forgotten.
     Worktree { worktree: Option<WorktreeInfo>, message: String },
+    /// `truncated`: the folder has more entries than were sent.
+    Dir { entries: Vec<DirEntry>, truncated: bool },
+    /// `root: None` outside a git repository.
+    GitChanges { root: Option<PathBuf>, changes: Vec<FileChange> },
     Error { message: String },
 }
 

@@ -15,6 +15,7 @@ import {
   goToTab,
   nextAttention,
   splitPane,
+  toggleFiles,
   toggleHome,
   toggleZoom,
 } from "./actions";
@@ -49,6 +50,9 @@ function handle(e: KeyboardEvent): boolean {
         return true;
       case "j":
         nextAttention();
+        return true;
+      case "f":
+        toggleFiles();
         return true;
       case "e": // as in Terminator: split side by side
         splitPane("right");

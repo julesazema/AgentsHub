@@ -89,6 +89,7 @@ mod tests {
             turn_started_ms: None,
             last_turn_ms: None,
             interrupted: false,
+            touched_files: Vec::new(),
         }
     }
 

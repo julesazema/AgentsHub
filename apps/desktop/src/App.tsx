@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { connectBridge, onBridgeEvent, request } from "./daemon";
 import { useShortcuts } from "./shortcuts";
 import { overlayOpen, useApp } from "./store";
@@ -17,6 +17,7 @@ import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
 import { Workspace } from "./components/Workspace";
+import { FilesPanel } from "./components/FilesPanel";
 
 /** Clears the attention flag of the session the user is looking at. */
 function useAttentionAck() {
@@ -55,6 +56,8 @@ export function App() {
   const toast = useApp((s) => s.toast);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const showHome = useApp((s) => s.home || s.tabs.length === 0);
+  const showFiles = useApp((s) => s.filesOpen && !s.home && s.tabs.length > 0 && s.active !== null);
+  const filesWidth = useApp((s) => s.filesWidth);
   const overlay = useApp(overlayOpen);
 
   useEffect(() => {
@@ -76,9 +79,10 @@ export function App() {
       {sidebarOpen && <Sidebar />}
       <div className="main">
         <TabBar />
-        <div className="main-body">
+        <div className="main-body" style={{ "--files-w": showFiles ? `${filesWidth}px` : "0px" } as CSSProperties}>
           <Workspace hidden={showHome} />
           {showHome && <Home />}
+          {showFiles && <FilesPanel />}
         </div>
         <StatusBar />
       </div>

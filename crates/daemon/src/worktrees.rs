@@ -46,7 +46,7 @@ pub fn containing(cfg: &Config, dir: &Path) -> Option<Record> {
 
 // ---- git ----------------------------------------------------------------
 
-fn git(dir: &Path) -> Command {
+pub(crate) fn git(dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir).stdin(Stdio::null());
     // Never prompt, never open an editor, parseable output; ignore any repository

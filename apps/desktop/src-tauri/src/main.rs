@@ -42,7 +42,9 @@ fn main() {
             bridge::set_visible_sessions,
             bridge::get_settings,
             bridge::set_settings,
-            bridge::open_folder
+            bridge::open_folder,
+            bridge::open_file,
+            bridge::reveal_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running AgentsHub");

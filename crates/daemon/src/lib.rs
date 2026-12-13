@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod conn;
 pub mod conversations;
+pub mod files;
 mod fsutil;
 pub mod hub;
 pub mod integrations;

@@ -82,6 +82,22 @@ export interface SessionInfo {
   last_turn_ms: number | null;
   /** Was running when the daemon stopped (restart, reboot): brought back exited, to resume. */
   interrupted?: boolean;
+  /** Files the agent wrote (from its hooks), most recent first. */
+  touched_files?: string[];
+}
+
+/** One entry of a folder listing. */
+export interface DirEntry {
+  name: string;
+  dir: boolean;
+  /** Matched by .gitignore. */
+  ignored: boolean;
+}
+
+/** A file with uncommitted changes; `status` is git's two-letter code (" M", "??"…). */
+export interface FileChange {
+  path: string;
+  status: string;
 }
 
 export type HistoryKind = "start" | "prompt" | "tool" | "waiting" | "done" | "exit";
@@ -139,7 +155,9 @@ export type Request =
   | { method: "list_worktrees" }
   | { method: "history"; params: { session: SessionId } }
   | { method: "list_conversations"; params: { agent?: AgentKind | null; cwd?: string | null; limit?: number } }
-  | { method: "worktree"; params: { path: string } & WorktreeAction };
+  | { method: "worktree"; params: { path: string } & WorktreeAction }
+  | { method: "list_dir"; params: { path: string } }
+  | { method: "git_changes"; params: { path: string } };
 
 export type Reply =
   | { kind: "ok" }
@@ -153,6 +171,8 @@ export type Reply =
   | { kind: "history"; events: HistoryEvent[] }
   | { kind: "conversations"; conversations: Conversation[] }
   | { kind: "worktree"; worktree: WorktreeInfo | null; message: string }
+  | { kind: "dir"; entries: DirEntry[]; truncated: boolean }
+  | { kind: "git_changes"; root: string | null; changes: FileChange[] }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =
@@ -179,6 +199,8 @@ export interface AppSettings {
   notify_crashed: boolean;
   close_to_tray: boolean;
   tray_hint_shown: boolean;
+  /** Opens files from the files panel, e.g. "code -g"; `{file}` marks the path. Empty: default app. */
+  editor: string;
 }
 
 /** Same result as `Profile::launch_spec` in crates/protocol. */

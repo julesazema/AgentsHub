@@ -73,6 +73,22 @@ export function Settings() {
             <SelectionStylePicker />
           </section>
           <section>
+            <h3>Files</h3>
+            <label className="field">
+              <span>Open files with</span>
+              <input
+                value={settings.editor}
+                placeholder="The default app for each file"
+                spellCheck={false}
+                onChange={(e) => change({ editor: e.target.value })}
+              />
+            </label>
+            <p className="muted small">
+              A command such as <code>code -g</code> or <code>gnome-text-editor</code>; the file's path is added at the end, or
+              where you write <code>{"{file}"}</code>.
+            </p>
+          </section>
+          <section>
             <h3>Desktop notifications</h3>
             <Toggle label="Show notifications" checked={settings.notifications} onChange={(v) => change({ notifications: v })} />
             <div className="settings-indent">

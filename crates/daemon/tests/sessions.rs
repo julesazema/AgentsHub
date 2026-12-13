@@ -510,3 +510,33 @@ async fn sessions_come_back_after_a_daemon_restart() {
     assert_eq!(client.list().await.unwrap().len(), 1);
     d.stop().await;
 }
+
+#[tokio::test]
+async fn unknown_request_gets_an_error_and_the_connection_stays() {
+    use agentshub_protocol::{
+        frame::{read_frame, write_frame},
+        ClientMsg, Frame, ServerMsg, PROTOCOL_VERSION,
+    };
+    let d = TestDaemon::start().await;
+    let stream = tokio::net::UnixStream::connect(&d.socket).await.unwrap();
+    let (mut rd, mut wr) = stream.into_split();
+    let hello = ClientMsg::Hello { protocol: PROTOCOL_VERSION, client: "newer".into() };
+    write_frame(&mut wr, &Frame::json(&hello)).await.unwrap();
+    assert!(matches!(read_frame(&mut rd).await.unwrap(), Some(Frame::Json(_))), "welcome");
+
+    // As sent by a newer client.
+    let unknown = json!({"type": "request", "id": 9, "request": {"method": "from_the_future"}});
+    write_frame(&mut wr, &Frame::Json(serde_json::to_vec(&unknown).unwrap().into())).await.unwrap();
+    let list = ClientMsg::Request { id: 10, request: Request::ListSessions };
+    write_frame(&mut wr, &Frame::json(&list)).await.unwrap();
+    let mut replies = Vec::new();
+    while replies.len() < 2 {
+        let Some(Frame::Json(data)) = read_frame(&mut rd).await.unwrap() else { panic!("connection closed") };
+        if let Ok(ServerMsg::Response { id, result }) = serde_json::from_slice::<ServerMsg>(&data) {
+            replies.push((id, result));
+        }
+    }
+    assert!(matches!(&replies[0], (9, Reply::Error { message }) if message.contains("does not support")), "{replies:?}");
+    assert_eq!(replies[1], (10, Reply::Sessions { sessions: vec![] }));
+    d.stop().await;
+}

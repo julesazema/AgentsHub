@@ -2070,3 +2070,188 @@ button svg {
 .tab-project svg {
   color: var(--accent);
 }
+
+/* Files panel (right of the terminals) */
+.main-body .workspace {
+  right: var(--files-w, 0px);
+}
+.tab-icon.on {
+  color: var(--accent);
+}
+.files-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.files-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  z-index: 2;
+  width: 8px;
+  cursor: col-resize;
+}
+.files-resize:hover,
+.files-resize.dragging {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.files-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px 6px 12px;
+  color: var(--muted);
+}
+.files-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text);
+}
+.files-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 0 6px 12px;
+}
+.files-section + .files-section {
+  margin-top: 10px;
+}
+.files-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 6px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.files-section h4.toggle {
+  cursor: pointer;
+  user-select: none;
+}
+.files-section h4.toggle:hover {
+  color: var(--text);
+}
+.files-count {
+  margin-left: 2px;
+  font-weight: 500;
+  letter-spacing: 0;
+  opacity: 0.8;
+}
+.file-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding-right: 6px;
+  border-radius: 5px;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+.file-row.dir {
+  cursor: pointer;
+}
+.file-row.dir svg {
+  flex: none;
+  color: var(--muted);
+}
+.file-row:hover {
+  background: var(--panel-2);
+}
+.file-row.selected {
+  background: linear-gradient(90deg, var(--accent-soft), transparent 90%);
+}
+.file-row.ignored .file-name {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.file-row.deleted .file-name {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-folder {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--muted);
+}
+.file-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--waiting);
+  opacity: 0.8;
+}
+.file-badge {
+  flex: none;
+  margin-left: auto;
+  width: 14px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+}
+.file-badge.modified {
+  color: var(--waiting);
+}
+.file-badge.added {
+  color: var(--idle);
+}
+.file-badge.deleted {
+  color: var(--danger);
+}
+.file-actions {
+  display: none;
+  flex: none;
+  gap: 1px;
+  margin-left: auto;
+}
+.file-row:hover .file-actions {
+  display: inline-flex;
+}
+.file-row:hover .file-badge {
+  margin-left: 0;
+}
+.file-actions button {
+  display: inline-flex;
+  padding: 3px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+}
+.file-actions button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.files-note {
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.files-note.error {
+  color: var(--danger);
+  white-space: normal;
+}

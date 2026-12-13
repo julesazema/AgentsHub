@@ -31,6 +31,7 @@ const GROUPS: [string, [string, string][]][] = [
       ["Ctrl+Shift+P", "Command palette"],
       ["Ctrl+Shift+H", "Home"],
       ["Ctrl+Shift+B", "Show / hide the sidebar"],
+      ["Ctrl+Shift+F", "Show / hide the files panel"],
       ["Ctrl+Shift+C / V", "Copy / paste in the terminal"],
       ["F1", "This list"],
     ],

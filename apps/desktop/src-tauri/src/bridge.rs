@@ -277,6 +277,103 @@ pub fn set_settings(bridge: State<'_, Bridge>, settings: AppSettings) -> Result<
     Ok(settings)
 }
 
+/// Starts `argv` detached (reaped from a thread). False if it could not start.
+fn launch_detached(argv: &[String]) -> bool {
+    let Some((program, args)) = argv.split_first() else { return false };
+    let spawned = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// The command line for the `editor` setting: words split on spaces, `{file}`
+/// replaced by the path (else the path is appended).
+fn editor_command(editor: &str, file: &str) -> Vec<String> {
+    let mut argv: Vec<String> = editor.split_whitespace().map(str::to_owned).collect();
+    if argv.iter().any(|a| a.contains("{file}")) {
+        for a in &mut argv {
+            *a = a.replace("{file}", file);
+        }
+    } else if !argv.is_empty() {
+        argv.push(file.to_owned());
+    }
+    argv
+}
+
+/// Opens a file with the `editor` setting, else the desktop's default app for it.
+#[tauri::command]
+pub fn open_file(bridge: State<'_, Bridge>, path: String) -> Result<(), String> {
+    if !std::path::Path::new(&path).is_file() {
+        return Err(format!("{path} is not a file (deleted?)"));
+    }
+    let editor = bridge.0.settings.lock().unwrap().editor.trim().to_owned();
+    if !editor.is_empty() {
+        let argv = editor_command(&editor, &path);
+        return if launch_detached(&argv) { Ok(()) } else { Err(format!("Could not start `{}`", argv[0])) };
+    }
+    for opener in [&["xdg-open"][..], &["gio", "open"]] {
+        let mut argv: Vec<String> = opener.iter().map(|s| s.to_string()).collect();
+        argv.push(path.clone());
+        if launch_detached(&argv) {
+            return Ok(());
+        }
+    }
+    Err("No opener found (xdg-open)".into())
+}
+
+/// `file://` URI of an absolute path.
+fn file_uri(path: &str) -> String {
+    let mut uri = String::from("file://");
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            uri.push(b as char);
+        } else {
+            uri.push_str(&format!("%{b:02X}"));
+        }
+    }
+    uri
+}
+
+/// Shows a file selected in the file manager (freedesktop FileManager1, which
+/// Nautilus and most others implement), else opens its folder.
+#[tauri::command]
+pub fn reveal_file(path: String) -> Result<(), String> {
+    let parent = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    std::thread::spawn(move || {
+        let shown = std::process::Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.FileManager1",
+                "--object-path",
+                "/org/freedesktop/FileManager1",
+                "--method",
+                "org.freedesktop.FileManager1.ShowItems",
+            ])
+            .arg(format!("['{}']", file_uri(&path))) // quotes are escaped in the URI
+            .arg("")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !shown {
+            let _ = open_folder(parent);
+        }
+    });
+    Ok(())
+}
+
 /// Shows a folder in the desktop's file manager.
 #[tauri::command]
 pub fn open_folder(path: String) -> Result<(), String> {
@@ -303,4 +400,20 @@ pub fn open_folder(path: String) -> Result<(), String> {
         }
     }
     Err("No file manager opener found (xdg-open)".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_command_places_the_file() {
+        assert_eq!(editor_command("code -g", "/a b.rs"), ["code", "-g", "/a b.rs"]);
+        assert_eq!(editor_command("subl {file}:1", "/x.rs"), ["subl", "/x.rs:1"]);
+    }
+
+    #[test]
+    fn file_uris_are_escaped() {
+        assert_eq!(file_uri("/home/me/a b/é'.rs"), "file:///home/me/a%20b/%C3%A9%27.rs");
+    }
 }

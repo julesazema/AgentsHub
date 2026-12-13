@@ -45,6 +45,25 @@ pub fn summarize_tool(name: &str, input: &Value, cwd: Option<&str>) -> String {
     }
 }
 
+/// The file a tool call writes, for tools that edit files: claude's Edit, Write,
+/// MultiEdit and NotebookEdit; for other agents, tools whose name says they write,
+/// edit or replace, with a path argument.
+pub fn edited_file<'a>(name: &str, input: &'a Value) -> Option<&'a str> {
+    let get = |key: &str| input.get(key).and_then(Value::as_str).filter(|p| !p.is_empty());
+    match name {
+        "Edit" | "Write" | "MultiEdit" => get("file_path"),
+        "NotebookEdit" => get("notebook_path"),
+        "Read" | "Bash" | "Grep" | "Glob" => None,
+        other => {
+            let lower = other.to_ascii_lowercase();
+            if !["write", "edit", "replace", "create_file"].iter().any(|w| lower.contains(w)) {
+                return None;
+            }
+            ["file_path", "TargetFile", "targetFile", "AbsolutePath", "absolutePath", "path"].iter().find_map(|k| get(k))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,6 +78,16 @@ mod tests {
         assert_eq!(summarize_tool("view_file", &json!({"AbsolutePath": "/p/b.rs"}), Some("/p")), "view_file: b.rs");
         let long = "x".repeat(300);
         assert_eq!(summarize_tool("Bash", &json!({ "command": long }), None).chars().count(), MAX + 1);
+    }
+
+    #[test]
+    fn edited_files() {
+        assert_eq!(edited_file("Edit", &json!({"file_path": "/p/a.ts"})), Some("/p/a.ts"));
+        assert_eq!(edited_file("NotebookEdit", &json!({"notebook_path": "/p/n.ipynb"})), Some("/p/n.ipynb"));
+        assert_eq!(edited_file("Read", &json!({"file_path": "/p/a.ts"})), None);
+        assert_eq!(edited_file("write_to_file", &json!({"TargetFile": "/p/b.rs"})), Some("/p/b.rs"));
+        assert_eq!(edited_file("view_file", &json!({"AbsolutePath": "/p/b.rs"})), None);
+        assert_eq!(edited_file("Write", &json!({})), None);
     }
 
     #[test]

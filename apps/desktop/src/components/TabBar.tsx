@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { Bot, FolderGit2, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
-import { closeTab, toggleHome } from "../actions";
+import { Bot, FolderGit2, FolderTree, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
+import { closeTab, toggleFiles, toggleHome } from "../actions";
 import { request } from "../daemon";
 import { baseName } from "../format";
 import { leaves, type Tab as TabModel } from "../layout";
@@ -21,6 +21,7 @@ export function TabBar() {
   const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
   const current = home ? undefined : shown;
   const tabStyle = useApp((s) => s.tabStyle);
+  const filesOpen = useApp((s) => s.filesOpen);
   const backTo = useApp((s) => (s.home && s.active ? s.sessions[s.active]?.name : undefined));
 
   return (
@@ -58,6 +59,17 @@ export function TabBar() {
         <Plus size={16} />
       </button>
       <span className="tabbar-spacer" />
+      {!home && current && (
+        <button
+          className={`tab-icon${filesOpen ? " on" : ""}`}
+          title={`${filesOpen ? "Hide" : "Show"} files (Ctrl+Shift+F)`}
+          aria-label="Files"
+          aria-pressed={filesOpen}
+          onClick={toggleFiles}
+        >
+          <FolderTree size={15} />
+        </button>
+      )}
       {!sidebarOpen && (
         <button className="tab-icon" title="Settings" aria-label="Settings" onClick={() => useApp.setState({ settingsOpen: true })}>
           <Settings size={15} />

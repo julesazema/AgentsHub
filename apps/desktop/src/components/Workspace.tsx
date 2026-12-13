@@ -10,6 +10,8 @@ import { ExitedBanner } from "./Placeholders";
 import { StatusDot } from "./StatusDot";
 import { RenameInput } from "./TabBar";
 import { TerminalPane } from "./TerminalPane";
+import { FILE_DRAG } from "./FilesPanel";
+import { mentionFor, pasteInto } from "../terminals";
 
 /** Half the gap between panes, in px. */
 const GAP = 2;
@@ -137,7 +139,23 @@ function Pane({
           </button>
         </div>
       )}
-      <div className="pane-body">
+      <div
+        className="pane-body"
+        // A file dragged from the files panel: mention it in this session's prompt.
+        onDragOver={(e) => {
+          if (info.status !== "exited" && e.dataTransfer.types.includes(FILE_DRAG)) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+          }
+        }}
+        onDrop={(e) => {
+          const path = e.dataTransfer.getData(FILE_DRAG);
+          if (!path) return;
+          e.preventDefault();
+          take();
+          pasteInto(info.id, mentionFor(info, path));
+        }}
+      >
         <TerminalPane id={info.id} visible={visible} />
         {info.status === "exited" && <ExitedBanner info={info} />}
       </div>
