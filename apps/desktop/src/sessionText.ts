@@ -20,6 +20,7 @@ export function stateLine(info: SessionInfo, now: number): string {
     case "starting":
       return "Starting…";
     case "exited":
+      if (info.interrupted) return "Stopped by a restart";
       return info.exit_code === null ? "Exited" : `Exited (code ${info.exit_code})`;
   }
 }

@@ -1,5 +1,5 @@
 use crate::{
-    agents, recent,
+    agents, persist, recent,
     session::{Session, SpawnArgs},
     worktrees, Config,
 };
@@ -24,6 +24,8 @@ pub struct Hub {
     recent: Mutex<()>,
     /// Serializes worktree operations and their registry.
     worktrees: Mutex<()>,
+    /// Serializes writes of the saved sessions; true once frozen for shutdown.
+    persist: Mutex<bool>,
     /// Signalled by a `Shutdown` request.
     pub shutdown: tokio::sync::Notify,
 }
@@ -31,7 +33,34 @@ pub struct Hub {
 impl Hub {
     pub fn new(cfg: Config) -> Arc<Self> {
         let (events, _) = broadcast::channel(4096);
-        Arc::new(Self { cfg, events, sessions: RwLock::default(), recent: Mutex::new(()), worktrees: Mutex::new(()), shutdown: tokio::sync::Notify::new() })
+        // Sessions of the previous daemon come back exited, ready to be resumed.
+        let sessions = persist::load(&cfg)
+            .into_iter()
+            .map(|info| {
+                let dir = cfg.runtime_dir.join("sessions").join(info.id.to_string());
+                (info.id, Session::restored(info, dir, cfg.ring_capacity, events.clone()))
+            })
+            .collect();
+        Arc::new(Self {
+            cfg,
+            events,
+            sessions: RwLock::new(sessions),
+            recent: Mutex::new(()),
+            worktrees: Mutex::new(()),
+            persist: Mutex::new(false),
+            shutdown: tokio::sync::Notify::new(),
+        })
+    }
+
+    /// Writes every session to disk (unless frozen for shutdown).
+    pub fn save_sessions(&self) {
+        let frozen = self.persist.lock().unwrap();
+        if *frozen {
+            return;
+        }
+        if let Err(e) = persist::save(&self.cfg, self.list()) {
+            tracing::warn!("could not save sessions: {e:#}");
+        }
     }
 
     pub fn all(&self) -> Vec<Arc<Session>> {
@@ -167,6 +196,9 @@ impl Hub {
 
     /// Hang up every session, as closing their terminals would.
     pub fn shutdown(&self) {
+        // Saved as they are now, still running: they come back interrupted.
+        self.save_sessions();
+        *self.persist.lock().unwrap() = true;
         for s in self.all() {
             s.signal_group(libc::SIGHUP);
         }

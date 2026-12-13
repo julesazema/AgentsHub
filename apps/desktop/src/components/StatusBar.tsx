@@ -10,7 +10,7 @@ function confirmRestart() {
   useApp.setState({
     confirm: {
       title: "Restart agentshubd?",
-      body: "Sessions run by the old daemon will be stopped. Claude conversations can be resumed afterwards with `claude --resume`.",
+      body: "Running sessions will be stopped. They stay in their tabs and resume their conversation when you open them.",
       confirmLabel: "Restart daemon",
       onConfirm: () => {
         restartDaemon().catch((e) => useApp.setState({ connectionError: String(e) }));

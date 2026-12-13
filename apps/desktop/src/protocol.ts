@@ -80,6 +80,8 @@ export interface SessionInfo {
   last_prompt: string | null;
   turn_started_ms: number | null;
   last_turn_ms: number | null;
+  /** Was running when the daemon stopped (restart, reboot): brought back exited, to resume. */
+  interrupted?: boolean;
 }
 
 export type HistoryKind = "start" | "prompt" | "tool" | "waiting" | "done" | "exit";

@@ -6,6 +6,7 @@ pub mod conversations;
 mod fsutil;
 pub mod hub;
 pub mod integrations;
+mod persist;
 pub mod profiles;
 pub mod recent;
 pub mod ring;
@@ -37,7 +38,7 @@ pub struct Config {
     pub ring_capacity: usize,
     /// Holds `profiles.toml`.
     pub config_dir: PathBuf,
-    /// Holds persistent state such as recent folders.
+    /// Holds persistent state such as recent folders and the saved sessions.
     pub state_dir: PathBuf,
     /// agy's global hooks file (`~/.gemini/config/hooks.json`).
     pub agy_hooks: PathBuf,
@@ -118,6 +119,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
 
     let hub = hub::Hub::new(cfg.clone());
     let ticker = tokio::spawn(status::run_ticker(hub.clone()));
+    let saver = tokio::spawn(persist::run(hub.clone()));
 
     tokio::pin!(shutdown);
     loop {
@@ -133,6 +135,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
 
     info!("shutting down");
     ticker.abort();
+    saver.abort();
     hub.shutdown();
     let _ = std::fs::remove_file(&cfg.socket);
     drop(lock);

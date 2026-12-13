@@ -27,7 +27,9 @@ export function ExitedBanner({ info }: { info: SessionInfo }) {
   return (
     <div className="exited-banner">
       <span>
-        Process exited{info.exit_code !== null ? ` with code ${info.exit_code}` : ""}.
+        {info.interrupted
+          ? "Stopped when AgentsHub's daemon stopped (restart or reboot)."
+          : `Process exited${info.exit_code !== null ? ` with code ${info.exit_code}` : ""}.`}
       </span>
       <button className="primary" onClick={() => restartSession(info.id)}>
         {canResume ? "Resume conversation" : "Restart"}

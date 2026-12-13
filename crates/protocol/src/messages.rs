@@ -232,6 +232,10 @@ pub struct SessionInfo {
     /// How long the last finished turn took.
     #[serde(default)]
     pub last_turn_ms: Option<u64>,
+    /// Was still running when the daemon stopped (restart, reboot): brought back
+    /// exited, to be resumed.
+    #[serde(default)]
+    pub interrupted: bool,
 }
 
 /// One line of a session's activity log.

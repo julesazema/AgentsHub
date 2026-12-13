@@ -88,6 +88,7 @@ mod tests {
             last_prompt: None,
             turn_started_ms: None,
             last_turn_ms: None,
+            interrupted: false,
         }
     }
 

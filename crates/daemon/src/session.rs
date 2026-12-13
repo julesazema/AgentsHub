@@ -63,7 +63,8 @@ pub struct Session {
     pub activity: Mutex<Activity>,
     info: Mutex<SessionInfo>,
     output: Mutex<Output>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    /// None for a session brought back from disk, which has no process.
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     input: Mutex<Option<std_mpsc::Sender<Bytes>>>,
     events: broadcast::Sender<Event>,
     hooked: AtomicBool,
@@ -118,6 +119,7 @@ impl Session {
             last_prompt: None,
             turn_started_ms: None,
             last_turn_ms: None,
+            interrupted: false,
         };
         let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
         let (in_tx, in_rx) = std_mpsc::channel::<Bytes>();
@@ -133,7 +135,7 @@ impl Session {
             }),
             info: Mutex::new(info.clone()),
             output: Mutex::new(Output { ring: Ring::new(a.ring_capacity), tx }),
-            master: Mutex::new(pair.master),
+            master: Mutex::new(Some(pair.master)),
             input: Mutex::new(Some(in_tx)),
             events,
             hooked: AtomicBool::new(a.hooked),
@@ -179,6 +181,30 @@ impl Session {
         })?;
 
         Ok(session)
+    }
+
+    /// A session saved by a previous daemon (see `persist`): exited, with no
+    /// process, kept so its tab survives and it can be resumed.
+    pub fn restored(info: SessionInfo, dir: PathBuf, ring_capacity: usize, events: broadcast::Sender<Event>) -> Arc<Session> {
+        let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
+        let now = Instant::now();
+        let interrupted = info.interrupted;
+        let session = Arc::new(Session {
+            id: info.id,
+            dir,
+            activity: Mutex::new(Activity { last_output: now, last_input: None, input_since_idle: false, working_since: None }),
+            info: Mutex::new(info),
+            output: Mutex::new(Output { ring: Ring::new(ring_capacity), tx }),
+            master: Mutex::new(None),
+            input: Mutex::new(None),
+            events,
+            hooked: AtomicBool::new(false),
+            history: Mutex::new(VecDeque::new()),
+        });
+        if interrupted {
+            session.record(HistoryKind::Exit, "Stopped with the daemon (restart or reboot)".into());
+        }
+        session
     }
 
     pub fn info(&self) -> SessionInfo {
@@ -243,7 +269,9 @@ impl Session {
         if self.is_exited() {
             return Ok(());
         }
-        self.master.lock().unwrap().resize(pty_size(cols, rows))?;
+        if let Some(master) = self.master.lock().unwrap().as_ref() {
+            master.resize(pty_size(cols, rows))?;
+        }
         self.update(|i| {
             i.cols = cols;
             i.rows = rows;
@@ -260,12 +288,16 @@ impl Session {
         if rows < 2 || self.is_exited() {
             return;
         }
-        let _ = self.master.lock().unwrap().resize(pty_size(cols, rows - 1));
+        if let Some(master) = self.master.lock().unwrap().as_ref() {
+            let _ = master.resize(pty_size(cols, rows - 1));
+        }
         let s = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(60)).await;
             if !s.is_exited() {
-                let _ = s.master.lock().unwrap().resize(pty_size(cols, rows));
+                if let Some(master) = s.master.lock().unwrap().as_ref() {
+                    let _ = master.resize(pty_size(cols, rows));
+                }
             }
         });
     }

@@ -10,7 +10,7 @@ import {
   type SessionId,
   type SessionInfo,
 } from "./protocol";
-import { activeTab, useApp } from "./store";
+import { activeTab, useApp, visibleSessions } from "./store";
 
 const LAST_PROFILE_KEY = "agentshub.lastProfile";
 
@@ -203,12 +203,36 @@ export function closeTab(tabId: string) {
  */
 export function restartSession(id: SessionId) {
   const info = useApp.getState().sessions[id];
-  if (!info) return;
+  if (!info || restarting.has(id)) return;
+  restarting.add(id);
   const spec: LaunchSpec = { ...info.spec, name: info.name, resume: info.agent_session_id ?? null };
   launch(spec, { kind: "replace", target: id })
     .then(() => request({ method: "remove", params: { session: id } }))
-    .catch((e) => console.error(e));
+    .catch((e) => {
+      console.error(e);
+      showToast(`Could not restart “${info.name}”: ${String(e).replace(/^Error: /, "")}`);
+    })
+    .finally(() => restarting.delete(id));
 }
+const restarting = new Set<SessionId>();
+
+/**
+ * Sessions stopped by a daemon restart or a reboot come back in their tabs, and
+ * resume by themselves the first time they are shown: agent conversations, and
+ * plain shells. Other commands wait for the Restart button.
+ */
+const autoResumed = new Set<SessionId>();
+useApp.subscribe((s) => {
+  if (s.connection !== "connected") return;
+  for (const id of visibleSessions(s)) {
+    const info = s.sessions[id];
+    if (!info?.interrupted || info.status !== "exited" || autoResumed.has(id) || s.closing.includes(id)) continue;
+    const plainShell = info.agent === "custom" && !info.spec.command?.length;
+    if (!info.agent_session_id && !plainShell) continue;
+    autoResumed.add(id); // once: a failure leaves the banner
+    restartSession(id);
+  }
+});
 
 /**
  * Resumes a conversation found on this computer in a new tab, with the last used

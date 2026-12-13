@@ -168,6 +168,17 @@ fn agy(dir: &Path) -> Vec<Conversation> {
 
 /// Conversations of `agent` (all agents if None) started in `under` or below, most
 /// recent first.
+/// claude has a transcript for conversation `id`: it writes one only once the
+/// first message is sent, and `claude --resume` fails without it.
+pub fn claude_has(cfg: &Config, id: &str) -> bool {
+    if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
+        return false;
+    }
+    let Ok(projects) = std::fs::read_dir(cfg.claude_dir.join("projects")) else { return false };
+    let file = format!("{id}.jsonl");
+    projects.flatten().any(|p| p.path().join(&file).is_file())
+}
+
 pub fn list(cfg: &Config, agent: Option<AgentKind>, under: Option<&Path>, limit: usize) -> Vec<Conversation> {
     let wanted = |kind: AgentKind| agent.is_none_or(|a| a == kind);
     let inside = |c: &Conversation| under.is_none_or(|u| c.cwd.starts_with(u));

@@ -22,7 +22,11 @@ struct TestDaemon {
 
 impl TestDaemon {
     async fn start() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        Self::start_in(tempfile::tempdir().unwrap()).await
+    }
+
+    /// A daemon on `dir`, which may hold a previous daemon's state.
+    async fn start_in(dir: tempfile::TempDir) -> Self {
         let cfg = agentshubd::Config::in_dir(dir.path(), "/nonexistent/ahub".into());
         let socket = cfg.socket.clone();
         let (stop, stopped) = oneshot::channel::<()>();
@@ -42,9 +46,15 @@ impl TestDaemon {
         (client, Watcher { rx, out: HashMap::new(), infos: HashMap::new() })
     }
 
-    async fn stop(mut self) {
+    async fn stop(self) {
+        self.stop_keeping_state().await;
+    }
+
+    /// Stops the daemon and hands back its folder, to start another on it.
+    async fn stop_keeping_state(mut self) -> tempfile::TempDir {
         self.stop.take().unwrap().send(()).unwrap();
         self.task.await.unwrap().unwrap();
+        self.dir
     }
 }
 
@@ -465,5 +475,38 @@ async fn session_in_new_worktree_and_close_actions() {
     }
     assert_eq!(std::fs::read_to_string(root.join("agent.txt")).unwrap(), "change\n");
     assert!(!wt.path.exists());
+    d.stop().await;
+}
+
+#[tokio::test]
+async fn sessions_come_back_after_a_daemon_restart() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let mut spec = shell(d.dir.path(), "echo up; sleep 30");
+    spec.name = Some("long job".into());
+    let running = client.create(spec).await.unwrap();
+    let done = client.create(shell(d.dir.path(), "exit 4")).await.unwrap();
+    let gone = client.create(shell(d.dir.path(), "true")).await.unwrap();
+    w.until_info("exit", done.id, |i| i.status == SessionStatus::Exited).await;
+    w.until_info("exit", gone.id, |i| i.status == SessionStatus::Exited).await;
+    client.request(Request::Remove { session: gone.id }).await.unwrap();
+    client.attach(running.id, 80, 24, false).await.unwrap();
+    w.until_output(running.id, "up").await;
+    drop(client);
+    let dir = d.stop_keeping_state().await;
+
+    let d = TestDaemon::start_in(dir).await;
+    let (client, _) = d.connect().await;
+    let list = client.list().await.unwrap();
+    assert_eq!(list.iter().map(|i| i.id).collect::<Vec<_>>(), vec![running.id, done.id], "removed sessions stay gone");
+    let back = &list[0];
+    assert_eq!((back.name.as_str(), back.status, back.interrupted, back.pid), ("long job", SessionStatus::Exited, true, None));
+    assert_eq!(back.spec.command, running.spec.command, "kept how to start it again");
+    assert_eq!((list[1].interrupted, list[1].exit_code), (false, Some(4)), "already exited: kept as it was");
+
+    // It can be attached (nothing to replay), resized and removed like any exited session.
+    client.attach(back.id, 100, 30, true).await.unwrap();
+    client.request(Request::Remove { session: back.id }).await.unwrap();
+    assert_eq!(client.list().await.unwrap().len(), 1);
     d.stop().await;
 }
