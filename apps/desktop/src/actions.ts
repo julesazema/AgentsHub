@@ -43,6 +43,13 @@ export function activeId(): SessionId | null {
   return useApp.getState().active;
 }
 
+/** Opens Home, or goes back to the session that was in view. */
+export function toggleHome() {
+  const s = useApp.getState();
+  if (s.home && s.active && s.sessions[s.active]) s.activate(s.active);
+  else useApp.setState({ home: true });
+}
+
 export function cycleTabs(delta: number) {
   const s = useApp.getState();
   if (s.tabs.length === 0) return;

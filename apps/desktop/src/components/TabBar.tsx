@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
-import { closeTab } from "../actions";
+import { closeTab, toggleHome } from "../actions";
 import { request } from "../daemon";
 import { leaves, type Tab as TabModel } from "../layout";
 import type { SessionInfo, SessionStatus } from "../protocol";
@@ -17,6 +17,7 @@ export function TabBar() {
   const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
   const current = home ? undefined : shown;
   const tabStyle = useApp((s) => s.tabStyle);
+  const backTo = useApp((s) => (s.home && s.active ? s.sessions[s.active]?.name : undefined));
 
   return (
     <div className={`tabbar tabs-${tabStyle}`} role="tablist">
@@ -27,11 +28,14 @@ export function TabBar() {
       )}
       <button
         className={`tab tab-home${home ? " active" : ""}`}
-        title="Home (Ctrl+Shift+H)"
-        onClick={() => useApp.setState({ home: true })}
+        title={`${backTo ? `Back to “${backTo}”` : "Home"} (Ctrl+Shift+H)${waiting > 0 ? ` · ${waiting} need${waiting > 1 ? "" : "s"} you` : ""}`}
+        aria-label="Home"
+        onClick={toggleHome}
       >
-        <Home size={14} />
-        {waiting > 0 && <span className="nav-badge">{waiting}</span>}
+        <span className="tab-home-icon">
+          <Home size={16} />
+          {waiting > 0 && <span className="tab-home-badge">{waiting > 9 ? "9+" : waiting}</span>}
+        </span>
       </button>
       {tabs.map((tab, i) => (
         <Tab key={tab.id} tab={tab} index={i} active={tab === current} />

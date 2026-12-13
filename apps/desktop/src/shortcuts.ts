@@ -7,7 +7,7 @@
 // to type them.
 
 import { useEffect } from "react";
-import { closeSession, cycleTabs, focusPane, goToTab, nextAttention, splitPane, toggleZoom } from "./actions";
+import { closeSession, cycleTabs, focusPane, goToTab, nextAttention, splitPane, toggleHome, toggleZoom } from "./actions";
 import type { Side } from "./layout";
 import { overlayOpen, useApp } from "./store";
 
@@ -52,9 +52,7 @@ function handle(e: KeyboardEvent): boolean {
         useApp.setState({ sidebarOpen: !s.sidebarOpen });
         return true;
       case "h":
-        // Home, or back to the session that was in view.
-        if (s.home && s.active) s.activate(s.active);
-        else useApp.setState({ home: true });
+        toggleHome();
         return true;
       case "r":
         useApp.setState({ conversationsOpen: true });
