@@ -1365,12 +1365,6 @@ button svg {
   background: var(--raised);
   transform: translateY(-1px);
 }
-.session-card.needs-you {
-  border-color: color-mix(in srgb, var(--waiting) 45%, var(--border));
-}
-.session-card.working {
-  border-left: 3px solid var(--working);
-}
 .session-card.exited {
   opacity: 0.65;
 }
@@ -1832,12 +1826,23 @@ button svg {
 .session-card {
   border-radius: 12px;
 }
-.session-card.needs-you {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--waiting) 7%, var(--panel)), var(--panel));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--waiting) 25%, transparent);
+/* Cards stay neutral; the status label is a pill in the status color. */
+.card-status {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
 }
-.session-card.working {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--working) 6%, var(--panel)), var(--panel));
+.card-status.working {
+  background: color-mix(in srgb, var(--working) 16%, transparent);
+  color: var(--working);
+}
+.card-status.waiting,
+.card-status.attention {
+  background: color-mix(in srgb, var(--waiting) 18%, transparent);
+  color: var(--waiting);
 }
 .home-header h1 {
   letter-spacing: -0.01em;

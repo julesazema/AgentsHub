@@ -196,7 +196,7 @@ function SessionCard({ info, now }: { info: SessionInfo; now: number }) {
       <div className="card-top">
         <StatusDot status={info.status} attention={info.attention} />
         <span className="card-name">{info.name}</span>
-        <span className="muted small">{statusLabel(info.status)}</span>
+        <span className={`card-status ${info.status}${info.attention ? " attention" : ""}`}>{statusLabel(info.status)}</span>
       </div>
       <div className="card-meta muted small">
         <span title={project}>{baseName(project)}</span>
