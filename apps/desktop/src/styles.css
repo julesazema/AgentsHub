@@ -383,6 +383,7 @@ kbd {
 
 .exited-banner {
   position: absolute;
+  z-index: 20;
   left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
@@ -931,11 +932,14 @@ button.danger-link:disabled {
   position: relative;
   flex: 1;
   min-height: 0;
+  /* Its own stacking context: what sits on the terminal (the exited banner, the drop
+     zone) goes above xterm's layers, whose canvases carry z-indexes of their own. */
+  isolation: isolate;
 }
 /* Where a dragged tab or pane will go: the half of the pane it would take. */
 .pane-drop {
   position: absolute;
-  z-index: 5;
+  z-index: 21;
   pointer-events: none;
   border: 2px solid var(--accent);
   border-radius: 6px;
