@@ -5,12 +5,15 @@ import {
   allSessions,
   dividers,
   leaves,
+  mergeTab,
+  moveTab,
   neighbor,
   newTab,
   placeSession,
   rects,
   removeSession,
   sanitize,
+  sessionToTab,
   setFocus,
   setRatio,
   sync,
@@ -122,4 +125,39 @@ test("sanitize rejects bad saved data", () => {
     ["1"],
   );
   assert.equal(sanitize([{ id: "x", root: { kind: "leaf", session: "s" }, focus: "other" }])[0].focus, "s");
+});
+
+test("tabs move before another tab or to the end", () => {
+  const tabs = [newTab("a", "t1"), newTab("b", "t2"), newTab("c", "t3")];
+  const ids = (t: Tab[]) => t.map((x) => x.id);
+  assert.deepEqual(ids(moveTab(tabs, "t3", "t1")), ["t3", "t1", "t2"]);
+  assert.deepEqual(ids(moveTab(tabs, "t1", "t3")), ["t2", "t1", "t3"]);
+  assert.deepEqual(ids(moveTab(tabs, "t1", null)), ["t2", "t3", "t1"]);
+  assert.equal(moveTab(tabs, "t2", "t2"), tabs);
+  assert.equal(moveTab(tabs, "nope", "t1"), tabs);
+});
+
+test("a pane becomes a tab before another tab", () => {
+  const tabs = [...threePanes(), newTab("d", "t2")];
+  const next = sessionToTab(tabs, "b", "t2");
+  assert.equal(next.length, 3);
+  assert.deepEqual(leaves(next[0].root), ["a", "c"]);
+  assert.deepEqual(leaves(next[1].root), ["b"]);
+  assert.equal(next[2].id, "t2");
+  assert.deepEqual(next.map((t) => leaves(t.root)).at(-1), ["d"]);
+  assert.deepEqual(leaves(sessionToTab(tabs, "b", null).at(-1)!.root), ["b"]);
+});
+
+test("a whole tab merges beside a pane of another tab", () => {
+  const tabs = [newTab("x", "t0"), ...threePanes()];
+  const next = mergeTab(tabs, "t1", "x", "down");
+  assert.equal(next.length, 1);
+  assert.equal(next[0].id, "t0");
+  assert.deepEqual(leaves(next[0].root), ["x", "a", "b", "c"]);
+  assert.equal(next[0].focus, "c");
+  const r = rects(next[0].root);
+  assert.deepEqual(r.get("x"), { x: 0, y: 0, w: 1, h: 0.5 });
+  assert.deepEqual(r.get("a"), { x: 0, y: 0.5, w: 0.5, h: 0.5 });
+  // Onto itself: nothing changes.
+  assert.equal(mergeTab(tabs, "t1", "a", "left"), tabs);
 });

@@ -1,7 +1,7 @@
 // User-level operations shared by shortcuts, the palette and the UI.
 
 import { createSession, recentDirs, request, openFolder } from "./daemon";
-import { findTab, leaves, neighbor, type Placement, type Side } from "./layout";
+import { findTab, leaves, mergeTab, moveTab, neighbor, sessionToTab, type Placement, type Side } from "./layout";
 import {
   profileSpec,
   type Conversation,
@@ -10,7 +10,7 @@ import {
   type SessionId,
   type SessionInfo,
 } from "./protocol";
-import { activeTab, projectTabs, useApp, visibleSessions, type MenuItem } from "./store";
+import { activeTab, projectTabs, useApp, visibleSessions, type DragItem, type MenuItem } from "./store";
 import { tabProject } from "./sessionText";
 
 const LAST_PROFILE_KEY = "agentshub.lastProfile";
@@ -162,6 +162,70 @@ export function bringBeside(id: SessionId, side: Side = "right") {
   if (!s.active || id === s.active) return;
   s.place(id, { kind: "split", target: s.active, side });
   s.activate(id);
+}
+
+// ---- drag and drop ------------------------------------------------------
+
+/** MIME type of tab and pane drags (the item itself is in the store's `dragging`). */
+export const LAYOUT_DRAG = "application/x-agentshub-layout";
+
+let dragTimer: number | undefined;
+
+export function startDrag(e: { dataTransfer: DataTransfer }, item: DragItem) {
+  e.dataTransfer.setData(LAYOUT_DRAG, item.id);
+  e.dataTransfer.effectAllowed = "move";
+  // After the browser took its picture of the dragged element (it fades in hand).
+  dragTimer = window.setTimeout(() => useApp.setState({ dragging: item }));
+}
+
+export function endDrag() {
+  window.clearTimeout(dragTimer);
+  useApp.setState({ dragging: null });
+}
+
+/** Dropped in the tab bar before tab `before` (null: at the end). */
+export function dropInTabBar(item: DragItem, before: string | null) {
+  const s = useApp.getState();
+  if (item.kind === "tab") {
+    useApp.setState({ tabs: moveTab(s.tabs, item.id, before) });
+  } else {
+    useApp.setState({ tabs: sessionToTab(s.tabs, item.id, before) });
+    s.activate(item.id);
+  }
+}
+
+/** Whether `item` can be dropped beside pane `target`. */
+export function canDropOnPane(item: DragItem, target: SessionId): boolean {
+  if (item.kind === "pane") return item.id !== target;
+  const tab = useApp.getState().tabs.find((t) => t.id === item.id);
+  return !!tab && !leaves(tab.root).includes(target);
+}
+
+/** Dropped on pane `target`, on its `side`: the tab (all its panes) or the pane goes there. */
+export function dropOnPane(item: DragItem, target: SessionId, side: Side) {
+  if (!canDropOnPane(item, target)) return;
+  const s = useApp.getState();
+  if (item.kind === "tab") {
+    const tab = s.tabs.find((t) => t.id === item.id)!;
+    useApp.setState({ tabs: mergeTab(s.tabs, item.id, target, side) });
+    s.activate(tab.focus);
+  } else {
+    s.place(item.id, { kind: "split", target, side });
+    s.activate(item.id);
+  }
+}
+
+/** The side of a box nearest to a point: where a dropped pane goes. */
+export function sideAt(box: DOMRect, x: number, y: number): Side {
+  const fx = (x - box.left) / box.width;
+  const fy = (y - box.top) / box.height;
+  const near: [number, Side][] = [
+    [fx, "left"],
+    [1 - fx, "right"],
+    [fy, "up"],
+    [1 - fy, "down"],
+  ];
+  return near.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
 }
 
 // ---- closing ------------------------------------------------------------

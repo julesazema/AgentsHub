@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Bot, FolderGit2, FolderTree, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
-import { closeTab, openContextMenu, startRename, toggleFiles, toggleHome } from "../actions";
+import { closeTab, dropInTabBar, endDrag, openContextMenu, startDrag, startRename, toggleFiles, toggleHome } from "../actions";
 import { request } from "../daemon";
 import { baseName } from "../format";
 import { leaves, type Tab as TabModel } from "../layout";
@@ -24,8 +24,50 @@ export function TabBar() {
   const filesOpen = useApp((s) => s.filesOpen);
   const backTo = useApp((s) => (s.home && s.active ? s.sessions[s.active]?.name : undefined));
 
+  const dragging = useApp((s) => s.dragging);
+  // Where a drop would land: before this tab, or at the end (null). Undefined: no drop here.
+  const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!dragging) setDropBefore(undefined);
+  }, [dragging]);
+  // A tab dropped right where it is changes nothing: no marker for it.
+  const draggedAt = dragging?.kind === "tab" ? tabs.findIndex((t) => t.id === dragging.id) : -1;
+  const noop =
+    draggedAt >= 0 &&
+    (dropBefore === tabs[draggedAt].id || dropBefore === (tabs[draggedAt + 1]?.id ?? null));
+  const marker = dropBefore === undefined || noop ? undefined : dropBefore;
+
   return (
-    <div className={`tabbar tabs-${tabStyle}`} role="tablist">
+    <div
+      className={`tabbar tabs-${tabStyle}${marker === null ? " drop-end" : ""}`}
+      role="tablist"
+      // The pointer's position among the tabs picks the spot, so moving over a
+      // tab's text or the gaps between tabs never changes it.
+      onDragOver={(e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        let before: string | null = null;
+        for (const el of e.currentTarget.querySelectorAll<HTMLElement>("[data-tab]")) {
+          const box = el.getBoundingClientRect();
+          if (e.clientX < box.left + box.width / 2) {
+            before = el.dataset.tab!;
+            break;
+          }
+        }
+        if (before !== dropBefore) setDropBefore(before);
+      }}
+      // WebKit also reports leaving for the bar's own children: only clear once the pointer is out.
+      onDragLeave={(e) => {
+        if (!inside(e.currentTarget, e.clientX, e.clientY)) setDropBefore(undefined);
+      }}
+      onDrop={(e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        if (!noop) dropInTabBar(dragging, dropBefore ?? null);
+        endDrag();
+      }}
+    >
       {!sidebarOpen && (
         <button className="tab-icon" title="Show sidebar (Ctrl+Shift+B)" onClick={() => useApp.setState({ sidebarOpen: true })}>
           <PanelLeftOpen size={16} />
@@ -49,7 +91,7 @@ export function TabBar() {
         </span>
       </button>
       {tabs.map((tab, i) => (
-        <Tab key={tab.id} tab={tab} index={i} active={tab === current} />
+        <Tab key={tab.id} tab={tab} index={i} active={tab === current} dropBefore={marker === tab.id} />
       ))}
       <button
         className="tab-new"
@@ -88,12 +130,19 @@ function summary(infos: SessionInfo[], focus: SessionInfo): { status: SessionSta
   return { status: focus.status, attention: false };
 }
 
-function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boolean }) {
+/** The point is within `el`'s box. */
+function inside(el: Element, x: number, y: number): boolean {
+  const box = el.getBoundingClientRect();
+  return x > box.left && x < box.right && y > box.top && y < box.bottom;
+}
+
+function Tab({ tab, index, active, dropBefore }: { tab: TabModel; index: number; active: boolean; dropBefore: boolean }) {
   const sessions = useApp((s) => s.sessions);
   const infos = leaves(tab.root).flatMap((id) => (sessions[id] ? [sessions[id]] : []));
   // Split tabs rename in the pane header instead.
   const renaming = useApp((s) => s.renaming?.id === tab.focus && s.renaming.in === "tabs") && infos.length === 1;
   const info = sessions[tab.focus] ?? infos[0];
+  const dragged = useApp((s) => s.dragging?.kind === "tab" && s.dragging.id === tab.id);
   if (!info) return null;
   const dot = summary(infos, info);
   const AgentIcon = AGENT_ICON[info.agent] ?? SquareTerminal;
@@ -103,6 +152,8 @@ function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boo
     active && "active",
     dot.attention && "attention",
     infos.every((i) => i.status === "exited") && "exited",
+    dragged && "dragged",
+    dropBefore && "drop-before",
   ]
     .filter(Boolean)
     .join(" ");
@@ -124,6 +175,10 @@ function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boo
         }
       }}
       onClick={() => useApp.getState().activate(tab.focus)}
+      data-tab={tab.id}
+      draggable={!renaming}
+      onDragStart={(e) => startDrag(e, { kind: "tab", id: tab.id })}
+      onDragEnd={endDrag}
       onContextMenu={(e) =>
         openContextMenu(e, [
           {

@@ -1,9 +1,20 @@
-import { useMemo, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { FolderOpen, ListTree, Maximize2, Minimize2, X } from "lucide-react";
-import { closeSession, openContextMenu, revealFolder, startRename, toggleZoom } from "../actions";
+import {
+  canDropOnPane,
+  closeSession,
+  dropOnPane,
+  endDrag,
+  openContextMenu,
+  revealFolder,
+  sideAt,
+  startDrag,
+  startRename,
+  toggleZoom,
+} from "../actions";
 import { useNow } from "../format";
 import { stateLine } from "../sessionText";
-import { dividers, leaves, rects, setRatio, type Divider, type Rect, type Tab } from "../layout";
+import { dividers, leaves, rects, setRatio, type Divider, type Rect, type Side, type Tab } from "../layout";
 import type { SessionInfo } from "../protocol";
 import { activeTab, useApp } from "../store";
 import { ExitedBanner } from "./Placeholders";
@@ -98,6 +109,12 @@ function Pane({
   zoomed: boolean;
 }) {
   const renaming = useApp((s) => s.renaming?.id === info.id && s.renaming.in === "tabs");
+  const dragging = useApp((s) => s.dragging);
+  // Where a dragged tab or pane would go, while it hovers this pane.
+  const [drop, setDrop] = useState<Side | null>(null);
+  useEffect(() => {
+    if (!dragging) setDrop(null);
+  }, [dragging]);
   const now = useNow(multi || zoomed ? 1000 : 60_000);
   const classes = ["pane", multi && "multi", focused && "focused", info.attention && "attention", zoomed && "zoomed"]
     .filter(Boolean)
@@ -115,6 +132,9 @@ function Pane({
       {(multi || zoomed) && (
         <div
           className="pane-header"
+          draggable={multi && !renaming}
+          onDragStart={(e) => startDrag(e, { kind: "pane", id: info.id })}
+          onDragEnd={endDrag}
           onDoubleClick={() => startRename(info.id)}
           onContextMenu={(e) =>
             openContextMenu(e, [
@@ -151,13 +171,34 @@ function Pane({
       <div
         className="pane-body"
         // A file dragged from the files panel: mention it in this session's prompt.
+        // A tab or a pane: split this pane, on the side nearest the pointer.
         onDragOver={(e) => {
+          if (dragging) {
+            if (!canDropOnPane(dragging, info.id)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            const side = sideAt(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
+            if (side !== drop) setDrop(side);
+            return;
+          }
           if (info.status !== "exited" && e.dataTransfer.types.includes(FILE_DRAG)) {
             e.preventDefault();
             e.dataTransfer.dropEffect = "copy";
           }
         }}
+        // WebKit also reports leaving for the terminal's own elements: only clear once the pointer is out.
+        onDragLeave={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          const out = e.clientX <= box.left || e.clientX >= box.right || e.clientY <= box.top || e.clientY >= box.bottom;
+          if (out) setDrop(null);
+        }}
         onDrop={(e) => {
+          if (dragging) {
+            e.preventDefault();
+            if (drop) dropOnPane(dragging, info.id, drop);
+            endDrag();
+            return;
+          }
           const path = e.dataTransfer.getData(FILE_DRAG);
           if (!path) return;
           e.preventDefault();
@@ -167,6 +208,7 @@ function Pane({
       >
         <TerminalPane id={info.id} visible={visible} />
         {info.status === "exited" && <ExitedBanner info={info} />}
+        {drop && <div className={`pane-drop ${drop}`} />}
       </div>
     </div>
   );

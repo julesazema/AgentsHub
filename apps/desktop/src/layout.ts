@@ -70,13 +70,18 @@ export function allSessions(tabs: Tab[]): SessionId[] {
 
 /** Replaces the `target` leaf with a split holding it and `session` on `side`. */
 export function splitLeaf(node: PaneNode, target: SessionId, session: SessionId, side: Side): PaneNode {
+  return splitLeafWith(node, target, leaf(session), side);
+}
+
+/** Replaces the `target` leaf with a split holding it and `insert` (any tree) on `side`. */
+function splitLeafWith(node: PaneNode, target: SessionId, insert: PaneNode, side: Side): PaneNode {
   if (node.kind === "leaf") {
     if (node.session !== target) return node;
     const dir: Dir = side === "left" || side === "right" ? "row" : "column";
     const first = side === "left" || side === "up";
-    return { kind: "split", dir, ratio: 0.5, a: first ? leaf(session) : node, b: first ? node : leaf(session) };
+    return { kind: "split", dir, ratio: 0.5, a: first ? insert : node, b: first ? node : insert };
   }
-  return { ...node, a: splitLeaf(node.a, target, session, side), b: splitLeaf(node.b, target, session, side) };
+  return { ...node, a: splitLeafWith(node.a, target, insert, side), b: splitLeafWith(node.b, target, insert, side) };
 }
 
 /** The tree without `session` (its sibling takes the parent's place); null if empty. */
@@ -213,6 +218,32 @@ export function placeSession(tabs: Tab[], session: SessionId, placement: Placeme
   const next = [...rest];
   next.splice(Math.max(0, Math.min(index, next.length)), 0, newTab(session));
   return next;
+}
+
+/** Moves tab `id` before tab `before` (to the end when null or unknown). */
+export function moveTab(tabs: Tab[], id: string, before: string | null): Tab[] {
+  const tab = tabs.find((t) => t.id === id);
+  if (!tab || id === before) return tabs;
+  const rest = tabs.filter((t) => t !== tab);
+  const at = rest.findIndex((t) => t.id === before);
+  rest.splice(at < 0 ? rest.length : at, 0, tab);
+  return rest;
+}
+
+/** Takes `session` out of its tab into a tab of its own, before tab `before` (at the end when null). */
+export function sessionToTab(tabs: Tab[], session: SessionId, before: string | null): Tab[] {
+  const rest = removeSession(tabs, session);
+  const at = rest.findIndex((t) => t.id === before);
+  return placeSession(rest, session, { kind: "tab", index: at < 0 ? rest.length : at });
+}
+
+/** Puts every pane of tab `id` beside the `target` pane of another tab, as one block. */
+export function mergeTab(tabs: Tab[], id: string, target: SessionId, side: Side): Tab[] {
+  const tab = tabs.find((t) => t.id === id);
+  const host = findTab(tabs, target);
+  if (!tab || !host || host === tab) return tabs;
+  const root = splitLeafWith(host.root, target, tab.root, side);
+  return tabs.filter((t) => t !== tab).map((t) => (t === host ? { ...t, root, focus: tab.focus, zoomed: false } : t));
 }
 
 /** Keeps only `sessions` (removing panes of unknown ones) and gives new ones a tab. */

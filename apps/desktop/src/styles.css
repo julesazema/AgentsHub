@@ -185,6 +185,35 @@ kbd {
   user-select: none;
   white-space: nowrap;
 }
+/* Dragging tabs: the one in hand fades, a bar marks where it lands. */
+.tab {
+  position: relative;
+}
+.tab.dragged {
+  opacity: 0.4;
+}
+.tab.drop-before::before,
+.tabbar.drop-end .tab-new::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.tab.drop-before::before {
+  left: -2px;
+}
+.tabbar.drop-end .tab-new {
+  position: relative;
+}
+.tabbar.drop-end .tab-new::before {
+  left: -2px;
+}
+.pane-header[draggable="true"] {
+  cursor: grab;
+}
 .tab:hover {
   color: var(--text);
   background: var(--panel-2);
@@ -902,6 +931,27 @@ button.danger-link:disabled {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+/* Where a dragged tab or pane will go: the half of the pane it would take. */
+.pane-drop {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.pane-drop.left {
+  inset: 0 50% 0 0;
+}
+.pane-drop.right {
+  inset: 0 0 0 50%;
+}
+.pane-drop.up {
+  inset: 0 0 50% 0;
+}
+.pane-drop.down {
+  inset: 50% 0 0 0;
 }
 .pane.multi .terminal-host {
   inset: 4px 2px 0 8px;

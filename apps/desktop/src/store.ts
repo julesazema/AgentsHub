@@ -26,6 +26,9 @@ export interface Renaming {
   in: "tabs" | "sidebar";
 }
 
+/** What is being dragged: a tab (by id) or one pane of a split tab. */
+export type DragItem = { kind: "tab"; id: string } | { kind: "pane"; id: SessionId };
+
 export interface MenuItem {
   label: string;
   hint?: string;
@@ -112,6 +115,7 @@ interface AppState {
   selectionStyle: SelectionStyle;
   renaming: Renaming | null;
   contextMenu: ContextMenuRequest | null;
+  dragging: DragItem | null;
   confirm: ConfirmRequest | null;
 
   handleEvent(e: BridgeEvent): void;
@@ -257,6 +261,7 @@ export const useApp = create<AppState>((set, get) => ({
   selectionStyle: loadSelectionStyle(),
   renaming: null,
   contextMenu: null,
+  dragging: null,
   confirm: null,
 
   set: (partial) => set(partial),
