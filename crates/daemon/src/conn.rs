@@ -1,6 +1,6 @@
 //! One task per connected client.
 
-use crate::{conversations, files, hub::Hub, integrations, profiles, recent, session::Session, status, worktrees};
+use crate::{conversations, files, hub::Hub, integrations, profiles, recent, session::Session, shell, status, worktrees};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
     ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, SessionStatus, PROTOCOL_VERSION,
@@ -226,6 +226,12 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             Reply::GitChanges { root, changes }
         }
         Request::Usage => Reply::Usage { agents: hub.usage.lock().unwrap().report(&hub.cfg) },
+        Request::Shell { set } => {
+            if set.is_some() {
+                shell::set(&hub.cfg, set)?;
+            }
+            Reply::Shell { chosen: shell::chosen(&hub.cfg)?, login: shell::login(), available: shell::available() }
+        }
         Request::Shutdown => {
             tracing::info!("shutdown requested by a client");
             // Leave time for the reply to go out.

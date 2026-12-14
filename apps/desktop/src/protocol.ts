@@ -158,7 +158,8 @@ export type Request =
   | { method: "worktree"; params: { path: string } & WorktreeAction }
   | { method: "list_dir"; params: { path: string } }
   | { method: "git_changes"; params: { path: string } }
-  | { method: "usage" };
+  | { method: "usage" }
+  | { method: "shell"; params: { set: string | null } };
 
 export type Reply =
   | { kind: "ok" }
@@ -175,6 +176,7 @@ export type Reply =
   | { kind: "dir"; entries: DirEntry[]; truncated: boolean }
   | { kind: "git_changes"; root: string | null; changes: FileChange[] }
   | { kind: "usage"; agents: AgentUsage[] }
+  | { kind: "shell"; chosen: string | null; login: string; available: string[] }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =
@@ -206,6 +208,14 @@ export interface AppSettings {
   check_updates: boolean;
   /** Agents whose usage is not shown in the sidebar (all shown by default). */
   usage_hidden: AgentKind[];
+}
+
+/** The shell that shell sessions start: `chosen`, else `login` (the login shell). */
+export interface ShellSetting {
+  chosen: string | null;
+  login: string;
+  /** The shells installed here (`/etc/shells`). */
+  available: string[];
 }
 
 /** Same result as `Profile::launch_spec` in crates/protocol. */

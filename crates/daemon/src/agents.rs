@@ -56,7 +56,12 @@ pub fn prepare(id: SessionId, spec: &LaunchSpec, cfg: &Config, dir: &Path) -> Re
         }
         AgentKind::Custom => {
             let mut argv = if spec.command.is_empty() {
-                vec![std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())]
+                let shell = crate::shell::resolve(cfg)?;
+                // Programs started from it (editors, `:sh`) find the same shell.
+                if !spec.env.contains_key("SHELL") {
+                    env.push(("SHELL".into(), shell.clone()));
+                }
+                vec![shell]
             } else {
                 spec.command.clone()
             };

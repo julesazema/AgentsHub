@@ -460,6 +460,12 @@ pub enum Request {
     },
     /// Tokens used by each agent installed here, and Claude's plan limits.
     Usage,
+    /// Query (`set: None`) or choose the shell that shell sessions start
+    /// (`set: Some("")`: the login shell).
+    Shell {
+        #[serde(default)]
+        set: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -489,6 +495,9 @@ pub enum Reply {
     /// `root: None` outside a git repository.
     GitChanges { root: Option<PathBuf>, changes: Vec<FileChange> },
     Usage { agents: Vec<AgentUsage> },
+    /// `chosen: None`: shell sessions start `login`, the login shell.
+    /// `available`: the shells installed here (`/etc/shells`).
+    Shell { chosen: Option<String>, login: String, available: Vec<String> },
     Error { message: String },
 }
 

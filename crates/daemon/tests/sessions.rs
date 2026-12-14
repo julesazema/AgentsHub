@@ -540,3 +540,28 @@ async fn unknown_request_gets_an_error_and_the_connection_stays() {
     assert_eq!(replies[1], (10, Reply::Sessions { sessions: vec![] }));
     d.stop().await;
 }
+
+#[tokio::test]
+async fn shell_sessions_start_the_chosen_shell() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let chosen = |r: Reply| match r {
+        Reply::Shell { chosen, .. } => chosen,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert_eq!(chosen(client.request(Request::Shell { set: None }).await.unwrap()), None);
+    assert!(client.request(Request::Shell { set: Some("/nonexistent/fish".into()) }).await.is_err());
+    let set = client.request(Request::Shell { set: Some("/bin/sh".into()) }).await.unwrap();
+    assert_eq!(chosen(set), Some("/bin/sh".into()));
+
+    // No command: the chosen shell, which also finds itself in $SHELL.
+    let s = client.create(LaunchSpec::new(AgentKind::Custom, d.dir.path())).await.unwrap();
+    assert_eq!(s.argv, ["/bin/sh"]);
+    client.attach(s.id, 80, 24, false).await.unwrap();
+    client.send_input(s.id, Bytes::from_static(b"echo \"S=$SHELL\"\r")).await.unwrap();
+    w.until_output(s.id, "S=/bin/sh").await;
+
+    let reset = client.request(Request::Shell { set: Some(String::new()) }).await.unwrap();
+    assert_eq!(chosen(reset), None);
+    d.stop().await;
+}

@@ -107,6 +107,8 @@ command = ["htop"]
 TERM = "xterm-256color"
 ```
 
+A `custom` profile with no command starts a shell: your login shell (`$SHELL`), or the one chosen in Settings → Shell, which is saved in `~/.config/agentshub/settings.toml` (`shell = "/usr/bin/fish"`).
+
 claude sessions report their status through per-session hooks (`claude --settings`); your own Claude settings are never modified. Other agents use output heuristics.
 
 ## Layout

@@ -18,6 +18,7 @@ import type {
   Request,
   SessionId,
   SessionInfo,
+  ShellSetting,
   WorktreeAction,
   WorktreeInfo,
 } from "./protocol";
@@ -138,6 +139,13 @@ export async function agyHooks(enable: boolean | null): Promise<{ installed: boo
   const reply = await request({ method: "agy_hooks", params: { enable } });
   if (reply.kind !== "integration") throw new Error("unexpected reply to agy_hooks");
   return { installed: reply.installed, path: reply.path };
+}
+
+/** Queries (set = null) or chooses the shell of shell sessions ("" for the login shell). */
+export async function shellSetting(set: string | null): Promise<ShellSetting> {
+  const reply = await request({ method: "shell", params: { set } });
+  if (reply.kind !== "shell") throw new Error("unexpected reply to shell");
+  return { chosen: reply.chosen, login: reply.login, available: reply.available };
 }
 
 /** The git repository around `path`, or null. */

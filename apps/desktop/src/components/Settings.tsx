@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { agyHooks, getSettings, setSettings, usage } from "../daemon";
-import { AGENT_LABEL, type AgentKind, type AppSettings } from "../protocol";
+import { agyHooks, getSettings, setSettings, shellSetting, usage } from "../daemon";
+import { AGENT_LABEL, type AgentKind, type AppSettings, type ShellSetting } from "../protocol";
 import { useApp } from "../store";
 import { checkForUpdate, offerUpdate } from "../updates";
 import { Modal } from "./Modal";
@@ -27,6 +27,86 @@ function Toggle({
         {hint && <span className="toggle-hint">{hint}</span>}
       </span>
     </label>
+  );
+}
+
+/** The shell of shell sessions, kept by the daemon (so `ahub new shell` uses it too). */
+function ShellPicker() {
+  const [shell, setShell] = useState<ShellSetting | null>(null);
+  // Typing a path of one's own ("Other…"), before it is applied.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    shellSetting(null)
+      .then((s) => {
+        setShell(s);
+        if (s.chosen && !s.available.includes(s.chosen)) setDraft(s.chosen);
+      })
+      .catch((e) => setError(String(e)));
+  }, []);
+
+  const choose = async (value: string) => {
+    setError(null);
+    try {
+      setShell(await shellSetting(value));
+      return true;
+    } catch (e) {
+      setError(String(e));
+      return false;
+    }
+  };
+
+  if (!shell) return error ? <div className="form-error">{error}</div> : null;
+  const selected = draft !== null ? "other" : (shell.chosen ?? "");
+  const applyDraft = () => {
+    const value = draft?.trim() ?? "";
+    if (!value) setDraft(null);
+    else if (value !== shell.chosen) choose(value);
+  };
+
+  return (
+    <>
+      <label className="field">
+        <span>Shell sessions start</span>
+        <select
+          value={selected}
+          onChange={(e) => {
+            const value = e.target.value;
+            if (value === "other") {
+              setDraft(shell.chosen ?? "");
+            } else {
+              setDraft(null);
+              choose(value);
+            }
+          }}
+        >
+          <option value="">Your login shell ({shell.login})</option>
+          {shell.available.map((path) => (
+            <option key={path} value={path}>
+              {path}
+            </option>
+          ))}
+          <option value="other">Other…</option>
+        </select>
+      </label>
+      {draft !== null && (
+        <input
+          value={draft}
+          placeholder="A path, or a command found in PATH"
+          spellCheck={false}
+          autoFocus={!shell.chosen}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={applyDraft}
+          onKeyDown={(e) => e.key === "Enter" && applyDraft()}
+        />
+      )}
+      {error && <div className="form-error">{error}</div>}
+      <p className="muted small">
+        For new shell sessions and profiles with no command, in the app and with <code>ahub new shell</code>. Agents are
+        not affected.
+      </p>
+    </>
   );
 }
 
@@ -111,6 +191,10 @@ export function Settings() {
               A command such as <code>code -g</code> or <code>gnome-text-editor</code>; the file's path is added at the end, or
               where you write <code>{"{file}"}</code>.
             </p>
+          </section>
+          <section>
+            <h3>Shell</h3>
+            <ShellPicker />
           </section>
           <section>
             <h3>Desktop notifications</h3>

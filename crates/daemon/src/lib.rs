@@ -12,6 +12,7 @@ pub mod profiles;
 pub mod recent;
 pub mod ring;
 pub mod session;
+pub mod shell;
 pub mod status;
 pub mod usage;
 pub mod worktrees;
