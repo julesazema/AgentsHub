@@ -164,7 +164,47 @@ export type Request =
   | { method: "list_dir"; params: { path: string } }
   | { method: "git_changes"; params: { path: string } }
   | { method: "usage" }
-  | { method: "shell"; params: { set: string | null } };
+  | { method: "shell"; params: { set: string | null } }
+  | { method: "remote"; params: RemoteAction };
+
+/** Remote access (phone, other computers): a change, or just `status`. */
+export type RemoteAction =
+  | { action: "status" }
+  | { action: "enable"; port?: number | null }
+  | { action: "disable" }
+  | { action: "pair" }
+  | { action: "revoke"; device: string }
+  | { action: "publish" }
+  | { action: "unpublish" };
+
+export interface RemoteDevice {
+  id: string;
+  name: string;
+  paired_ms: number;
+  last_seen_ms: number | null;
+  /** Connections open right now. */
+  connections: number;
+}
+
+export interface TailscaleInfo {
+  installed: boolean;
+  running: boolean;
+  dns_name: string | null;
+  /** HTTPS certificates on for the tailnet (needed to publish). */
+  https: boolean;
+  /** Where `tailscale serve` publishes remote access. */
+  url: string | null;
+  error: string | null;
+}
+
+export interface RemoteStatus {
+  enabled: boolean;
+  port: number;
+  error: string | null;
+  devices: RemoteDevice[];
+  pairing: { code: string; expires_ms: number } | null;
+  tailscale: TailscaleInfo;
+}
 
 export type Reply =
   | { kind: "ok" }
@@ -182,6 +222,7 @@ export type Reply =
   | { kind: "git_changes"; root: string | null; changes: FileChange[] }
   | { kind: "usage"; agents: AgentUsage[] }
   | { kind: "shell"; chosen: string | null; login: string; available: string[] }
+  | { kind: "remote"; remote: RemoteStatus }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =

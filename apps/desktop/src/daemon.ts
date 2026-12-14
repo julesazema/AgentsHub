@@ -16,6 +16,8 @@ import type {
   LaunchSpec,
   Profile,
   RecentDir,
+  RemoteAction,
+  RemoteStatus,
   RepoInfo,
   Reply,
   Request,
@@ -125,6 +127,14 @@ export async function saveProfiles(profiles: Profile[]): Promise<Profile[]> {
 }
 
 /** Each installed agent's tokens and plan limits. Throws with a daemon too old to know. */
+/** Remote access: runs `action` (`status` changes nothing), then says where it stands. */
+export async function remoteAccess(action: RemoteAction): Promise<RemoteStatus> {
+  const reply = await request({ method: "remote", params: action });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "remote") throw new Error("unexpected reply");
+  return reply.remote;
+}
+
 export async function usage(): Promise<AgentUsage[]> {
   const reply = await request({ method: "usage" });
   if (reply.kind === "error") throw new Error(reply.message);

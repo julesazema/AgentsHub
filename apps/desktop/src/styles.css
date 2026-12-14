@@ -2618,3 +2618,59 @@ button svg {
 .pairing-card button.primary {
   padding: 9px;
 }
+
+/* Settings → Remote access */
+.settings-item .small-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+}
+.remote-url {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 12.5px;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.remote-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--border);
+  vertical-align: 1px;
+}
+.remote-dot.on {
+  background: var(--idle);
+}
+.remote-pairing {
+  justify-content: flex-start;
+  gap: 18px;
+}
+.remote-qr {
+  flex-shrink: 0;
+  width: 148px;
+  height: 148px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #fff; /* scanners need dark on light, whatever the theme */
+}
+.remote-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.remote-pairing-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.remote-code {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  user-select: text;
+}

@@ -13,7 +13,7 @@
 //! Tokens are only stored hashed (SHA-256), in `remote.json` (0600). A revoked
 //! device's connections close at once.
 
-use crate::{conn, fsutil::write_atomic, hub::Hub, now_ms, Config};
+use crate::{conn, fsutil::write_atomic, hub::Hub, now_ms, tailscale, Config};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
     Frame, PairingCode, RemoteAction, RemoteDevice, RemoteStatus,
@@ -66,6 +66,9 @@ struct Saved {
     port: Option<u16>,
     #[serde(default)]
     devices: Vec<SavedDevice>,
+    /// Published on the tailnet by us (`tailscale serve`), to undo when turned off.
+    #[serde(default)]
+    published: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -89,6 +92,8 @@ struct Inner {
     pairing: Option<(String, u64)>,
     wrong_codes: u32,
     connections: HashMap<String, u32>,
+    /// Why publishing on Tailscale failed, the last time.
+    tailscale_error: Option<String>,
 }
 
 pub struct Remote {
@@ -133,11 +138,76 @@ impl Remote {
         let _ = self.closing.send(EVERYONE.into());
     }
 
+    /// Runs `action`, then reports the state. Blocks (it may call the tailscale CLI).
     pub fn action(hub: &Arc<Hub>, action: RemoteAction) -> Result<RemoteStatus> {
+        let remote = &hub.remote;
+        match action {
+            RemoteAction::Publish => remote.publish()?,
+            RemoteAction::Unpublish => remote.unpublish(),
+            RemoteAction::Disable => {
+                remote.unpublish();
+                Self::change(hub, RemoteAction::Disable)?;
+                remote.inner.lock().unwrap().tailscale_error = None;
+            }
+            other => Self::change(hub, other)?,
+        }
+        let mut status = status(&remote.inner.lock().unwrap());
+        status.tailscale = tailscale::info(status.port);
+        status.tailscale.error = remote.inner.lock().unwrap().tailscale_error.clone();
+        Ok(status)
+    }
+
+    /// Publishes remote access on the tailnet (it must be on and listening).
+    fn publish(&self) -> Result<()> {
+        let port = {
+            let inner = self.inner.lock().unwrap();
+            match inner.bound {
+                Some(port) => port,
+                None => bail!("Turn remote access on first."),
+            }
+        };
+        let result = tailscale::publish(port);
+        let mut inner = self.inner.lock().unwrap();
+        match result {
+            Ok(url) => {
+                info!(%url, "remote access published on the tailnet");
+                inner.tailscale_error = None;
+                inner.saved.published = true;
+            }
+            Err(e) => {
+                warn!("tailscale serve failed: {e}");
+                inner.tailscale_error = Some(e);
+            }
+        }
+        self.save(&inner.saved);
+        Ok(())
+    }
+
+    fn unpublish(&self) {
+        let port = {
+            let inner = self.inner.lock().unwrap();
+            if !inner.saved.published {
+                return;
+            }
+            inner.bound.or(inner.saved.port).unwrap_or(DEFAULT_PORT)
+        };
+        let result = tailscale::unpublish(port);
+        let mut inner = self.inner.lock().unwrap();
+        match result {
+            Ok(()) => {
+                inner.saved.published = false;
+                inner.tailscale_error = None;
+                self.save(&inner.saved);
+            }
+            Err(e) => inner.tailscale_error = Some(e),
+        }
+    }
+
+    fn change(hub: &Arc<Hub>, action: RemoteAction) -> Result<()> {
         let remote = &hub.remote;
         let mut inner = remote.inner.lock().unwrap();
         match action {
-            RemoteAction::Status => {}
+            RemoteAction::Status | RemoteAction::Publish | RemoteAction::Unpublish => {}
             RemoteAction::Enable { port } => {
                 let port = port.or(inner.saved.port).unwrap_or(DEFAULT_PORT);
                 let restart = inner.server.is_none() || inner.saved.port != Some(port);
@@ -178,7 +248,7 @@ impl Remote {
                 info!(%device, "remote device revoked");
             }
         }
-        Ok(status(&inner))
+        Ok(())
     }
 
     /// Trades a pairing code for a new device's token.
@@ -254,6 +324,7 @@ fn status(inner: &Inner) -> RemoteStatus {
             .as_ref()
             .filter(|(_, expires)| *expires > now_ms())
             .map(|(code, expires)| PairingCode { code: format_code(code), expires_ms: *expires }),
+        tailscale: Default::default(),
     }
 }
 

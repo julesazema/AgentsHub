@@ -15,6 +15,7 @@ pub mod ring;
 pub mod session;
 pub mod shell;
 pub mod status;
+pub mod tailscale;
 pub mod usage;
 pub mod worktrees;
 

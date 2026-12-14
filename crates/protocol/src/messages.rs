@@ -493,6 +493,10 @@ pub enum RemoteAction {
     Pair,
     /// Forget a device: its token stops working and its connections close.
     Revoke { device: String },
+    /// Have Tailscale publish remote access on the tailnet (`tailscale serve`, HTTPS).
+    Publish,
+    /// Stop publishing it (other `tailscale serve` settings are kept).
+    Unpublish,
 }
 
 /// Remote access, as the desktop app shows it.
@@ -508,6 +512,27 @@ pub struct RemoteStatus {
     /// The current pairing code, until it is used or expires.
     #[serde(default)]
     pub pairing: Option<PairingCode>,
+    #[serde(default)]
+    pub tailscale: TailscaleInfo,
+}
+
+/// Tailscale on this computer, as remote access needs it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TailscaleInfo {
+    pub installed: bool,
+    /// Connected to its tailnet.
+    pub running: bool,
+    /// This computer's name on the tailnet (`laptop.tail1234.ts.net`).
+    #[serde(default)]
+    pub dns_name: Option<String>,
+    /// HTTPS certificates are on for the tailnet (needed by `tailscale serve`).
+    pub https: bool,
+    /// Where `tailscale serve` publishes remote access, once it does.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// Why publishing failed, the last time.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

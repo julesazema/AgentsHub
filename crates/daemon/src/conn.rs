@@ -189,7 +189,8 @@ fn is_slow(request: &Request) -> bool {
         | Request::ListConversations { .. }
         | Request::ListDir { .. }
         | Request::GitChanges { .. }
-        | Request::Usage => true,
+        | Request::Usage
+        | Request::Remote { .. } => true,
         _ => false,
     }
 }

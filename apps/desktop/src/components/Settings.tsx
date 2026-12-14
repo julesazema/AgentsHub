@@ -1,4 +1,4 @@
-import { AppWindow, Bell, Check, Gauge, Palette, Plug, RefreshCw, SquareTerminal, type LucideIcon } from "lucide-react";
+import { AppWindow, Bell, Gauge, Palette, Plug, RefreshCw, Smartphone, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { agyHooks, getSettings, setSettings, shellSetting, usage } from "../daemon";
 import { AGENT_LABEL, type AgentKind, type AppSettings, type ShellSetting } from "../protocol";
@@ -6,6 +6,8 @@ import { IS_DESKTOP } from "../platform";
 import { useApp } from "../store";
 import { checkForUpdate, offerUpdate } from "../updates";
 import { Modal } from "./Modal";
+import { RemoteAccess } from "./RemoteAccess";
+import { CheckRow, Group, ItemText } from "./SettingsParts";
 import { SelectionStylePicker, TabStylePicker, ThemePicker } from "./ThemePicker";
 
 const ALL_SECTIONS = [
@@ -14,6 +16,7 @@ const ALL_SECTIONS = [
   { id: "files", name: IS_DESKTOP ? "Files & shell" : "Shell", icon: SquareTerminal },
   { id: "window", name: "Window", icon: AppWindow },
   { id: "usage", name: "Usage", icon: Gauge },
+  { id: "remote", name: "Remote access", icon: Smartphone },
   { id: "updates", name: "Updates", icon: RefreshCw },
   { id: "agy", name: "agy", icon: Plug },
 ] as const satisfies readonly { id: string; name: string; icon: LucideIcon }[];
@@ -23,53 +26,6 @@ const SECTIONS = ALL_SECTIONS.filter((x) => IS_DESKTOP || ["appearance", "files"
 
 // Reopening Settings shows the section last looked at.
 let lastSection: SectionId = "appearance";
-
-/** A setting on or off: a row of a card, the box drawn in the theme's colors. */
-function CheckRow({
-  label,
-  hint,
-  checked,
-  disabled,
-  nested,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  checked: boolean;
-  disabled?: boolean;
-  nested?: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <label className={`settings-item check-item${nested ? " nested" : ""}${disabled ? " disabled" : ""}`}>
-      <span className="checkbox">
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-        <Check size={11} strokeWidth={3.5} />
-      </span>
-      <ItemText label={label} hint={hint} />
-    </label>
-  );
-}
-
-function ItemText({ label, hint }: { label: ReactNode; hint?: ReactNode }) {
-  return (
-    <span className="settings-item-text">
-      <span>{label}</span>
-      {hint && <span className="settings-item-hint">{hint}</span>}
-    </span>
-  );
-}
-
-/** A titled group of rows in a card, with an optional note under it. */
-function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="settings-group">
-      {title && <div className="settings-group-title">{title}</div>}
-      <div className="settings-card">{children}</div>
-      {note && <p className="settings-note">{note}</p>}
-    </div>
-  );
-}
 
 /** The shell of shell sessions, kept by the daemon (so `ahub new shell` uses it too). */
 function ShellPicker() {
@@ -369,6 +325,8 @@ export function Settings() {
             </div>
           </Group>
         );
+      case "remote":
+        return <RemoteAccess />;
       case "agy":
         return (
           <Group

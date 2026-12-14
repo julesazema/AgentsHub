@@ -66,6 +66,10 @@ enum RemoteCmd {
     Pair,
     /// Forget a device (by id, from `ahub remote status`)
     Revoke { device: String },
+    /// Publish it on your tailnet with HTTPS (`tailscale serve`)
+    Publish,
+    /// Stop publishing it on the tailnet
+    Unpublish,
 }
 
 #[derive(Parser)]
@@ -698,6 +702,8 @@ async fn remote_cmd(client: &Client, cmd: RemoteCmd) -> Result<()> {
         RemoteCmd::Off => RemoteAction::Disable,
         RemoteCmd::Pair => RemoteAction::Pair,
         RemoteCmd::Revoke { device } => RemoteAction::Revoke { device },
+        RemoteCmd::Publish => RemoteAction::Publish,
+        RemoteCmd::Unpublish => RemoteAction::Unpublish,
     };
     let status = match client.request(Request::Remote { action }).await? {
         Reply::Remote { remote } => remote,
@@ -709,7 +715,22 @@ async fn remote_cmd(client: &Client, cmd: RemoteCmd) -> Result<()> {
     } else if let Some(error) = &status.error {
         println!("remote access: on, but not listening: {error}");
     } else {
-        println!("remote access: on, http://127.0.0.1:{} (publish it with `tailscale serve --bg {}`)", status.port, status.port);
+        println!("remote access: on, http://127.0.0.1:{}", status.port);
+    }
+    let ts = &status.tailscale;
+    if !ts.installed {
+        println!("tailscale: not installed (https://tailscale.com/download)");
+    } else if !ts.running {
+        println!("tailscale: not connected (run `tailscale up`)");
+    } else if let Some(url) = &ts.url {
+        println!("tailscale: published at {url}");
+    } else if !ts.https {
+        println!("tailscale: connected; turn on HTTPS certificates (admin console → DNS) to publish");
+    } else {
+        println!("tailscale: connected as {}; `ahub remote publish` to publish", ts.dns_name.as_deref().unwrap_or("?"));
+    }
+    if let Some(error) = &ts.error {
+        println!("tailscale error: {error}");
     }
     if let Some(pairing) = &status.pairing {
         let minutes = pairing.expires_ms.saturating_sub(now_ms()).div_ceil(60_000);

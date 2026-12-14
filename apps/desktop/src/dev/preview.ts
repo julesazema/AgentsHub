@@ -270,6 +270,35 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       return { kind: "repo", repo: null };
     case "shell":
       return { kind: "shell", chosen: null, login: "/bin/bash", available: ["/bin/bash", "/usr/bin/zsh", "/usr/bin/fish"] };
+    case "remote": {
+      // &remote=off|missing|down|nohttps|ready|published (default) ; &pairing=1 shows a code.
+      const r = params.get("remote") ?? "published";
+      const now = Date.now();
+      return {
+        kind: "remote",
+        remote: {
+          enabled: r !== "off",
+          port: 7458,
+          error: null,
+          pairing: params.get("pairing") ? { code: "K7QM-4XTD", expires_ms: now + 9.5 * 60_000 } : null,
+          devices:
+            r === "published"
+              ? [
+                  { id: "a1", name: "iPhone · Safari", paired_ms: now - 3 * 86400_000, last_seen_ms: now, connections: 1 },
+                  { id: "b2", name: "Linux · Firefox", paired_ms: now - 9 * 86400_000, last_seen_ms: now - 5 * 3600_000, connections: 0 },
+                ]
+              : [],
+          tailscale: {
+            installed: r !== "missing",
+            running: !["missing", "down"].includes(r),
+            dns_name: "laptop.tail1234.ts.net",
+            https: r !== "nohttps",
+            url: r === "published" ? "https://laptop.tail1234.ts.net" : null,
+            error: null,
+          },
+        },
+      };
+    }
     case "agy_hooks":
       return { kind: "integration", installed: true, path: "~/.gemini/config/hooks.json" };
     case "create":
