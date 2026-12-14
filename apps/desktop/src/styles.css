@@ -720,23 +720,60 @@ button.danger-link:disabled {
 .tab-settings:hover {
   color: var(--text);
 }
+/* Settings: sections listed on the left, one shown at a time. */
+.modal.settings-modal {
+  width: min(880px, 94vw);
+}
 .settings {
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  height: min(560px, 66vh);
+  margin: 0 -20px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 2px;
+  padding: 12px 10px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
 }
-.settings section {
+.settings-nav button {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.settings h3 {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 7px;
+  background: none;
   color: var(--muted);
+  text-align: left;
+}
+.settings-nav button:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.settings-nav button.selected {
+  background: linear-gradient(90deg, var(--accent-soft), transparent 90%);
+  color: var(--text);
+  font-weight: 600;
+}
+.settings-nav button.selected svg {
+  color: var(--accent);
+}
+.settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+}
+.settings-pane > h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
 }
 .settings p {
   margin: 0;
@@ -745,17 +782,125 @@ button.danger-link:disabled {
 .settings code {
   font-size: 11px;
 }
-.settings-indent {
+.settings-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-left: 24px;
+  gap: 8px;
 }
-.settings-row {
+.settings-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.settings-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 10px 14px;
+}
+.settings-item + .settings-item {
+  border-top: 1px solid var(--border);
+}
+.settings-item.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.settings-item-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.settings-item-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.settings-note {
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* A checkbox row: the whole row toggles it. */
+.check-item {
+  justify-content: flex-start;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.check-item:hover {
+  background: var(--panel-2);
+}
+.check-item.nested {
+  padding-left: 40px;
+}
+.check-item.disabled {
+  cursor: default;
+  background: none;
+}
+.check-item.disabled > * {
+  opacity: 0.45;
+}
+.checkbox {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.checkbox input {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: inherit;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.check-item:not(.disabled):hover .checkbox input:not(:checked) {
+  border-color: var(--muted);
+}
+.checkbox input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.checkbox input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.checkbox svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--accent-fg);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 0.12s,
+    transform 0.12s;
+}
+.checkbox input:checked + svg {
+  opacity: 1;
+  transform: none;
 }
 .toggle {
   display: flex;

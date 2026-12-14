@@ -1,5 +1,5 @@
 // Design preview: runs the real UI in a plain browser against a fake daemon.
-// Open /preview.html?view=home|tabs|split[&dialog=conversations|history|palette|launcher].
+// Open /preview.html?view=home|tabs|split[&dialog=conversations|history|palette|launcher|settings[&section=Usage]].
 import type { Conversation, HistoryEvent, Profile, RecentDir, SessionInfo, WorktreeInfo } from "../protocol";
 
 const params = new URLSearchParams(location.search);
@@ -268,6 +268,8 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       return { kind: "history", events: history };
     case "repo_info":
       return { kind: "repo", repo: null };
+    case "shell":
+      return { kind: "shell", chosen: null, login: "/bin/bash", available: ["/bin/bash", "/usr/bin/zsh", "/usr/bin/fish"] };
     case "agy_hooks":
       return { kind: "integration", installed: true, path: "~/.gemini/config/hooks.json" };
     case "create":
@@ -385,4 +387,11 @@ if (dialog) {
     if (dialog === "shortcuts") useApp.setState({ shortcutsOpen: true });
     if (dialog === "settings") useApp.setState({ settingsOpen: true });
   }, 300);
+  // &section=Notifications: open Settings on that section.
+  const section = params.get("section");
+  if (section)
+    setTimeout(() => {
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>(".settings-nav button")];
+      buttons.find((b) => b.textContent === section)?.click();
+    }, 500);
 }

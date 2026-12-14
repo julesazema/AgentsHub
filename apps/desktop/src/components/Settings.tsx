@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { AppWindow, Bell, Check, Gauge, Palette, Plug, RefreshCw, SquareTerminal, type LucideIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { agyHooks, getSettings, setSettings, shellSetting, usage } from "../daemon";
 import { AGENT_LABEL, type AgentKind, type AppSettings, type ShellSetting } from "../protocol";
 import { useApp } from "../store";
@@ -6,27 +7,64 @@ import { checkForUpdate, offerUpdate } from "../updates";
 import { Modal } from "./Modal";
 import { SelectionStylePicker, TabStylePicker, ThemePicker } from "./ThemePicker";
 
-function Toggle({
+const SECTIONS = [
+  { id: "appearance", name: "Appearance", icon: Palette },
+  { id: "notifications", name: "Notifications", icon: Bell },
+  { id: "files", name: "Files & shell", icon: SquareTerminal },
+  { id: "window", name: "Window", icon: AppWindow },
+  { id: "usage", name: "Usage", icon: Gauge },
+  { id: "updates", name: "Updates", icon: RefreshCw },
+  { id: "agy", name: "agy", icon: Plug },
+] as const satisfies readonly { id: string; name: string; icon: LucideIcon }[];
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+// Reopening Settings shows the section last looked at.
+let lastSection: SectionId = "appearance";
+
+/** A setting on or off: a row of a card, the box drawn in the theme's colors. */
+function CheckRow({
   label,
   hint,
   checked,
   disabled,
+  nested,
   onChange,
 }: {
   label: string;
   hint?: string;
   checked: boolean;
   disabled?: boolean;
+  nested?: boolean;
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className={`toggle${disabled ? " disabled" : ""}`}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <span>
-        {label}
-        {hint && <span className="toggle-hint">{hint}</span>}
+    <label className={`settings-item check-item${nested ? " nested" : ""}${disabled ? " disabled" : ""}`}>
+      <span className="checkbox">
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <Check size={11} strokeWidth={3.5} />
       </span>
+      <ItemText label={label} hint={hint} />
     </label>
+  );
+}
+
+function ItemText({ label, hint }: { label: ReactNode; hint?: ReactNode }) {
+  return (
+    <span className="settings-item-text">
+      <span>{label}</span>
+      {hint && <span className="settings-item-hint">{hint}</span>}
+    </span>
+  );
+}
+
+/** A titled group of rows in a card, with an optional note under it. */
+function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="settings-group">
+      {title && <div className="settings-group-title">{title}</div>}
+      <div className="settings-card">{children}</div>
+      {note && <p className="settings-note">{note}</p>}
+    </div>
   );
 }
 
@@ -57,7 +95,7 @@ function ShellPicker() {
     }
   };
 
-  if (!shell) return error ? <div className="form-error">{error}</div> : null;
+  if (!shell) return error ? <div className="settings-item"><div className="form-error">{error}</div></div> : null;
   const selected = draft !== null ? "other" : (shell.chosen ?? "");
   const applyDraft = () => {
     const value = draft?.trim() ?? "";
@@ -66,30 +104,37 @@ function ShellPicker() {
   };
 
   return (
-    <>
-      <label className="field">
-        <span>Shell sessions start</span>
-        <select
-          value={selected}
-          onChange={(e) => {
-            const value = e.target.value;
-            if (value === "other") {
-              setDraft(shell.chosen ?? "");
-            } else {
-              setDraft(null);
-              choose(value);
-            }
-          }}
-        >
-          <option value="">Your login shell ({shell.login})</option>
-          {shell.available.map((path) => (
-            <option key={path} value={path}>
-              {path}
-            </option>
-          ))}
-          <option value="other">Other…</option>
-        </select>
-      </label>
+    <div className="settings-item stacked">
+      <ItemText
+        label="Shell sessions start"
+        hint={
+          <>
+            For new shell sessions and profiles with no command, in the app and with <code>ahub new shell</code>. Agents
+            are not affected.
+          </>
+        }
+      />
+      <select
+        value={selected}
+        aria-label="Shell sessions start"
+        onChange={(e) => {
+          const value = e.target.value;
+          if (value === "other") {
+            setDraft(shell.chosen ?? "");
+          } else {
+            setDraft(null);
+            choose(value);
+          }
+        }}
+      >
+        <option value="">Your login shell ({shell.login})</option>
+        {shell.available.map((path) => (
+          <option key={path} value={path}>
+            {path}
+          </option>
+        ))}
+        <option value="other">Other…</option>
+      </select>
       {draft !== null && (
         <input
           value={draft}
@@ -102,11 +147,7 @@ function ShellPicker() {
         />
       )}
       {error && <div className="form-error">{error}</div>}
-      <p className="muted small">
-        For new shell sessions and profiles with no command, in the app and with <code>ahub new shell</code>. Agents are
-        not affected.
-      </p>
-    </>
+    </div>
   );
 }
 
@@ -118,6 +159,7 @@ export function Settings() {
   const [installed, setInstalled] = useState<AgentKind[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
+  const [section, setSection] = useState<SectionId>(lastSection);
   const close = () => useApp.setState({ settingsOpen: false });
 
   const checkNow = async () => {
@@ -164,141 +206,201 @@ export function Settings() {
     setBusy(false);
   };
 
-  return (
-    <Modal title="Settings" onClose={close} wide>
-      {settings && (
-        <div className="settings">
-          <section>
-            <h3>Appearance</h3>
-            <ThemePicker />
-            <p className="muted small">Tabs</p>
-            <TabStylePicker />
-            <p className="muted small">Sidebar: the session in view</p>
-            <SelectionStylePicker />
-          </section>
-          <section>
-            <h3>Files</h3>
-            <label className="field">
-              <span>Open files with</span>
-              <input
-                value={settings.editor}
-                placeholder="The default app for each file"
-                spellCheck={false}
-                onChange={(e) => change({ editor: e.target.value })}
-              />
-            </label>
-            <p className="muted small">
-              A command such as <code>code -g</code> or <code>gnome-text-editor</code>; the file's path is added at the end, or
-              where you write <code>{"{file}"}</code>.
-            </p>
-          </section>
-          <section>
-            <h3>Shell</h3>
-            <ShellPicker />
-          </section>
-          <section>
-            <h3>Desktop notifications</h3>
-            <Toggle label="Show notifications" checked={settings.notifications} onChange={(v) => change({ notifications: v })} />
-            <div className="settings-indent">
-              <Toggle
-                label="When an agent waits for you"
-                hint="permission prompts, questions"
-                checked={settings.notify_waiting}
-                disabled={!settings.notifications}
-                onChange={(v) => change({ notify_waiting: v })}
-              />
-              <Toggle
-                label="When an agent finishes its turn"
-                checked={settings.notify_finished}
-                disabled={!settings.notifications}
-                onChange={(v) => change({ notify_finished: v })}
-              />
-              <Toggle
-                label="When a session exits with an error"
-                checked={settings.notify_crashed}
-                disabled={!settings.notifications}
-                onChange={(v) => change({ notify_crashed: v })}
-              />
-            </div>
-            <p className="muted small">Not shown for the tab you are looking at. Click a notification to open its session.</p>
-          </section>
+  const show = (id: SectionId) => {
+    lastSection = id;
+    setSection(id);
+  };
+  const current = SECTIONS.find((x) => x.id === section)!;
 
-          <section>
-            <h3>Window</h3>
-            <Toggle
+  const pane = (): ReactNode => {
+    if (!settings) return null;
+    switch (section) {
+      case "appearance":
+        return (
+          <>
+            <div className="settings-group">
+              <div className="settings-group-title">Theme</div>
+              <ThemePicker />
+            </div>
+            <div className="settings-group">
+              <div className="settings-group-title">Tabs</div>
+              <TabStylePicker />
+            </div>
+            <div className="settings-group">
+              <div className="settings-group-title">Sidebar: the session in view</div>
+              <SelectionStylePicker />
+            </div>
+          </>
+        );
+      case "notifications":
+        return (
+          <Group note="Not shown for the tab you are looking at. Click a notification to open its session.">
+            <CheckRow
+              label="Show desktop notifications"
+              checked={settings.notifications}
+              onChange={(v) => change({ notifications: v })}
+            />
+            <CheckRow
+              nested
+              label="When an agent waits for you"
+              hint="permission prompts, questions"
+              checked={settings.notify_waiting}
+              disabled={!settings.notifications}
+              onChange={(v) => change({ notify_waiting: v })}
+            />
+            <CheckRow
+              nested
+              label="When an agent finishes its turn"
+              checked={settings.notify_finished}
+              disabled={!settings.notifications}
+              onChange={(v) => change({ notify_finished: v })}
+            />
+            <CheckRow
+              nested
+              label="When a session exits with an error"
+              checked={settings.notify_crashed}
+              disabled={!settings.notifications}
+              onChange={(v) => change({ notify_crashed: v })}
+            />
+          </Group>
+        );
+      case "files":
+        return (
+          <>
+            <Group title="Files">
+              <div className="settings-item stacked">
+                <ItemText
+                  label="Open files with"
+                  hint={
+                    <>
+                      A command such as <code>code -g</code> or <code>gnome-text-editor</code>; the file's path is added
+                      at the end, or where you write <code>{"{file}"}</code>.
+                    </>
+                  }
+                />
+                <input
+                  value={settings.editor}
+                  aria-label="Open files with"
+                  placeholder="The default app for each file"
+                  spellCheck={false}
+                  onChange={(e) => change({ editor: e.target.value })}
+                />
+              </div>
+            </Group>
+            <Group title="Shell">
+              <ShellPicker />
+            </Group>
+          </>
+        );
+      case "window":
+        return (
+          <Group>
+            <CheckRow
               label="Closing the window keeps AgentsHub in the tray"
               hint="sessions always keep running in the daemon either way"
               checked={settings.close_to_tray}
               onChange={(v) => change({ close_to_tray: v })}
             />
-          </section>
-
-          <section>
-            <h3>Usage in the sidebar</h3>
-            <p className="muted small">
-              Tokens counted from each agent's own logs (today and the last 7 days), and Claude's plan limits (the same
-              as <code>/usage</code>, read with the account claude is signed in with). The gauge button at the bottom of
-              the sidebar shows or hides them; choose the agents here.
-            </p>
+          </Group>
+        );
+      case "usage":
+        return (
+          <Group
+            title="Agents shown in the sidebar"
+            note={
+              <>
+                Tokens counted from each agent's own logs (today and the last 7 days), and Claude's plan limits (the same
+                as <code>/usage</code>, read with the account claude is signed in with). The gauge button at the bottom
+                of the sidebar shows or hides them.
+              </>
+            }
+          >
             {installed === null ? null : installed.length === 0 ? (
-              <p className="muted small">No agent found (claude, agy).</p>
+              <div className="settings-item muted">No agent found (claude, agy).</div>
             ) : (
-              <div className="settings-indent">
-                {installed.map((agent) => (
-                  <Toggle
-                    key={agent}
-                    label={AGENT_LABEL[agent]}
-                    checked={!settings.usage_hidden.includes(agent)}
-                    onChange={(v) => {
-                      const usage_hidden = v
-                        ? settings.usage_hidden.filter((a) => a !== agent)
-                        : [...settings.usage_hidden, agent];
-                      change({ usage_hidden });
-                      useApp.setState({ usageHidden: usage_hidden });
-                    }}
-                  />
-                ))}
-              </div>
+              installed.map((agent) => (
+                <CheckRow
+                  key={agent}
+                  label={AGENT_LABEL[agent]}
+                  checked={!settings.usage_hidden.includes(agent)}
+                  onChange={(v) => {
+                    const usage_hidden = v
+                      ? settings.usage_hidden.filter((a) => a !== agent)
+                      : [...settings.usage_hidden, agent];
+                    change({ usage_hidden });
+                    useApp.setState({ usageHidden: usage_hidden });
+                  }}
+                />
+              ))
             )}
-          </section>
-
-          <section>
-            <h3>Updates</h3>
-            <Toggle
+          </Group>
+        );
+      case "updates":
+        return (
+          <Group>
+            <CheckRow
               label="Check for new versions"
               hint="at startup and every 6 hours, from the GitHub releases"
               checked={settings.check_updates}
               onChange={(v) => change({ check_updates: v })}
             />
-            <div className="settings-row">
-              <span className="muted small">{checked ?? ""}</span>
+            <div className="settings-item">
+              <ItemText label={checked ?? "Look for a new version right away"} />
               <button disabled={checking} onClick={checkNow}>
                 {checking ? "Checking…" : "Check now"}
               </button>
             </div>
-          </section>
-
-          <section>
-            <h3>agy status</h3>
-            <p className="muted small">
-              Without a hook, agy's status is guessed from its output. The hook reports turns precisely and lets
-              AgentsHub resume agy conversations. agy only reads hooks from a global file, so this adds an
-              <code> agentshub </code> entry to <code>{agy?.path ?? "~/.gemini/config/hooks.json"}</code> (your
-              other hooks are kept, and the file is backed up first). It does nothing in agy sessions not started by
-              AgentsHub.
-            </p>
+          </Group>
+        );
+      case "agy":
+        return (
+          <Group
+            title="Status hook"
+            note={
+              <>
+                Without a hook, agy's status is guessed from its output. The hook reports turns precisely and lets
+                AgentsHub resume agy conversations. agy only reads hooks from a global file, so this adds an
+                <code> agentshub </code> entry to <code>{agy?.path ?? "~/.gemini/config/hooks.json"}</code> (your other
+                hooks are kept, and the file is backed up first). It does nothing in agy sessions not started by
+                AgentsHub.
+              </>
+            }
+          >
             {agy && (
-              <div className="settings-row">
-                <span>{agy.installed ? "Hook installed" : "Hook not installed"}</span>
+              <div className="settings-item">
+                <ItemText label={agy.installed ? "Hook installed" : "Hook not installed"} />
                 <button disabled={busy} onClick={() => toggleAgy(!agy.installed)}>
                   {agy.installed ? "Remove hook" : "Install hook"}
                 </button>
               </div>
             )}
-          </section>
+          </Group>
+        );
+    }
+  };
+
+  return (
+    <Modal title="Settings" onClose={close} wide className="settings-modal">
+      <div className="settings">
+        <nav className="settings-nav" aria-label="Settings sections">
+          {SECTIONS.map(({ id, name, icon: Icon }) => (
+            <button
+              key={id}
+              className={id === section ? "selected" : undefined}
+              aria-current={id === section ? "page" : undefined}
+              onClick={() => show(id)}
+            >
+              <Icon size={15} />
+              {name}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-pane">
+          <h3>{current.name}</h3>
+          {pane()}
+          {error && <div className="form-error">{error}</div>}
         </div>
-      )}
-      {error && <div className="form-error">{error}</div>}
+      </div>
       <div className="modal-actions">
         <button className="primary" onClick={close}>
           Done
