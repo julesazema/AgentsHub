@@ -1,6 +1,7 @@
 // Release builds on Windows would otherwise open a console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod arch_update;
 mod bridge;
 mod install;
 mod notices;

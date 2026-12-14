@@ -49,9 +49,9 @@ function notesExcerpt(notes: string | null): string {
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.sh | sh";
 
 /**
- * Arch: pacman updates the package, with the user's password, so the install
- * script runs in a terminal tab. Once it succeeds, the tab closes and the app
- * offers to restart; if it fails, the tab stays open to show why.
+ * Arch, the fallback: the install script runs in a terminal tab, where pacman
+ * asks for the password. Once it succeeds, the tab closes and the app offers to
+ * restart; if it fails, the tab stays open to show why.
  */
 async function updateInTerminal(info: UpdateInfo) {
   const session = await launch({
@@ -80,26 +80,15 @@ async function updateInTerminal(info: UpdateInfo) {
   });
 }
 
-/** Asks before installing (on Arch, in a terminal tab). */
+/** Asks before installing. */
 export function offerUpdate(info: UpdateInfo) {
   const notes = notesExcerpt(info.notes);
-  if (info.kind === "aur") {
-    useApp.setState({
-      confirm: {
-        title: `Update AgentsHub to ${info.version}?`,
-        body: `The update runs in a new terminal tab, with your AUR helper or makepkg: type your password there when asked. Your sessions keep running in the daemon.${notes}`,
-        confirmLabel: "Update in a terminal",
-        onConfirm: () => {
-          updateInTerminal(info).catch((e) => useApp.setState({ toast: `Update failed: ${e}` }));
-        },
-      },
-    });
-    return;
-  }
   const how =
-    info.kind === "deb"
-      ? "The new package is installed with your password (pkexec), then AgentsHub restarts."
-      : "AgentsHub downloads it, checks its signature and restarts.";
+    info.kind === "appimage"
+      ? "AgentsHub downloads it, checks its signature and restarts."
+      : info.kind === "aur"
+        ? "AgentsHub downloads it, checks its signature, builds the package and installs it with pacman (asks for your password), then restarts."
+        : "The new package is installed with your password (pkexec), then AgentsHub restarts.";
   useApp.setState({
     confirm: {
       title: `Update AgentsHub to ${info.version}?`,
@@ -107,7 +96,29 @@ export function offerUpdate(info: UpdateInfo) {
       confirmLabel: "Update and restart",
       onConfirm: () => {
         useApp.setState({ toast: `Downloading AgentsHub ${info.version}…` });
-        invoke("install_update").catch((e) => useApp.setState({ toast: `Update failed: ${e}` }));
+        invoke("install_update").catch((e) => {
+          if (e === "cancelled") {
+            useApp.setState({ toast: "Update cancelled." });
+          } else if (info.kind === "aur") {
+            offerTerminal(info, String(e));
+          } else {
+            useApp.setState({ toast: `Update failed: ${e}` });
+          }
+        });
+      },
+    },
+  });
+}
+
+/** Arch, when the update could not be installed from the app: the install script, in a terminal tab. */
+function offerTerminal(info: UpdateInfo, error: string) {
+  useApp.setState({
+    confirm: {
+      title: "Update in a terminal instead?",
+      body: `AgentsHub could not install ${info.version} by itself: ${error}\n\nThe install script can run in a new terminal tab, with your AUR helper or makepkg: type your password there when asked.`,
+      confirmLabel: "Update in a terminal",
+      onConfirm: () => {
+        updateInTerminal(info).catch((e) => useApp.setState({ toast: `Update failed: ${e}` }));
       },
     },
   });

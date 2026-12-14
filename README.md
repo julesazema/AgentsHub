@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.s
 
 That's all: AgentsHub then appears in your applications menu. The command works on Ubuntu, Debian, Arch, Fedora and the others, and asks for your password when it installs a system package.
 
-**Updates**: the app tells you when a new version is out ("Update to …" in the status bar) and installs it in one click. On Arch it runs the install command in a terminal tab, where you type your password (pacman updates the package), then offers to restart.
+**Updates**: the app tells you when a new version is out ("Update to …" in the status bar) and installs it in one click. On Arch it rebuilds the package from the signed release and installs it with pacman, after asking for your password; if that cannot work (no polkit agent, for one), it offers to run the install command in a terminal tab instead.
 
 You also need the agents themselves ([Claude Code](https://docs.anthropic.com/en/docs/claude-code), agy) and `git`.
 

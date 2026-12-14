@@ -5,9 +5,10 @@
 //! - .deb (Ubuntu, Debian): the new package is installed with `pkexec dpkg -i`,
 //!   which asks for the user's password.
 //! - Arch: the package repackages the .deb, but dpkg must not touch it; pacman
-//!   updates it. The app runs the install script in a terminal tab (it uses the
-//!   AUR helper when the package is on the AUR, else makepkg), where the user
-//!   types their password, then offers `restart_app`.
+//!   updates it. The app rebuilds the package from the signed .deb with makepkg
+//!   and installs it with `pkexec pacman -U` (see arch_update.rs). If that
+//!   fails, the frontend offers to run the install script in a terminal tab
+//!   instead (AUR helper or makepkg), then `restart_app`.
 //! - Development build: no updates.
 //!
 //! After the app restarts, the daemon still runs the old version until the user
@@ -16,6 +17,7 @@
 use serde::Serialize;
 use std::{path::Path, sync::Mutex};
 use tauri::{utils::config::BundleType, AppHandle, State};
+use crate::arch_update;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 #[derive(Default)]
@@ -95,12 +97,27 @@ pub fn restart_app(app: AppHandle) {
 }
 
 /// Downloads, checks the signature, installs, then restarts the app (not the daemon).
+/// Fails with "cancelled" when the user dismissed the password prompt.
 #[tauri::command]
 pub async fn install_update(app: AppHandle, updates: State<'_, Updates>) -> Result<(), String> {
-    if !matches!(install_kind(), InstallKind::Appimage | InstallKind::Deb) {
-        return Err("This copy of AgentsHub is updated by its package manager.".into());
+    let kind = install_kind();
+    if kind == InstallKind::Dev {
+        return Err("Development builds are not updated.".into());
     }
     let update = updates.0.lock().unwrap().clone().ok_or("No update to install; check again.")?;
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    if kind == InstallKind::Aur {
+        // The .deb: the updater picks the release's file for a .deb install.
+        let deb = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+        let version = update.version.clone();
+        tauri::async_runtime::spawn_blocking(move || arch_update::install(&version, &deb))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|failure| match failure {
+                arch_update::Failure::Cancelled => "cancelled".to_string(),
+                arch_update::Failure::Failed(message) => message,
+            })?;
+    } else {
+        update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    }
     app.restart();
 }
