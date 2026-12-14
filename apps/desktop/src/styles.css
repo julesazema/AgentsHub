@@ -1132,8 +1132,14 @@ button svg {
   color: var(--accent);
 }
 .project-head .icon-button {
-  margin-left: auto;
   visibility: hidden;
+}
+/* Only the first button takes the free space: both sit together at the right. */
+.project-head .project-name + .icon-button {
+  margin-left: auto;
+}
+.project-head .icon-button + .icon-button {
+  margin-left: -5px;
 }
 .project-head:hover .icon-button {
   visibility: visible;
