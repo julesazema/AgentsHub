@@ -5,7 +5,7 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "cargo build -p agentshubd -p ahub && npm run dev",
     "beforeBuildCommand": "npm run build && cargo build --release -p agentshubd -p ahub"
   },
   "app": {
