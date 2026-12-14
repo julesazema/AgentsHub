@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, FolderOpen, GitBranch, History, ListTree, Play, Plus, Square, X } from "lucide-react";
+import { ArrowRight, FolderGit2, FolderOpen, GitBranch, History, ListTree, Play, Plus, Square, X } from "lucide-react";
 import { closeSession, launch, quickLaunch, resumeConversation, revealFolder } from "../actions";
 import { listConversations, listWorktrees, recentDirs } from "../daemon";
 import { ago, baseName, duration, tildePath, useNow } from "../format";
 import { allSessions } from "../layout";
 import { AGENT_LABEL, profileSpec, type Conversation, type RecentDir, type SessionInfo, type WorktreeInfo } from "../protocol";
-import { needsYou, stateLine } from "../sessionText";
+import { byProject, needsYou, projectOf, stateLine } from "../sessionText";
 import { useApp } from "../store";
-import { StatusDot, statusLabel } from "./StatusDot";
+import { StatusDot } from "./StatusDot";
 import { worktreeSummary } from "./Worktrees";
 
 /** Overview: what needs you, every session, and ways to start. */
@@ -37,6 +37,10 @@ export function Home() {
   const working = ordered.filter((s) => s.status === "working").length;
   const pendingWorktrees = worktrees.filter((w) => w.exists && w.sessions.length === 0 && (w.changes > 0 || w.ahead > 0));
   const otherConvs = (convs ?? []).filter((c) => !c.open_in).slice(0, 6);
+  // The other sessions, by project as in the sidebar.
+  const groups = byProject(tabs, sessions)
+    .map((g) => ({ ...g, sessions: g.sessions.filter((s) => !needsYou(s)) }))
+    .filter((g) => g.sessions.length > 0);
 
   return (
     <div className="home">
@@ -71,7 +75,7 @@ export function Home() {
             <h2>Needs you</h2>
             <div className="card-grid">
               {urgent.map((info) => (
-                <SessionCard key={info.id} info={info} now={now} />
+                <SessionCard key={info.id} info={info} now={now} showProject />
               ))}
             </div>
           </section>
@@ -80,14 +84,28 @@ export function Home() {
         {ordered.length > 0 && (
           <section>
             <h2>Sessions</h2>
-            <div className="card-grid">
-              {ordered
-                .filter((s) => !needsYou(s))
-                .map((info) => (
-                  <SessionCard key={info.id} info={info} now={now} />
-                ))}
-            </div>
-            {ordered.every(needsYou) && <p className="muted small">All of them are above.</p>}
+            {groups.map((g) => (
+              <div className="project-block" key={g.path}>
+                <div className="project-head">
+                  <FolderGit2 size={14} className="muted" />
+                  <span className="strong">{baseName(g.path)}</span>
+                  <span className="muted small">{tildePath(g.path)}</span>
+                  <button
+                    className="project-add"
+                    title={`New session in ${tildePath(g.path)}`}
+                    onClick={() => useApp.setState({ launcherOpen: true, launcherPreset: { cwd: g.path } })}
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+                <div className="card-grid">
+                  {g.sessions.map((info) => (
+                    <SessionCard key={info.id} info={info} now={now} />
+                  ))}
+                </div>
+              </div>
+            ))}
+            {groups.length === 0 && <p className="muted small">All of them are above.</p>}
           </section>
         )}
 
@@ -188,46 +206,48 @@ export function Home() {
   );
 }
 
-function SessionCard({ info, now }: { info: SessionInfo; now: number }) {
-  const project = info.project ?? info.cwd;
+/** A session: what it is doing, the last thing asked of it; actions show on hover. */
+function SessionCard({ info, now, showProject = false }: { info: SessionInfo; now: number; showProject?: boolean }) {
+  const project = projectOf(info);
+  const exited = info.status === "exited";
   const classes = ["session-card", info.status, needsYou(info) && "needs-you"].filter(Boolean).join(" ");
+  const open = () => useApp.getState().activate(info.id);
   return (
-    <div className={classes} onClick={() => useApp.getState().activate(info.id)} role="button" tabIndex={0}>
+    <div
+      className={classes}
+      onClick={open}
+      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open()}
+      role="button"
+      tabIndex={0}
+    >
       <div className="card-top">
         <StatusDot status={info.status} attention={info.attention} />
         <span className="card-name">{info.name}</span>
-        <span className={`card-status ${info.status}${info.attention ? " attention" : ""}`}>{statusLabel(info.status)}</span>
+        <span className="card-age" title="Running for">
+          {duration(now - info.created_at_ms)}
+        </span>
+        <div className="card-actions" onClick={(e) => e.stopPropagation()}>
+          <button className="card-action" title="Activity" onClick={() => useApp.setState({ historyFor: info.id })}>
+            <ListTree size={13} />
+          </button>
+          <button className="card-action" title={`Open ${tildePath(info.cwd)} in the file manager`} onClick={() => revealFolder(info.cwd)}>
+            <FolderOpen size={13} />
+          </button>
+          <button className="card-action" title={exited ? "Close" : "Stop"} onClick={() => closeSession(info.id)}>
+            {exited ? <X size={14} /> : <Square size={11} />}
+          </button>
+        </div>
       </div>
-      <div className="card-meta muted small">
-        <span title={project}>{baseName(project)}</span>
-        {info.worktree && (
-          <>
-            {" · "}
-            <span className="branch-chip">⎇ {info.worktree.branch}</span>
-          </>
-        )}
-        {" · "}
-        {AGENT_LABEL[info.agent]} · up {duration(now - info.created_at_ms)}
-      </div>
-      <div className={`card-state${info.status === "waiting" ? " waiting" : ""}`}>{stateLine(info, now)}</div>
+      <div className={`card-state ${info.status}${info.attention ? " attention" : ""}`}>{stateLine(info, now)}</div>
       {info.last_prompt && (
         <div className="card-prompt" title={info.last_prompt}>
-          “{info.last_prompt}”
+          {info.last_prompt}
         </div>
       )}
-      <div className="card-actions" onClick={(e) => e.stopPropagation()}>
-        <button className="chip" onClick={() => useApp.getState().activate(info.id)}>
-          Open
-        </button>
-        <button className="chip" onClick={() => useApp.setState({ historyFor: info.id })}>
-          <ListTree size={11} /> Activity
-        </button>
-        <button className="chip" onClick={() => revealFolder(info.cwd)} title={`Open ${info.cwd} in the file manager`}>
-          <FolderOpen size={11} /> Folder
-        </button>
-        <button className="chip" onClick={() => closeSession(info.id)} title={info.status === "exited" ? "Close" : "Stop"}>
-          {info.status === "exited" ? <X size={11} /> : <Square size={10} />} {info.status === "exited" ? "Close" : "Stop"}
-        </button>
+      <div className="card-foot">
+        <span className={`agent-badge ${info.agent}`}>{AGENT_LABEL[info.agent]}</span>
+        {showProject && <span title={project}>{baseName(project)}</span>}
+        {info.worktree && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
       </div>
     </div>
   );

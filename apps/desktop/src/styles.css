@@ -1536,34 +1536,84 @@ button svg {
 .home-tip {
   text-align: center;
 }
+/* Sessions on Home, by project. */
+.project-block + .project-block {
+  margin-top: 18px;
+}
+.project-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+.project-head svg {
+  align-self: center;
+  flex: none;
+}
+.project-head .small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-add {
+  align-self: center;
+  display: inline-flex;
+  margin-left: auto;
+  padding: 3px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  opacity: 0;
+}
+.project-head:hover .project-add,
+.project-add:focus-visible {
+  opacity: 1;
+}
+.project-add:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
 }
 .session-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 5px;
+  min-width: 0;
+  padding: 11px 13px 10px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
   cursor: pointer;
-  transition: border-color 0.12s, transform 0.12s;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
 }
 .session-card:hover {
   border-color: var(--border-strong);
   background: var(--raised);
-  transform: translateY(-1px);
+}
+.session-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* A session that needs you: tinted in the waiting color. */
+.session-card.needs-you {
+  border-color: color-mix(in srgb, var(--waiting) 45%, var(--border));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--waiting) 7%, var(--panel)), var(--panel) 70%);
 }
 .session-card.exited {
-  opacity: 0.65;
+  opacity: 0.6;
 }
 .card-top {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 22px;
 }
 .card-name {
   flex: 1;
@@ -1573,33 +1623,86 @@ button svg {
   white-space: nowrap;
   font-weight: 600;
 }
-.card-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.card-age {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
-.card-meta .branch-chip {
-  margin: 0;
+/* The actions take the place of the age on hover (and on keyboard focus). */
+.card-actions {
+  display: none;
+  flex: none;
+  gap: 2px;
+  margin: -3px -6px -3px 0;
+}
+.session-card:hover .card-age,
+.session-card:focus-within .card-age {
+  display: none;
+}
+.session-card:hover .card-actions,
+.session-card:focus-within .card-actions {
+  display: flex;
+}
+.card-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+.card-action:hover {
+  background: var(--panel-2);
+  color: var(--text);
 }
 .card-state {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.card-state.waiting {
-  color: var(--waiting);
-}
-.card-prompt {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-style: italic;
+  font-size: 12.5px;
   color: var(--muted);
 }
-.card-actions {
+.card-state.working {
+  color: var(--working);
+}
+.card-state.waiting,
+.card-state.attention {
+  color: var(--waiting);
+}
+/* The last prompt, on up to two lines. */
+.card-prompt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.card-foot {
   display: flex;
-  gap: 6px;
-  margin-top: 4px;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.card-foot > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-foot .branch-chip {
+  margin: 0;
 }
 .chips {
   display: flex;
@@ -2047,27 +2150,6 @@ button svg {
 }
 .modal-backdrop {
   padding-top: 8vh;
-}
-.session-card {
-  border-radius: 12px;
-}
-/* Cards stay neutral; the status label is a pill in the status color. */
-.card-status {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.card-status.working {
-  background: color-mix(in srgb, var(--working) 16%, transparent);
-  color: var(--working);
-}
-.card-status.waiting,
-.card-status.attention {
-  background: color-mix(in srgb, var(--waiting) 18%, transparent);
-  color: var(--waiting);
 }
 .home-header h1 {
   letter-spacing: -0.01em;
