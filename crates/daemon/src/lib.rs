@@ -128,6 +128,10 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     let hub = hub::Hub::new(cfg.clone());
     let ticker = tokio::spawn(status::run_ticker(hub.clone()));
     let saver = tokio::spawn(persist::run(hub.clone()));
+    // Count tokens now (the first pass reads every recent transcript), so the
+    // app's first usage request is answered at once.
+    let warm = hub.clone();
+    tokio::task::spawn_blocking(move || warm.usage.lock().unwrap().warm(&warm.cfg));
 
     tokio::pin!(shutdown);
     loop {

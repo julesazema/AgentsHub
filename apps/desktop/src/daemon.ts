@@ -103,9 +103,10 @@ export async function saveProfiles(profiles: Profile[]): Promise<Profile[]> {
   return reply.profiles;
 }
 
-/** Each installed agent's tokens and plan limits; [] from a daemon too old to know. */
+/** Each installed agent's tokens and plan limits. Throws with a daemon too old to know. */
 export async function usage(): Promise<AgentUsage[]> {
   const reply = await request({ method: "usage" });
+  if (reply.kind === "error") throw new Error(reply.message);
   return reply.kind === "usage" ? reply.agents : [];
 }
 

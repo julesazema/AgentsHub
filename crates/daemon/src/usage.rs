@@ -37,6 +37,13 @@ pub struct Tracker {
 }
 
 impl Tracker {
+    /// Reads the agents' logs ahead of the first report (no network).
+    pub fn warm(&mut self, cfg: &Config) {
+        let week_start = now_ms().saturating_sub(WEEK_MS);
+        self.claude.scan(&cfg.claude_dir.join("projects"), week_start);
+        self.agy.scan(&cfg.agy_dir.join("conversations"), week_start);
+    }
+
     /// Usage of each agent that is installed (found on PATH or has a data folder).
     pub fn report(&mut self, cfg: &Config) -> Vec<AgentUsage> {
         let now = now_ms();

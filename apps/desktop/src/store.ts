@@ -14,7 +14,7 @@ import {
   type Tab,
 } from "./layout";
 import type { UpdateInfo } from "./updates";
-import type { AgentKind } from "./protocol";
+import type { AgentKind, AgentUsage } from "./protocol";
 import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
 import { tabProject } from "./sessionText";
 
@@ -45,6 +45,10 @@ interface AppState {
   usageHidden: AgentKind[] | null;
   /** The sidebar's usage block is shown (its gauge button); on by default. */
   usageOpen: boolean;
+  /** Last usage from the daemon (kept while the block is hidden); null until the first answer. */
+  usage: AgentUsage[] | null;
+  /** Why usage could not be read (e.g. a daemon from before usage existed). */
+  usageError: string | null;
   connectionError: string | null;
   /** A short message shown at the bottom for a few seconds. */
   toast: string | null;
@@ -200,6 +204,8 @@ export const useApp = create<AppState>((set, get) => ({
   appVersion: null,
   update: null,
   usageHidden: null,
+  usage: null,
+  usageError: null,
   usageOpen: localStorage.getItem(USAGE_OPEN_KEY) !== "0",
   connectionError: null,
   toast: null,

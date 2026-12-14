@@ -1,9 +1,9 @@
 // Bottom of the sidebar: tokens used by each installed agent, and Claude's plan limits.
 // Which agents appear is set in Settings → Usage.
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { getSettings, usage } from "../daemon";
 import { useNow } from "../format";
-import { AGENT_LABEL, type AgentKind, type AgentUsage, type LimitWindow, type TokenCounts } from "../protocol";
+import { AGENT_LABEL, type AgentUsage, type LimitWindow, type TokenCounts } from "../protocol";
 import { useApp } from "../store";
 import "./UsagePanel.css";
 
@@ -48,23 +48,15 @@ function useUsageHidden() {
   return hidden;
 }
 
-/** Shown while the sidebar's gauge button is on (the default). */
-export function UsagePanel() {
-  const hidden = useUsageHidden();
-  const open = useApp((s) => s.usageOpen);
-  return open && hidden !== null ? <UsageBlocks hidden={hidden} /> : null;
-}
-
-function UsageBlocks({ hidden }: { hidden: AgentKind[] }) {
+/** Keeps `usage` in the store fresh: now, every minute, on focus and on reconnection. */
+function useUsageRefresh() {
   const epoch = useApp((s) => s.epoch);
-  const [agents, setAgents] = useState<AgentUsage[]>([]);
-
   useEffect(() => {
     let live = true;
     const load = () =>
       usage()
-        .then((a) => live && setAgents(a))
-        .catch(() => {});
+        .then((agents) => live && useApp.setState({ usage: agents, usageError: null }))
+        .catch((e) => live && useApp.setState({ usage: [], usageError: String(e) }));
     load();
     const timer = window.setInterval(load, REFRESH_MS);
     window.addEventListener("focus", load);
@@ -74,7 +66,32 @@ function UsageBlocks({ hidden }: { hidden: AgentKind[] }) {
       window.removeEventListener("focus", load);
     };
   }, [epoch]);
+}
 
+/** Shown while the sidebar's gauge button is on (the default). */
+export function UsagePanel() {
+  const hidden = useUsageHidden();
+  const open = useApp((s) => s.usageOpen);
+  const agents = useApp((s) => s.usage);
+  const error = useApp((s) => s.usageError);
+  useUsageRefresh();
+  if (!open || hidden === null) return null;
+  if (error) {
+    return (
+      <div className="usage">
+        <span className="usage-loading" title={error}>
+          {error.includes("unknown variant") ? "Restart the daemon to see usage (it predates it)." : "Usage unavailable."}
+        </span>
+      </div>
+    );
+  }
+  if (agents === null) {
+    return (
+      <div className="usage">
+        <span className="usage-loading">Counting tokens…</span>
+      </div>
+    );
+  }
   const shown = agents.filter((a) => !hidden.includes(a.agent));
   if (shown.length === 0) return null;
   return (

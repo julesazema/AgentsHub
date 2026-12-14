@@ -76,3 +76,6 @@
   color: var(--accent);
   background: var(--accent-soft);
 }
+.usage-loading {
+  font-style: italic;
+}
