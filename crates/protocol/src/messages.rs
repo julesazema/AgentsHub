@@ -470,6 +470,62 @@ pub enum Request {
         #[serde(default)]
         set: Option<String>,
     },
+    /// Remote access (phone, other computers): its state, or a change to it.
+    /// Only from this computer's own clients, never over remote access itself.
+    Remote {
+        #[serde(flatten)]
+        action: RemoteAction,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum RemoteAction {
+    Status,
+    /// Listen for remote clients, on `127.0.0.1` (Tailscale publishes it on the
+    /// tailnet). `port: None` keeps the last one, or the default.
+    Enable {
+        #[serde(default)]
+        port: Option<u16>,
+    },
+    Disable,
+    /// A one-time code for a new device (replaces any earlier one).
+    Pair,
+    /// Forget a device: its token stops working and its connections close.
+    Revoke { device: String },
+}
+
+/// Remote access, as the desktop app shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteStatus {
+    pub enabled: bool,
+    /// The port it listens on (or will, once enabled).
+    pub port: u16,
+    /// Why it is not listening although enabled (port taken…).
+    #[serde(default)]
+    pub error: Option<String>,
+    pub devices: Vec<RemoteDevice>,
+    /// The current pairing code, until it is used or expires.
+    #[serde(default)]
+    pub pairing: Option<PairingCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteDevice {
+    pub id: String,
+    pub name: String,
+    pub paired_ms: u64,
+    #[serde(default)]
+    pub last_seen_ms: Option<u64>,
+    /// Connections open right now.
+    #[serde(default)]
+    pub connections: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PairingCode {
+    pub code: String,
+    pub expires_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -502,6 +558,7 @@ pub enum Reply {
     /// `chosen: None`: shell sessions start `login`, the login shell.
     /// `available`: the shells installed here (`/etc/shells`).
     Shell { chosen: Option<String>, login: String, available: Vec<String> },
+    Remote { remote: RemoteStatus },
     Error { message: String },
 }
 

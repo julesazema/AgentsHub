@@ -7,13 +7,16 @@ license.workspace = true
 [dependencies]
 agentshub-protocol = { version = "0.1.0", path = "../protocol" }
 anyhow = "1.0.105"
+axum = { version = "0.8.9", features = ["ws"] }
 bytes = "1.12.2"
+futures-util = "0.3.34"
 libc = "0.2.191"
 memchr = "2.8.4"
 portable-pty = "0.9.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha2 = "0.11.3"
 tokio = { version = "1.54.2", features = ["full"] }
 toml = "1.2.3"
 tracing = "0.1.44"
@@ -22,4 +25,6 @@ ureq = { version = "3.6.0", features = ["json"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
 [dev-dependencies]
+futures-util = "0.3.34"
 tempfile = "3.27.0"
+tokio-tungstenite = "0.30.0"

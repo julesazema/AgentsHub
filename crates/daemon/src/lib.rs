@@ -10,6 +10,7 @@ pub mod integrations;
 mod persist;
 pub mod profiles;
 pub mod recent;
+pub mod remote;
 pub mod ring;
 pub mod session;
 pub mod shell;
@@ -127,6 +128,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     info!(socket = %cfg.socket.display(), version = env!("CARGO_PKG_VERSION"), "agentshubd listening");
 
     let hub = hub::Hub::new(cfg.clone());
+    remote::Remote::start(&hub);
     let ticker = tokio::spawn(status::run_ticker(hub.clone()));
     let saver = tokio::spawn(persist::run(hub.clone()));
     // Count tokens now (the first pass reads every recent transcript), so the
@@ -149,6 +151,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     info!("shutting down");
     ticker.abort();
     saver.abort();
+    hub.remote.stop();
     hub.shutdown();
     let _ = std::fs::remove_file(&cfg.socket);
     drop(lock);

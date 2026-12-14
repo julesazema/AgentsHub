@@ -1,0 +1,441 @@
+//! Remote access: the daemon's sessions from a phone or another computer.
+//!
+//! Off by default. Once enabled, an HTTP server listens on `127.0.0.1` only;
+//! Tailscale (`tailscale serve`) publishes it on the user's tailnet with HTTPS.
+//! - `POST /api/pair` trades a one-time pairing code (made by the desktop app,
+//!   shown as a QR code) for a device token.
+//! - `GET /ws` is a WebSocket: its first message is `{"token": "…"}`, then each
+//!   binary message is one protocol frame (`Frame::encode_body`), exactly as on
+//!   the Unix socket, served by the same handler (`conn`).
+//!
+//! Tokens are only stored hashed (SHA-256), in `remote.json` (0600). A revoked
+//! device's connections close at once.
+
+use crate::{conn, fsutil::write_atomic, hub::Hub, now_ms, Config};
+use agentshub_protocol::{
+    frame::{read_frame, write_frame},
+    Frame, PairingCode, RemoteAction, RemoteDevice, RemoteStatus,
+};
+use anyhow::{bail, Context, Result};
+use axum::{
+    extract::{
+        ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
+        State,
+    },
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    io::Read,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{sync::broadcast, task::JoinHandle};
+use tracing::{info, warn};
+
+pub const DEFAULT_PORT: u16 = 7458;
+/// How long a pairing code stays valid.
+const PAIRING_TTL_MS: u64 = 10 * 60 * 1000;
+/// Wrong codes tried before the current one is thrown away.
+const PAIRING_TRIES: u32 = 10;
+/// Time a new WebSocket has to send its token.
+const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+/// Pairing codes: no 0/O, 1/I/L, easy to read aloud and type.
+const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+/// Close codes sent to remote clients.
+const CLOSE_UNAUTHORIZED: u16 = 4401;
+const CLOSE_REVOKED: u16 = 4403;
+/// Sent on `closing` when remote access is turned off: every connection closes.
+const EVERYONE: &str = "*";
+
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default)]
+    devices: Vec<SavedDevice>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct SavedDevice {
+    id: String,
+    name: String,
+    /// SHA-256 of the token, in hex.
+    token_sha256: String,
+    paired_ms: u64,
+    #[serde(default)]
+    last_seen_ms: Option<u64>,
+}
+
+#[derive(Default)]
+struct Inner {
+    saved: Saved,
+    server: Option<JoinHandle<()>>,
+    /// The port actually bound (differs from the saved one when that was 0).
+    bound: Option<u16>,
+    error: Option<String>,
+    pairing: Option<(String, u64)>,
+    wrong_codes: u32,
+    connections: HashMap<String, u32>,
+}
+
+pub struct Remote {
+    file: PathBuf,
+    inner: Mutex<Inner>,
+    /// Device ids whose connections must close (`EVERYONE` for all).
+    closing: broadcast::Sender<String>,
+}
+
+impl Remote {
+    pub fn load(cfg: &Config) -> Self {
+        let file = cfg.state_dir.join("remote.json");
+        let saved = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Self { file, inner: Mutex::new(Inner { saved, ..Default::default() }), closing: broadcast::channel(16).0 }
+    }
+
+    fn save(&self, saved: &Saved) {
+        let write = || -> Result<()> {
+            write_atomic(&self.file, &serde_json::to_vec_pretty(saved)?)?;
+            std::fs::set_permissions(&self.file, std::fs::Permissions::from_mode(0o600))?;
+            Ok(())
+        };
+        if let Err(e) = write() {
+            warn!("could not save remote access settings: {e:#}");
+        }
+    }
+
+    /// At daemon start: listens again if remote access was on.
+    pub fn start(hub: &Arc<Hub>) {
+        let mut inner = hub.remote.inner.lock().unwrap();
+        if inner.saved.enabled {
+            listen(hub, &mut inner);
+        }
+    }
+
+    pub fn stop(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(server) = inner.server.take() {
+            server.abort();
+        }
+        inner.bound = None;
+        let _ = self.closing.send(EVERYONE.into());
+    }
+
+    pub fn action(hub: &Arc<Hub>, action: RemoteAction) -> Result<RemoteStatus> {
+        let remote = &hub.remote;
+        let mut inner = remote.inner.lock().unwrap();
+        match action {
+            RemoteAction::Status => {}
+            RemoteAction::Enable { port } => {
+                let port = port.or(inner.saved.port).unwrap_or(DEFAULT_PORT);
+                let restart = inner.server.is_none() || inner.saved.port != Some(port);
+                inner.saved.enabled = true;
+                inner.saved.port = Some(port);
+                remote.save(&inner.saved);
+                if restart {
+                    if let Some(server) = inner.server.take() {
+                        server.abort();
+                    }
+                    listen(hub, &mut inner);
+                }
+            }
+            RemoteAction::Disable => {
+                inner.saved.enabled = false;
+                remote.save(&inner.saved);
+                if let Some(server) = inner.server.take() {
+                    server.abort();
+                }
+                inner.bound = None;
+                inner.error = None;
+                inner.pairing = None;
+                let _ = remote.closing.send(EVERYONE.into());
+                info!("remote access off");
+            }
+            RemoteAction::Pair => {
+                inner.pairing = Some((pairing_code()?, now_ms() + PAIRING_TTL_MS));
+                inner.wrong_codes = 0;
+            }
+            RemoteAction::Revoke { device } => {
+                let before = inner.saved.devices.len();
+                inner.saved.devices.retain(|d| d.id != device);
+                if inner.saved.devices.len() == before {
+                    bail!("no device {device}");
+                }
+                remote.save(&inner.saved);
+                let _ = remote.closing.send(device.clone());
+                info!(%device, "remote device revoked");
+            }
+        }
+        Ok(status(&inner))
+    }
+
+    /// Trades a pairing code for a new device's token.
+    fn pair(&self, code: &str, name: &str) -> Result<(String, String), &'static str> {
+        let mut inner = self.inner.lock().unwrap();
+        let wanted = normalize_code(code);
+        match &inner.pairing {
+            Some((current, expires)) if *expires > now_ms() && !wanted.is_empty() && *current == wanted => {}
+            Some(_) => {
+                inner.wrong_codes += 1;
+                if inner.wrong_codes >= PAIRING_TRIES {
+                    inner.pairing = None;
+                }
+                return Err("This pairing code is wrong or has expired: make a new one in AgentsHub.");
+            }
+            None => return Err("No pairing code is open: make one in AgentsHub (Settings → Remote access)."),
+        }
+        inner.pairing = None;
+        let token = random_hex(32).map_err(|_| "Could not make a token.")?;
+        let id = random_hex(8).map_err(|_| "Could not make a token.")?;
+        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(60).collect();
+        inner.saved.devices.push(SavedDevice {
+            id: id.clone(),
+            name: if name.is_empty() { "Device".into() } else { name },
+            token_sha256: sha256_hex(&token),
+            paired_ms: now_ms(),
+            last_seen_ms: None,
+        });
+        self.save(&inner.saved);
+        info!(device = %id, "remote device paired");
+        Ok((token, id))
+    }
+
+    /// The device a token belongs to; records that it was seen.
+    fn authenticate(&self, token: &str) -> Option<(String, String)> {
+        let hash = sha256_hex(token);
+        let mut inner = self.inner.lock().unwrap();
+        let device = inner.saved.devices.iter_mut().find(|d| d.token_sha256 == hash)?;
+        device.last_seen_ms = Some(now_ms());
+        let found = (device.id.clone(), device.name.clone());
+        let saved = std::mem::take(&mut inner.saved);
+        self.save(&saved);
+        inner.saved = saved;
+        Some(found)
+    }
+
+    fn connected(&self, device: &str, delta: i32) {
+        let mut inner = self.inner.lock().unwrap();
+        let count = inner.connections.entry(device.to_string()).or_default();
+        *count = count.saturating_add_signed(delta);
+    }
+}
+
+fn status(inner: &Inner) -> RemoteStatus {
+    RemoteStatus {
+        enabled: inner.saved.enabled,
+        port: inner.bound.or(inner.saved.port).unwrap_or(DEFAULT_PORT),
+        error: inner.error.clone(),
+        devices: inner
+            .saved
+            .devices
+            .iter()
+            .map(|d| RemoteDevice {
+                id: d.id.clone(),
+                name: d.name.clone(),
+                paired_ms: d.paired_ms,
+                last_seen_ms: d.last_seen_ms,
+                connections: inner.connections.get(&d.id).copied().unwrap_or(0),
+            })
+            .collect(),
+        pairing: inner
+            .pairing
+            .as_ref()
+            .filter(|(_, expires)| *expires > now_ms())
+            .map(|(code, expires)| PairingCode { code: format_code(code), expires_ms: *expires }),
+    }
+}
+
+/// Binds the port and serves; on failure, keeps the reason for the status.
+fn listen(hub: &Arc<Hub>, inner: &mut Inner) {
+    let port = inner.saved.port.unwrap_or(DEFAULT_PORT);
+    let bound = std::net::TcpListener::bind(("127.0.0.1", port)).and_then(|l| {
+        l.set_nonblocking(true)?;
+        let port = l.local_addr()?.port();
+        Ok((tokio::net::TcpListener::from_std(l)?, port))
+    });
+    match bound {
+        Ok((listener, port)) => {
+            info!(port, "remote access listening on 127.0.0.1");
+            inner.bound = Some(port);
+            inner.error = None;
+            let app = router(hub.clone());
+            inner.server = Some(tokio::spawn(async move {
+                if let Err(e) = axum::serve(listener, app).await {
+                    warn!("remote access server stopped: {e}");
+                }
+            }));
+        }
+        Err(e) => {
+            warn!(port, "remote access cannot listen: {e}");
+            inner.bound = None;
+            inner.error = Some(format!("Cannot listen on port {port}: {e}"));
+        }
+    }
+}
+
+fn router(hub: Arc<Hub>) -> Router {
+    Router::new()
+        .route("/", get(|| async { "AgentsHub remote access" }))
+        .route("/api/pair", post(pair_handler))
+        .route("/ws", get(ws_handler))
+        .with_state(hub)
+}
+
+#[derive(Deserialize)]
+struct PairRequest {
+    code: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Serialize)]
+struct Paired {
+    token: String,
+    device: String,
+}
+
+async fn pair_handler(State(hub): State<Arc<Hub>>, Json(req): Json<PairRequest>) -> Response {
+    match hub.remote.pair(&req.code, &req.name) {
+        Ok((token, device)) => Json(Paired { token, device }).into_response(),
+        Err(message) => (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": message }))).into_response(),
+    }
+}
+
+async fn ws_handler(State(hub): State<Arc<Hub>>, ws: WebSocketUpgrade) -> Response {
+    ws.max_message_size(agentshub_protocol::frame::MAX_FRAME_LEN + 64)
+        .on_upgrade(move |socket| serve_socket(hub, socket))
+}
+
+#[derive(Deserialize)]
+struct Auth {
+    token: String,
+}
+
+async fn close(mut socket: WebSocket, code: u16, reason: &str) {
+    let frame = CloseFrame { code, reason: reason.into() };
+    let _ = socket.send(Message::Close(Some(frame))).await;
+}
+
+/// One remote client: checks its token, then relays frames to the protocol handler.
+async fn serve_socket(hub: Arc<Hub>, mut socket: WebSocket) {
+    // Subscribed before checking the token, so a revocation in between is not missed.
+    let mut closing = hub.remote.closing.subscribe();
+    let first = tokio::time::timeout(AUTH_TIMEOUT, socket.recv()).await;
+    let token = match first {
+        Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<Auth>(&text).ok().map(|a| a.token),
+        _ => None,
+    };
+    let Some((device, name)) = token.and_then(|t| hub.remote.authenticate(&t)) else {
+        return close(socket, CLOSE_UNAUTHORIZED, "unknown device: pair it again").await;
+    };
+    if socket.send(Message::Text(serde_json::json!({ "ok": true, "device": device }).to_string().into())).await.is_err() {
+        return;
+    }
+
+    // The protocol handler speaks length-prefixed frames on a stream: give it one end of a pipe.
+    let (ours, theirs) = tokio::io::duplex(1 << 20);
+    hub.remote.connected(&device, 1);
+    let handler = tokio::spawn(conn::serve_remote(hub.clone(), theirs, name));
+    let (mut from_handler, mut to_handler) = tokio::io::split(ours);
+    let (mut ws_tx, mut ws_rx) = socket.split();
+
+    let revoked = loop {
+        tokio::select! {
+            msg = ws_rx.next() => match msg {
+                Some(Ok(Message::Binary(body))) => {
+                    let Ok(frame) = Frame::decode_body(body) else { break false };
+                    if write_frame(&mut to_handler, &frame).await.is_err() {
+                        break false;
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break false,
+                Some(Ok(_)) => {}
+            },
+            frame = read_frame(&mut from_handler) => match frame {
+                Ok(Some(frame)) => {
+                    if ws_tx.send(Message::Binary(frame.encode_body().into())).await.is_err() {
+                        break false;
+                    }
+                }
+                _ => break false,
+            },
+            gone = closing.recv() => match gone {
+                Ok(id) if id == device || id == EVERYONE => break true,
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => break true,
+            },
+        }
+    };
+    if revoked {
+        let frame = CloseFrame { code: CLOSE_REVOKED, reason: "access revoked".into() };
+        let _ = ws_tx.send(Message::Close(Some(frame))).await;
+    }
+    handler.abort();
+    hub.remote.connected(&device, -1);
+}
+
+fn random_bytes(n: usize) -> Result<Vec<u8>> {
+    let mut buf = vec![0u8; n];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut buf))
+        .context("reading /dev/urandom")?;
+    Ok(buf)
+}
+
+fn random_hex(n: usize) -> Result<String> {
+    Ok(random_bytes(n)?.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Eight characters from `CODE_ALPHABET` (about 40 bits).
+fn pairing_code() -> Result<String> {
+    Ok(random_bytes(8)?.iter().map(|b| CODE_ALPHABET[*b as usize % CODE_ALPHABET.len()] as char).collect())
+}
+
+/// Shown as `ABCD-EFGH`.
+fn format_code(code: &str) -> String {
+    let (a, b) = code.split_at(code.len() / 2);
+    format!("{a}-{b}")
+}
+
+/// What was typed, compared without dashes, spaces or case.
+fn normalize_code(code: &str) -> String {
+    code.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_read_back_however_they_are_typed() {
+        let code = pairing_code().unwrap();
+        assert_eq!(code.len(), 8);
+        assert!(code.bytes().all(|b| CODE_ALPHABET.contains(&b)));
+        let shown = format_code(&code);
+        assert_eq!(shown.len(), 9);
+        assert_eq!(normalize_code(&shown.to_lowercase()), code);
+        assert_eq!(normalize_code(&format!(" {} ", shown.replace('-', " "))), code);
+    }
+
+    #[test]
+    fn tokens_are_long_and_hashes_stable() {
+        let token = random_hex(32).unwrap();
+        assert_eq!(token.len(), 64);
+        assert_ne!(token, random_hex(32).unwrap());
+        assert_eq!(sha256_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+}

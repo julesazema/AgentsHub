@@ -3,7 +3,7 @@
 use agentshub_protocol::{
     activity::{edited_file, one_line, summarize_tool},
     client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
-    paths, AgentKind, Event, LaunchSpec, Profile, Reply, Request, SessionId, SessionInfo, SessionStatus,
+    paths, AgentKind, Event, LaunchSpec, Profile, RemoteAction, Reply, Request, SessionId, SessionInfo, SessionStatus,
     WorktreeAction, WorktreeInfo, WorktreeSpec,
 };
 use anyhow::{bail, Context, Result};
@@ -48,6 +48,24 @@ enum WtCmd {
     },
     /// Stop tracking the worktree, leaving it on disk
     Forget { worktree: String },
+}
+
+#[derive(Subcommand)]
+enum RemoteCmd {
+    /// Whether it is on, the port, paired devices
+    Status,
+    /// Listen for paired devices on 127.0.0.1 (publish it with `tailscale serve`)
+    On {
+        /// Port (default: the last one, else 7458)
+        #[arg(short, long)]
+        port: Option<u16>,
+    },
+    /// Stop listening; connected devices are cut off
+    Off,
+    /// A one-time code to pair a new device (valid 10 minutes)
+    Pair,
+    /// Forget a device (by id, from `ahub remote status`)
+    Revoke { device: String },
 }
 
 #[derive(Parser)]
@@ -110,6 +128,9 @@ enum Cmd {
     /// Worktrees created by AgentsHub: list, merge, delete or forget
     #[command(subcommand)]
     Wt(WtCmd),
+    /// Remote access from a phone or another computer (over Tailscale)
+    #[command(subcommand)]
+    Remote(RemoteCmd),
     /// Attach this terminal to a session (Ctrl+] detaches)
     Attach { session: String },
     /// Stop a session (SIGHUP, then SIGTERM, then SIGKILL)
@@ -187,6 +208,7 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
             }
         }
         Cmd::Wt(cmd) => worktree_cmd(&client, cmd).await?,
+        Cmd::Remote(cmd) => remote_cmd(&client, cmd).await?,
         Cmd::Convs { agent, cwd, limit } => {
             let cwd = cwd.map(|c| std::fs::canonicalize(&c).unwrap_or(c));
             match client.request(Request::ListConversations { agent, cwd, limit: Some(limit) }).await? {
@@ -667,4 +689,57 @@ fn try_relay_hook(agent: AgentKind, event: &str) {
         })
         .await;
     });
+}
+
+async fn remote_cmd(client: &Client, cmd: RemoteCmd) -> Result<()> {
+    let action = match cmd {
+        RemoteCmd::Status => RemoteAction::Status,
+        RemoteCmd::On { port } => RemoteAction::Enable { port },
+        RemoteCmd::Off => RemoteAction::Disable,
+        RemoteCmd::Pair => RemoteAction::Pair,
+        RemoteCmd::Revoke { device } => RemoteAction::Revoke { device },
+    };
+    let status = match client.request(Request::Remote { action }).await? {
+        Reply::Remote { remote } => remote,
+        Reply::Error { message } => bail!(message),
+        other => bail!("unexpected reply {other:?}"),
+    };
+    if !status.enabled {
+        println!("remote access: off");
+    } else if let Some(error) = &status.error {
+        println!("remote access: on, but not listening: {error}");
+    } else {
+        println!("remote access: on, http://127.0.0.1:{} (publish it with `tailscale serve --bg {}`)", status.port, status.port);
+    }
+    if let Some(pairing) = &status.pairing {
+        let minutes = pairing.expires_ms.saturating_sub(now_ms()).div_ceil(60_000);
+        println!("pairing code: {} (valid {minutes} min, once)", pairing.code);
+    }
+    if status.devices.is_empty() {
+        println!("no paired device");
+    }
+    for d in &status.devices {
+        let seen = match d.last_seen_ms {
+            _ if d.connections > 0 => "connected now".to_string(),
+            Some(ms) => format!("last seen {} ago", ago(ms)),
+            None => "never connected".to_string(),
+        };
+        println!("  {}  {:<24} {seen}", d.id, d.name);
+    }
+    Ok(())
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// "5 min", "3 h", "2 days".
+fn ago(ms: u64) -> String {
+    let secs = now_ms().saturating_sub(ms) / 1000;
+    match secs {
+        0..60 => format!("{secs} s"),
+        60..3600 => format!("{} min", secs / 60),
+        3600..86400 => format!("{} h", secs / 3600),
+        _ => format!("{} days", secs / 86400),
+    }
 }

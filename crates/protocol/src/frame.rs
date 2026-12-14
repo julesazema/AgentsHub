@@ -29,6 +29,44 @@ impl Frame {
     pub fn decode_json<T: DeserializeOwned>(data: &[u8]) -> io::Result<T> {
         serde_json::from_slice(data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
+
+    /// The frame without its length: `[u8 kind][16-byte session id, for terminal bytes][payload]`.
+    /// A stream prefixes it with its length; a WebSocket message carries it as is.
+    pub fn encode_body(&self) -> Vec<u8> {
+        let (kind, session, data) = match self {
+            Frame::Json(d) => (KIND_JSON, None, d),
+            Frame::Output { session, data } => (KIND_OUTPUT, Some(session), data),
+            Frame::Input { session, data } => (KIND_INPUT, Some(session), data),
+        };
+        let mut buf = Vec::with_capacity(1 + 16 + data.len());
+        buf.push(kind);
+        if let Some(id) = session {
+            buf.extend_from_slice(id.as_bytes());
+        }
+        buf.extend_from_slice(data);
+        buf
+    }
+
+    /// Reads a frame encoded by [`Frame::encode_body`].
+    pub fn decode_body(buf: Bytes) -> io::Result<Frame> {
+        if buf.is_empty() || buf.len() > MAX_FRAME_LEN {
+            return Err(invalid(format!("bad frame length {}", buf.len())));
+        }
+        let kind = buf[0];
+        let payload = buf.slice(1..);
+        match kind {
+            KIND_JSON => Ok(Frame::Json(payload)),
+            KIND_OUTPUT | KIND_INPUT => {
+                if payload.len() < 16 {
+                    return Err(invalid("frame too short for a session id"));
+                }
+                let session = Uuid::from_slice(&payload[..16]).map_err(|e| invalid(e.to_string()))?;
+                let data = payload.slice(16..);
+                Ok(if kind == KIND_OUTPUT { Frame::Output { session, data } } else { Frame::Input { session, data } })
+            }
+            other => Err(invalid(format!("unknown frame kind {other}"))),
+        }
+    }
 }
 
 fn invalid(msg: impl Into<String>) -> io::Error {
@@ -47,43 +85,17 @@ pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<Option<Fr
     }
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf).await?;
-    let kind = buf[0];
-    let payload = Bytes::from(buf).slice(1..);
-    match kind {
-        KIND_JSON => Ok(Some(Frame::Json(payload))),
-        KIND_OUTPUT | KIND_INPUT => {
-            if payload.len() < 16 {
-                return Err(invalid("frame too short for a session id"));
-            }
-            let session = Uuid::from_slice(&payload[..16]).map_err(|e| invalid(e.to_string()))?;
-            let data = payload.slice(16..);
-            Ok(Some(if kind == KIND_OUTPUT {
-                Frame::Output { session, data }
-            } else {
-                Frame::Input { session, data }
-            }))
-        }
-        other => Err(invalid(format!("unknown frame kind {other}"))),
-    }
+    Frame::decode_body(Bytes::from(buf)).map(Some)
 }
 
 pub async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, frame: &Frame) -> io::Result<()> {
-    let (kind, session, data) = match frame {
-        Frame::Json(d) => (KIND_JSON, None, d),
-        Frame::Output { session, data } => (KIND_OUTPUT, Some(session), data),
-        Frame::Input { session, data } => (KIND_INPUT, Some(session), data),
-    };
-    let len = 1 + if session.is_some() { 16 } else { 0 } + data.len();
-    if len > MAX_FRAME_LEN {
-        return Err(invalid(format!("frame of {len} bytes exceeds the limit")));
+    let body = frame.encode_body();
+    if body.len() > MAX_FRAME_LEN {
+        return Err(invalid(format!("frame of {} bytes exceeds the limit", body.len())));
     }
-    let mut buf = Vec::with_capacity(4 + len);
-    buf.extend_from_slice(&(len as u32).to_be_bytes());
-    buf.push(kind);
-    if let Some(id) = session {
-        buf.extend_from_slice(id.as_bytes());
-    }
-    buf.extend_from_slice(data);
+    let mut buf = Vec::with_capacity(4 + body.len());
+    buf.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    buf.extend_from_slice(&body);
     w.write_all(&buf).await?;
     w.flush().await
 }
@@ -109,6 +121,16 @@ mod tests {
             assert_eq!(read_frame(&mut rd).await.unwrap().as_ref(), Some(f));
         }
         assert_eq!(read_frame(&mut rd).await.unwrap(), None);
+    }
+
+    #[test]
+    fn bodies_round_trip() {
+        let id = Uuid::new_v4();
+        for f in [Frame::Json(Bytes::from_static(b"{}")), Frame::Output { session: id, data: Bytes::from_static(b"x") }] {
+            assert_eq!(Frame::decode_body(Bytes::from(f.encode_body())).unwrap(), f);
+        }
+        assert!(Frame::decode_body(Bytes::new()).is_err());
+        assert!(Frame::decode_body(Bytes::from_static(&[1, 2, 3])).is_err());
     }
 
     #[tokio::test]

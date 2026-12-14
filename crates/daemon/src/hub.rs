@@ -30,6 +30,8 @@ pub struct Hub {
     pub shutdown: tokio::sync::Notify,
     /// Token counts read so far from the agents' logs, and the last plan limits.
     pub usage: Mutex<crate::usage::Tracker>,
+    /// Remote access: its settings, paired devices and server.
+    pub remote: crate::remote::Remote,
 }
 
 impl Hub {
@@ -44,7 +46,6 @@ impl Hub {
             })
             .collect();
         Arc::new(Self {
-            cfg,
             events,
             sessions: RwLock::new(sessions),
             recent: Mutex::new(()),
@@ -52,6 +53,8 @@ impl Hub {
             persist: Mutex::new(false),
             shutdown: tokio::sync::Notify::new(),
             usage: Default::default(),
+            remote: crate::remote::Remote::load(&cfg),
+            cfg,
         })
     }
 

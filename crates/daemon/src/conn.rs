@@ -9,6 +9,7 @@ use anyhow::{bail, Context, Result};
 use bytes::{Bytes, BytesMut};
 use std::{collections::HashMap, sync::Arc};
 use tokio::{
+    io::{AsyncRead, AsyncWrite},
     net::UnixStream,
     sync::{
         broadcast::error::{RecvError, TryRecvError},
@@ -24,14 +25,30 @@ const MAX_COALESCE: usize = 256 * 1024;
 /// its output forwarders fall behind and get resynced; the PTYs never block.
 const CLIENT_QUEUE: usize = 256;
 
+/// Who is on the other end of a connection.
+#[derive(Debug, Clone, PartialEq)]
+enum Peer {
+    /// This computer (the Unix socket is the user's alone).
+    Local,
+    /// A paired device, over remote access.
+    Remote { device: String },
+}
+
 pub async fn handle(hub: Arc<Hub>, stream: UnixStream) {
-    if let Err(e) = serve(hub, stream).await {
+    if let Err(e) = serve(hub, stream, Peer::Local).await {
         debug!("client connection ended: {e:#}");
     }
 }
 
-async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
-    let (mut rd, mut wr) = stream.into_split();
+/// A remote device's connection (see `remote`), relayed as a byte stream.
+pub async fn serve_remote<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream: S, device: String) {
+    if let Err(e) = serve(hub, stream, Peer::Remote { device }).await {
+        debug!("remote connection ended: {e:#}");
+    }
+}
+
+async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream: S, peer: Peer) -> Result<()> {
+    let (mut rd, mut wr) = tokio::io::split(stream);
 
     let client = match read_frame(&mut rd).await?.context("closed before hello")? {
         Frame::Json(d) => match Frame::decode_json::<ClientMsg>(&d)? {
@@ -51,6 +68,10 @@ async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
     let welcome =
         ServerMsg::Welcome { protocol: PROTOCOL_VERSION, daemon_version: env!("CARGO_PKG_VERSION").into() };
     write_frame(&mut wr, &Frame::json(&welcome)).await?;
+    let client = match &peer {
+        Peer::Local => client,
+        Peer::Remote { device } => format!("{client} (remote: {device})"),
+    };
     debug!(%client, "client connected");
 
     let (out, mut out_rx) = mpsc::channel::<Frame>(CLIENT_QUEUE);
@@ -89,6 +110,10 @@ async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
                             continue;
                         }
                     };
+                    if let Err(message) = allowed(&peer, &request) {
+                        out.send(Frame::json(&ServerMsg::Response { id, result: Reply::Error { message } })).await?;
+                        continue;
+                    }
                     let attach = match &request {
                         Request::Attach { session, redraw, .. } => Some((*session, *redraw)),
                         Request::Detach { session } => {
@@ -138,6 +163,20 @@ async fn serve(hub: Arc<Hub>, stream: UnixStream) -> Result<()> {
     let _ = writer.await;
     debug!(%client, "client disconnected");
     result
+}
+
+/// What remote devices may not do: stop the daemon, manage remote access
+/// itself, pose as an agent hook, or change agy's configuration.
+fn allowed(peer: &Peer, request: &Request) -> Result<(), String> {
+    if *peer == Peer::Local {
+        return Ok(());
+    }
+    match request {
+        Request::Shutdown | Request::Remote { .. } | Request::Hook { .. } | Request::AgyHooks { enable: Some(_) } => {
+            Err("not allowed over remote access".into())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Requests that run git, answered off the connection's read loop.
@@ -232,6 +271,7 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             }
             Reply::Shell { chosen: shell::chosen(&hub.cfg)?, login: shell::login(), available: shell::available() }
         }
+        Request::Remote { action } => Reply::Remote { remote: crate::remote::Remote::action(hub, action)? },
         Request::Shutdown => {
             tracing::info!("shutdown requested by a client");
             // Leave time for the reply to go out.

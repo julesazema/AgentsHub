@@ -1,0 +1,231 @@
+//! Remote access end to end: a real daemon, pairing over HTTP, protocol frames over WebSocket.
+
+use agentshub_protocol::{
+    client::Client, ClientMsg, Frame, RemoteAction, RemoteStatus, Reply, Request, ServerMsg, PROTOCOL_VERSION,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use tokio::{net::TcpStream, sync::oneshot};
+use tokio_tungstenite::{tungstenite::Message, MaybeTlsStream, WebSocketStream};
+
+type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+struct TestDaemon {
+    dir: tempfile::TempDir,
+    socket: PathBuf,
+    stop: Option<oneshot::Sender<()>>,
+    task: tokio::task::JoinHandle<anyhow::Result<()>>,
+}
+
+impl TestDaemon {
+    async fn start_in(dir: tempfile::TempDir) -> Self {
+        let cfg = agentshubd::Config::in_dir(dir.path(), "/nonexistent/ahub".into());
+        let socket = cfg.socket.clone();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let task = tokio::spawn(agentshubd::run(cfg, async {
+            let _ = stopped.await;
+        }));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !socket.exists() {
+            assert!(Instant::now() < deadline, "daemon did not start");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Self { dir, socket, stop: Some(stop), task }
+    }
+
+    async fn local(&self) -> Client {
+        Client::connect(&self.socket, "test").await.unwrap().0
+    }
+
+    async fn stop(mut self) -> tempfile::TempDir {
+        self.stop.take().unwrap().send(()).unwrap();
+        self.task.await.unwrap().unwrap();
+        self.dir
+    }
+}
+
+async fn remote(client: &Client, action: RemoteAction) -> RemoteStatus {
+    match client.request(Request::Remote { action }).await.unwrap() {
+        Reply::Remote { remote } => remote,
+        other => panic!("unexpected reply {other:?}"),
+    }
+}
+
+/// POST /api/pair: the token, or the HTTP status.
+async fn pair(port: u16, code: &str) -> Result<String, u16> {
+    let url = format!("http://127.0.0.1:{port}/api/pair");
+    let code = code.to_string();
+    tokio::task::spawn_blocking(move || match ureq::post(&url).send_json(json!({ "code": code, "name": "Test phone" })) {
+        Ok(mut resp) => Ok(resp.body_mut().read_json::<Value>().unwrap()["token"].as_str().unwrap().to_string()),
+        Err(ureq::Error::StatusCode(status)) => Err(status),
+        Err(e) => panic!("pair request failed: {e}"),
+    })
+    .await
+    .unwrap()
+}
+
+/// A WebSocket that sent `token`; returns it with the server's first message.
+async fn ws_with(port: u16, token: &str) -> (Ws, Message) {
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws")).await.unwrap();
+    ws.send(Message::Text(json!({ "token": token }).to_string().into())).await.unwrap();
+    let first = next(&mut ws).await;
+    (ws, first)
+}
+
+async fn next(ws: &mut Ws) -> Message {
+    tokio::time::timeout(Duration::from_secs(5), ws.next())
+        .await
+        .expect("no message from the server")
+        .expect("connection ended")
+        .unwrap_or_else(|e| Message::Text(format!("error: {e}").into()))
+}
+
+fn close_code(msg: &Message) -> Option<u16> {
+    match msg {
+        Message::Close(Some(frame)) => Some(frame.code.into()),
+        _ => None,
+    }
+}
+
+async fn send(ws: &mut Ws, msg: &ClientMsg) {
+    ws.send(Message::Binary(Frame::json(msg).encode_body().into())).await.unwrap();
+}
+
+/// The next JSON message from the daemon (terminal output is skipped).
+async fn recv(ws: &mut Ws) -> ServerMsg {
+    loop {
+        match next(ws).await {
+            Message::Binary(body) => {
+                if let Frame::Json(d) = Frame::decode_body(body).unwrap() {
+                    return Frame::decode_json(&d).unwrap();
+                }
+            }
+            other => panic!("unexpected message {other:?}"),
+        }
+    }
+}
+
+async fn request(ws: &mut Ws, id: u64, request: Request) -> Reply {
+    send(ws, &ClientMsg::Request { id, request }).await;
+    loop {
+        if let ServerMsg::Response { id: got, result } = recv(ws).await {
+            if got == id {
+                return result;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn pairing_then_protocol_over_websocket() {
+    let daemon = TestDaemon::start_in(tempfile::tempdir().unwrap()).await;
+    let local = daemon.local().await;
+
+    let off = remote(&local, RemoteAction::Status).await;
+    assert!(!off.enabled && off.devices.is_empty() && off.pairing.is_none());
+
+    let on = remote(&local, RemoteAction::Enable { port: Some(0) }).await;
+    assert!(on.enabled && on.error.is_none());
+    let port = on.port;
+    assert_ne!(port, 0);
+
+    // No code yet, then a wrong one; the right one works once.
+    assert_eq!(pair(port, "AAAA-AAAA").await, Err(403));
+    let code = remote(&local, RemoteAction::Pair).await.pairing.unwrap().code;
+    assert_eq!(code.len(), 9);
+    assert_eq!(pair(port, "WRONG-CODE").await, Err(403));
+    let token = pair(port, &code.to_lowercase().replace('-', " ")).await.unwrap();
+    assert_eq!(pair(port, &code).await, Err(403), "a code works once");
+
+    let status = remote(&local, RemoteAction::Status).await;
+    assert_eq!(status.devices.len(), 1);
+    assert_eq!(status.devices[0].name, "Test phone");
+    assert!(status.pairing.is_none());
+    // Only the token's hash is stored.
+    let saved = std::fs::read_to_string(daemon.dir.path().join("state/remote.json")).unwrap();
+    assert!(!saved.contains(&token));
+
+    // A wrong token is turned away.
+    let (_, first) = ws_with(port, "not-a-token").await;
+    assert_eq!(close_code(&first), Some(4401));
+
+    // The right one speaks the protocol, as on the Unix socket.
+    let (mut ws, first) = ws_with(port, &token).await;
+    assert!(matches!(first, Message::Text(ref t) if t.contains("\"ok\":true")), "{first:?}");
+    send(&mut ws, &ClientMsg::Hello { protocol: PROTOCOL_VERSION, client: "phone".into() }).await;
+    assert!(matches!(recv(&mut ws).await, ServerMsg::Welcome { .. }));
+    assert!(matches!(request(&mut ws, 1, Request::ListSessions).await, Reply::Sessions { .. }));
+
+    // What remote devices may not do.
+    for (id, forbidden) in [
+        (2, Request::Shutdown),
+        (3, Request::Remote { action: RemoteAction::Pair }),
+        (4, Request::AgyHooks { enable: Some(true) }),
+    ] {
+        let reply = request(&mut ws, id, forbidden).await;
+        assert!(matches!(reply, Reply::Error { ref message } if message.contains("not allowed")), "{reply:?}");
+    }
+    assert!(matches!(request(&mut ws, 5, Request::ListSessions).await, Reply::Sessions { .. }), "still connected");
+    assert_eq!(remote(&local, RemoteAction::Status).await.devices[0].connections, 1);
+
+    // Revoking closes its connection and its token stops working.
+    let device = status.devices[0].id.clone();
+    let after = remote(&local, RemoteAction::Revoke { device }).await;
+    assert!(after.devices.is_empty());
+    let closed = loop {
+        match next(&mut ws).await {
+            Message::Binary(_) => continue,
+            other => break other,
+        }
+    };
+    assert_eq!(close_code(&closed), Some(4403));
+    let (_, first) = ws_with(port, &token).await;
+    assert_eq!(close_code(&first), Some(4401));
+
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn remote_access_survives_a_restart_and_turns_off() {
+    let daemon = TestDaemon::start_in(tempfile::tempdir().unwrap()).await;
+    let local = daemon.local().await;
+    // A free port, kept for the restart.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    assert_eq!(remote(&local, RemoteAction::Enable { port: Some(port) }).await.port, port);
+    let code = remote(&local, RemoteAction::Pair).await.pairing.unwrap().code;
+    let token = pair(port, &code).await.unwrap();
+    drop(local);
+
+    // Back after a restart: still listening, the device still paired.
+    let daemon = TestDaemon::start_in(daemon.stop().await).await;
+    let local = daemon.local().await;
+    let status = remote(&local, RemoteAction::Status).await;
+    assert!(status.enabled && status.error.is_none());
+    assert_eq!(status.devices.len(), 1);
+    let (mut ws, first) = ws_with(port, &token).await;
+    assert!(matches!(first, Message::Text(_)), "{first:?}");
+
+    // Turning it off closes connections and the port.
+    let off = remote(&local, RemoteAction::Disable).await;
+    assert!(!off.enabled);
+    let closed = next(&mut ws).await;
+    assert_eq!(close_code(&closed), Some(4403));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+        assert!(Instant::now() < deadline, "port still open");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // A port already taken is reported, not fatal.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy = taken.local_addr().unwrap().port();
+    let status = remote(&local, RemoteAction::Enable { port: Some(busy) }).await;
+    assert!(status.enabled);
+    assert!(status.error.as_deref().is_some_and(|e| e.contains(&busy.to_string())), "{status:?}");
+
+    daemon.stop().await;
+}
