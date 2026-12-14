@@ -10,7 +10,7 @@ A desktop app with tabs to run and control local AI agent sessions (`claude`, `a
 | UI stack | **React + TypeScript** (Vite), xterm.js |
 | Tab model | **Real terminal** per tab (PTY + xterm.js) — the agent CLIs run untouched |
 | Persistence | **Background daemon** owns sessions; UI attaches/detaches (tmux-like) |
-| Remote | Local only for now, **protocol designed so a remote transport can be added** |
+| Remote | Local only for now, **protocol designed so a remote transport can be added**; since 2026-12-14 planned as Phase 8 (phone and other computers, over Tailscale) |
 | Agents | `claude` + `agy` built in, plus "custom command" tab |
 | Audience | Personal tool, Ubuntu 24.04 / GNOME / Wayland at first; since 2026-12-14 a public alpha (Ubuntu/Debian, Arch, other distributions via AppImage) |
 | Status detection | **Claude Code hooks** for claude, **output heuristics** for agy |
@@ -161,7 +161,15 @@ AgentsHub/
 
 **7 · Hardening + packaging**: integration tests (PTY flood, slow client, crash of daemon or UI, reboot → "exited, resume?"), `.deb` and AppImage, autostart of the daemon.
 
-**Later**: broadcast input to a group of sessions, cost view from agent logs, full-text scrollback search, remote transport (WebSocket + token, over Tailscale).
+**8 · Remote access** (planned 2026-12-14): use AgentsHub from a phone or another computer.
+- **Choices** (user, 2026-12-14): reached over **Tailscale** (nothing exposed to the internet); on the phone, a **mobile view plus the real terminal**; on another computer, the **browser** for now (the desktop app connecting to a remote daemon may come later).
+- **Transport**: the daemon gets an optional WebSocket listener, off by default, on `127.0.0.1` only. `tailscale serve` publishes it on the tailnet with HTTPS and a real certificate (`https://<machine>.<tailnet>.ts.net`), which the browser needs for an installed web app, notifications and the clipboard. WebSocket messages carry the existing frames (JSON control, raw terminal bytes), so the connection handler is shared with the Unix socket. The same listener serves the web build of the UI.
+- **Access**: a token on every connection, even inside the tailnet (shared machines, other local users reaching `127.0.0.1`). Pairing: Settings → Remote access shows the address and a QR code with a one-time code; the device trades it for its own token. Devices are listed (name, last seen) and can be revoked.
+- **Web client**: the same React app, built for the browser, with a WebSocket transport in place of the Tauri bridge (`daemon.ts` already holds every daemon call). Desktop-only features (opening local files, updates, tray, app settings) are hidden there.
+- **Mobile view** (narrow screens): what needs you, then sessions by project; a session screen with its terminal and an input bar (text, Enter, Esc, Tab, arrows, Ctrl+C, quick answers to claude's permission prompts); start a session in a recent folder. The phone shows the terminal at the session's own size, fitted to the screen width, and never resizes it on its own, which would rewrap the desktop's view; "Fit to this screen" does it on demand.
+- **Steps**: (1) WebSocket transport, tokens and pairing in the daemon, with tests; (2) the UI in a desktop browser; (3) Settings → Remote access: Tailscale detection, `tailscale serve`, QR code, devices; (4) the mobile view; (5) installable web app and push notifications on the phone.
+
+**Later**: broadcast input to a group of sessions, cost view from agent logs, full-text scrollback search, the desktop app connecting to a remote daemon.
 
 ## Shortcuts
 `Ctrl+Shift+T` new session · `Ctrl+Shift+R` open an existing conversation · `Ctrl+Shift+H` home · `Ctrl+Shift+B` sidebar · `F1` shortcuts sheet · `Ctrl+Shift+W` close the focused pane · `Ctrl+Shift+E` split side by side · `Ctrl+Shift+O` split below (both as in Terminator) · `Ctrl+Shift+←↑→↓` move to the next pane (the key goes to the terminal when there is none) · `Ctrl+Shift+Z` zoom the pane · `Ctrl+Tab`/`Ctrl+Shift+Tab` or `Ctrl+PgDn`/`PgUp` switch tabs of the project · `Alt+1..9` go to tab (9 = last) · `Alt+PgDn`/`PgUp` next/previous project · `Ctrl+Shift+P` palette · `Ctrl+Shift+J` jump to next session needing you · `F2` rename · `Ctrl+Shift+C`/`V` copy/paste · double-click a tab to rename it, middle-click to close it.
