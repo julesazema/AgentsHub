@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { FolderGit2, FolderOpen, Gauge, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
-import { closeSession, openContextMenu, revealFolder, selectProject, startRename } from "../actions";
-import { recentDirs } from "../daemon";
+import { ExternalLink, FolderGit2, FolderOpen, Gauge, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
+import { closeSession, openContextMenu, revealFolder, selectProject, showToast, startRename } from "../actions";
+import { openUrl, recentDirs, repoInfo } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
@@ -88,6 +88,7 @@ export function Sidebar() {
               >
                 <FolderOpen size={13} />
               </button>
+              <RepoPageButton path={g.path} />
               <button
                 className="icon-button small"
                 title="New session in this project"
@@ -169,6 +170,35 @@ function SessionRow({ info }: { info: SessionInfo }) {
         <span className="session-row-state">{stateLine(info, now)}</span>
       </span>
     </div>
+  );
+}
+
+/** Opens the project's remote (GitHub, GitLab…) in the browser; absent without one. */
+function RepoPageButton({ path }: { path: string }) {
+  const epoch = useApp((s) => s.epoch);
+  const [url, setUrl] = useState<string | null>(null);
+  // Asked again when the daemon reconnects (a restarted daemon may know more).
+  useEffect(() => {
+    let current = true;
+    repoInfo(path)
+      .then((repo) => current && setUrl(repo?.web_url ?? null))
+      .catch(() => current && setUrl(null));
+    return () => {
+      current = false;
+    };
+  }, [path, epoch]);
+  if (!url) return null;
+  return (
+    <button
+      className="icon-button small"
+      title={`Open ${url.replace(/^https?:\/\//, "")} in the browser`}
+      onClick={(e) => {
+        e.stopPropagation();
+        openUrl(url).catch((err) => showToast(String(err).replace(/^Error: /, "")));
+      }}
+    >
+      <ExternalLink size={13} />
+    </button>
   );
 }
 

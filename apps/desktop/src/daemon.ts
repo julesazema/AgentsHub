@@ -209,6 +209,10 @@ export function revealFile(path: string): Promise<void> {
 }
 
 /** Shows a folder in the file manager. */
+export function openUrl(url: string): Promise<void> {
+  return invoke("open_url", { url });
+}
+
 export function openFolder(path: string): Promise<void> {
   return invoke("open_folder", { path });
 }

@@ -381,6 +381,28 @@ pub fn reveal_file(path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens a web page (http or https only) in the default browser.
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(format!("not a web address: {url}"));
+    }
+    for cmd in [&["xdg-open"][..], &["gio", "open"]] {
+        let spawned = std::process::Command::new(cmd[0])
+            .args(&cmd[1..])
+            .arg(&url)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if let Ok(mut child) = spawned {
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
+    }
+    Err("No browser opener found (xdg-open)".into())
+}
+
 /// Shows a folder in the desktop's file manager.
 #[tauri::command]
 pub fn open_folder(path: String) -> Result<(), String> {

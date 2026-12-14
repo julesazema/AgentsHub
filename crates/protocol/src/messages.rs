@@ -120,6 +120,10 @@ pub struct RepoInfo {
     pub head: Option<String>,
     /// Local branches, most recently committed first.
     pub branches: Vec<String>,
+    /// The remote's web page (`origin`, else the first remote), when its URL
+    /// names a web host: `git@github.com:me/app.git` → `https://github.com/me/app`.
+    #[serde(default)]
+    pub web_url: Option<String>,
 }
 
 /// A worktree AgentsHub created, with its current state.

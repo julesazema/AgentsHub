@@ -48,6 +48,7 @@ fn main() {
             bridge::get_settings,
             bridge::set_settings,
             bridge::open_folder,
+            bridge::open_url,
             bridge::open_file,
             bridge::reveal_file,
             updates::check_update,

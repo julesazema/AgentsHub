@@ -32,6 +32,8 @@ export interface RepoInfo {
   head: string | null;
   /** Most recently committed first. */
   branches: string[];
+  /** The remote's web page (origin, else the first remote), if it is on a web host. */
+  web_url?: string | null;
 }
 
 export interface WorktreeInfo {

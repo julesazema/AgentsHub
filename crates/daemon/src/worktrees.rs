@@ -101,7 +101,46 @@ pub fn repo_info(path: &Path) -> Result<Option<RepoInfo>> {
         .lines()
         .map(str::to_owned)
         .collect();
-    Ok(Some(RepoInfo { root, head: current_branch(path), toplevel, branches }))
+    Ok(Some(RepoInfo { root, head: current_branch(path), toplevel, branches, web_url: remote_web_url(path) }))
+}
+
+/// The web page of the repository's `origin` remote (else its first remote).
+fn remote_web_url(dir: &Path) -> Option<String> {
+    let remotes = run(dir, &["remote"]).ok()?;
+    let name = remotes.lines().find(|r| *r == "origin").or_else(|| remotes.lines().next())?;
+    web_url(&run(dir, &["remote", "get-url", name]).ok()?)
+}
+
+/// A remote URL as a web page: https, ssh, git and scp-like (`git@host:path`)
+/// URLs on a host with a domain name. None for local paths and ssh host aliases.
+pub fn web_url(remote: &str) -> Option<String> {
+    let remote = remote.trim();
+    let (host, path) = if let Some((scheme, rest)) = remote.split_once("://") {
+        if !["https", "http", "ssh", "git", "git+ssh", "ssh+git"].contains(&scheme) {
+            return None;
+        }
+        let (authority, path) = rest.split_once('/')?;
+        let host = authority.rsplit('@').next()?; // drop user[:password]@
+        let host = if scheme.starts_with("http") { host } else { host.split(':').next()? }; // drop an ssh port
+        (if scheme == "http" { format!("http://{host}") } else { format!("https://{host}") }, path)
+    } else {
+        // scp-like: [user@]host:path (a ':' before any '/').
+        let (authority, path) = remote.split_once(':')?;
+        if authority.contains('/') {
+            return None;
+        }
+        (format!("https://{}", authority.rsplit('@').next()?), path)
+    };
+    let name = host.split("://").nth(1)?;
+    if !name.contains('.') || name.starts_with('.') || name.ends_with('.') {
+        return None;
+    }
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path).trim_end_matches('/');
+    if path.is_empty() || path.split('/').any(|part| part.is_empty() || part == "..") {
+        return None;
+    }
+    Some(format!("{host}/{path}"))
 }
 
 /// Main folder of the git repository containing `dir` (also from a linked worktree).
@@ -359,6 +398,51 @@ mod tests {
 
     fn spec(branch: &str) -> WorktreeSpec {
         WorktreeSpec { branch: branch.into(), base: None }
+    }
+
+    #[test]
+    fn remote_urls_become_web_pages() {
+        let gh = Some("https://github.com/me/app".to_string());
+        for url in [
+            "git@github.com:me/app.git",
+            "git@github.com:me/app",
+            "github.com:me/app.git/",
+            "ssh://git@github.com/me/app.git",
+            "ssh://git@github.com:22/me/app.git",
+            "git+ssh://git@github.com/me/app.git",
+            "git://github.com/me/app.git",
+            "https://github.com/me/app.git",
+            "https://me:token@github.com/me/app",
+            " https://github.com/me/app/ ",
+        ] {
+            assert_eq!(web_url(url), gh, "{url}");
+        }
+        assert_eq!(web_url("git@gitlab.com:group/sub/app.git").as_deref(), Some("https://gitlab.com/group/sub/app"));
+        assert_eq!(web_url("https://git.example.org:8443/a/b.git").as_deref(), Some("https://git.example.org:8443/a/b"));
+        assert_eq!(web_url("http://intranet.example/a/b").as_deref(), Some("http://intranet.example/a/b"));
+        for url in [
+            "/srv/git/app.git",
+            "../app.git",
+            "file:///srv/git/app.git",
+            "gh:me/app.git",
+            "work-github:me/app",
+            "https://github.com/",
+            "git@github.com:",
+            "ftp://example.com/a",
+            "C:/repos/app",
+        ] {
+            assert_eq!(web_url(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn repo_info_reads_the_remote_page() {
+        let (_dir, _cfg, root) = repo();
+        assert_eq!(repo_info(&root).unwrap().unwrap().web_url, None);
+        sh(&root, "git remote add upstream git@codeberg.org:them/proj.git");
+        assert_eq!(repo_info(&root).unwrap().unwrap().web_url.as_deref(), Some("https://codeberg.org/them/proj"));
+        sh(&root, "git remote add origin git@github.com:me/proj.git");
+        assert_eq!(repo_info(&root.join("src")).unwrap().unwrap().web_url.as_deref(), Some("https://github.com/me/proj"));
     }
 
     #[test]
