@@ -10,7 +10,7 @@ import {
   type SessionId,
   type SessionInfo,
 } from "./protocol";
-import { activeTab, projectTabs, useApp, visibleSessions } from "./store";
+import { activeTab, projectTabs, useApp, visibleSessions, type MenuItem } from "./store";
 import { tabProject } from "./sessionText";
 
 const LAST_PROFILE_KEY = "agentshub.lastProfile";
@@ -193,6 +193,17 @@ function stopSessions(infos: SessionInfo[]) {
 function worktreeNote(infos: SessionInfo[]): string {
   const branches = [...new Set(infos.flatMap((i) => (i.worktree ? [i.worktree.branch] : [])))];
   return branches.length ? ` Then you can keep, merge or delete the worktree (${branches.join(", ")}).` : "";
+}
+
+/** Edits a session's name in its tab (or pane header) or in its sidebar row. */
+export function startRename(id: SessionId, where: "tabs" | "sidebar" = "tabs") {
+  useApp.setState({ renaming: { id, in: where } });
+}
+
+/** Opens a right-click menu where `e` happened. */
+export function openContextMenu(e: { clientX: number; clientY: number; preventDefault(): void }, items: MenuItem[]) {
+  e.preventDefault();
+  useApp.setState({ contextMenu: { x: e.clientX, y: e.clientY, items } });
 }
 
 export function closeSession(id: SessionId | null = activeId()) {

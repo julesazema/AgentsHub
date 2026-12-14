@@ -5,6 +5,7 @@ import { useShortcuts } from "./shortcuts";
 import { overlayOpen, useApp } from "./store";
 import { focusTerminal } from "./terminals";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { ContextMenu } from "./components/ContextMenu";
 import { Launcher } from "./components/Launcher";
 import { Palette } from "./components/Palette";
 import { ProfilesEditor } from "./components/ProfilesEditor";
@@ -98,6 +99,7 @@ export function App() {
       {shortcutsOpen && <ShortcutsHelp />}
       {historyFor && <HistoryDialog session={historyFor} />}
       {toast && <div className="toast">{toast}</div>}
+      <ContextMenu />
       <ConfirmDialog />
     </div>
   );

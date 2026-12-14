@@ -1246,11 +1246,26 @@ button svg {
   margin-top: 5px;
   flex-shrink: 0;
 }
+.session-row {
+  cursor: pointer;
+  user-select: none;
+}
+.session-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .session-row-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+.session-rename {
+  width: 100%;
+  user-select: text;
+  padding: 0 4px;
+  font-size: inherit;
 }
 .session-row-name {
   overflow: hidden;
@@ -1698,6 +1713,39 @@ button svg {
   color: var(--working);
 }
 
+/* Right-click menu. */
+.context-menu {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.context-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  text-align: left;
+}
+.context-menu button:hover,
+.context-menu button:focus-visible {
+  background: var(--panel-2);
+  outline: none;
+}
+.context-menu kbd {
+  color: var(--muted);
+  font-size: 11px;
+}
 .toast {
   position: fixed;
   left: 50%;

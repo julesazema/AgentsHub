@@ -8,6 +8,7 @@
 
 import { useEffect } from "react";
 import {
+  startRename,
   closeSession,
   cycleProjects,
   cycleTabs,
@@ -93,7 +94,7 @@ function handle(e: KeyboardEvent): boolean {
     return true;
   }
   if (e.key === "F2" && !e.ctrlKey && !e.altKey && s.active) {
-    useApp.setState({ renaming: s.active });
+    startRename(s.active);
     return true;
   }
   return false;

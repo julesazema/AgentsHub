@@ -20,6 +20,25 @@ import { tabProject } from "./sessionText";
 
 export type Connection = "connecting" | "connected" | "disconnected" | "outdated";
 
+/** Where a session's name is being edited: its tab (or pane header), or its sidebar row. */
+export interface Renaming {
+  id: SessionId;
+  in: "tabs" | "sidebar";
+}
+
+export interface MenuItem {
+  label: string;
+  hint?: string;
+  run: () => void;
+}
+
+/** A right-click menu, at a point of the window. */
+export interface ContextMenuRequest {
+  x: number;
+  y: number;
+  items: MenuItem[];
+}
+
 export interface ConfirmRequest {
   title: string;
   body: string;
@@ -91,7 +110,8 @@ interface AppState {
   tabStyle: TabStyle;
   /** How the sidebar marks the session in view. */
   selectionStyle: SelectionStyle;
-  renaming: SessionId | null;
+  renaming: Renaming | null;
+  contextMenu: ContextMenuRequest | null;
   confirm: ConfirmRequest | null;
 
   handleEvent(e: BridgeEvent): void;
@@ -169,7 +189,8 @@ export function overlayOpen(s: AppState): boolean {
     s.worktreeQueue.length > 0 ||
     s.paletteOpen ||
     s.confirm !== null ||
-    s.renaming !== null
+    s.renaming !== null ||
+    s.contextMenu !== null
   );
 }
 
@@ -235,6 +256,7 @@ export const useApp = create<AppState>((set, get) => ({
   tabStyle: loadTabStyle(),
   selectionStyle: loadSelectionStyle(),
   renaming: null,
+  contextMenu: null,
   confirm: null,
 
   set: (partial) => set(partial),

@@ -14,6 +14,7 @@ import {
   splitPane,
   toggleZoom,
   revealFolder,
+  startRename,
 } from "../actions";
 import { baseName, tildePath } from "../format";
 import { allSessions, findTab, leaves } from "../layout";
@@ -89,7 +90,7 @@ export function Palette() {
       commands.push(
         { id: "folder", label: `Open folder of “${activeInfo.name}”`, hint: "file manager", run: () => revealFolder(activeInfo.cwd) },
         { id: "activity", label: `Activity of “${activeInfo.name}”`, run: () => useApp.setState({ historyFor: activeInfo.id }) },
-        { id: "rename", label: `Rename “${activeInfo.name}”`, hint: "F2", run: () => useApp.setState({ renaming: activeInfo.id }) },
+        { id: "rename", label: `Rename “${activeInfo.name}”`, hint: "F2", run: () => startRename(activeInfo.id) },
         { id: "close", label: `Close “${activeInfo.name}”`, hint: "Ctrl+Shift+W", run: () => closeSession(activeInfo.id) },
       );
       commands.push(

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { FolderGit2, FolderOpen, Gauge, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
-import { revealFolder, selectProject } from "../actions";
+import { closeSession, openContextMenu, revealFolder, selectProject, startRename } from "../actions";
 import { recentDirs } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
 import { currentProject, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
+import { RenameInput } from "./TabBar";
 import { UsagePanel } from "./UsagePanel";
 
 function newSessionIn(cwd: string) {
@@ -132,20 +133,42 @@ export function Sidebar() {
 function SessionRow({ info }: { info: SessionInfo }) {
   const now = useNow(1000);
   const active = useApp((s) => s.active === info.id && !s.home);
+  const renaming = useApp((s) => s.renaming?.id === info.id && s.renaming.in === "sidebar");
   const classes = ["session-row", active && "selected", needsYou(info) && "needs-you", info.status === "exited" && "exited"]
     .filter(Boolean)
     .join(" ");
+  const open = () => useApp.getState().activate(info.id);
+  // A div rather than a button: a button cannot hold the rename field.
   return (
-    <button className={classes} onClick={() => useApp.getState().activate(info.id)} title={info.cwd}>
+    <div
+      className={classes}
+      role="button"
+      tabIndex={0}
+      title={info.cwd}
+      onClick={open}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          open();
+        }
+      }}
+      onDoubleClick={() => startRename(info.id, "sidebar")}
+      onContextMenu={(e) =>
+        openContextMenu(e, [
+          { label: "Rename", run: () => startRename(info.id, "sidebar") },
+          { label: "Close", run: () => closeSession(info.id) },
+        ])
+      }
+    >
       <StatusDot status={info.status} attention={info.attention} />
       <span className="session-row-text">
         <span className="session-row-name">
-          {info.name}
-          {info.worktree && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
+          {renaming ? <RenameInput info={info} className="session-rename" /> : info.name}
+          {info.worktree && !renaming && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
         </span>
         <span className="session-row-state">{stateLine(info, now)}</span>
       </span>
-    </button>
+    </div>
   );
 }
 

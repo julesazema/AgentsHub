@@ -1,6 +1,6 @@
 import { useMemo, type CSSProperties } from "react";
 import { FolderOpen, ListTree, Maximize2, Minimize2, X } from "lucide-react";
-import { closeSession, revealFolder, toggleZoom } from "../actions";
+import { closeSession, openContextMenu, revealFolder, startRename, toggleZoom } from "../actions";
 import { useNow } from "../format";
 import { stateLine } from "../sessionText";
 import { dividers, leaves, rects, setRatio, type Divider, type Rect, type Tab } from "../layout";
@@ -97,7 +97,7 @@ function Pane({
   focused: boolean;
   zoomed: boolean;
 }) {
-  const renaming = useApp((s) => s.renaming === info.id);
+  const renaming = useApp((s) => s.renaming?.id === info.id && s.renaming.in === "tabs");
   const now = useNow(multi || zoomed ? 1000 : 60_000);
   const classes = ["pane", multi && "multi", focused && "focused", info.attention && "attention", zoomed && "zoomed"]
     .filter(Boolean)
@@ -113,7 +113,16 @@ function Pane({
       onMouseDown={take}
     >
       {(multi || zoomed) && (
-        <div className="pane-header" onDoubleClick={() => useApp.setState({ renaming: info.id })}>
+        <div
+          className="pane-header"
+          onDoubleClick={() => startRename(info.id)}
+          onContextMenu={(e) =>
+            openContextMenu(e, [
+              { label: "Rename", hint: "F2", run: () => startRename(info.id) },
+              { label: "Close", run: () => closeSession(info.id) },
+            ])
+          }
+        >
           <StatusDot status={info.status} attention={info.attention} />
           {renaming ? (
             <RenameInput info={info} className="pane-rename" />

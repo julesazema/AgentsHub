@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Bot, FolderGit2, FolderTree, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
-import { closeTab, toggleFiles, toggleHome } from "../actions";
+import { closeTab, openContextMenu, startRename, toggleFiles, toggleHome } from "../actions";
 import { request } from "../daemon";
 import { baseName } from "../format";
 import { leaves, type Tab as TabModel } from "../layout";
@@ -92,7 +92,7 @@ function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boo
   const sessions = useApp((s) => s.sessions);
   const infos = leaves(tab.root).flatMap((id) => (sessions[id] ? [sessions[id]] : []));
   // Split tabs rename in the pane header instead.
-  const renaming = useApp((s) => s.renaming === tab.focus) && infos.length === 1;
+  const renaming = useApp((s) => s.renaming?.id === tab.focus && s.renaming.in === "tabs") && infos.length === 1;
   const info = sessions[tab.focus] ?? infos[0];
   if (!info) return null;
   const dot = summary(infos, info);
@@ -124,7 +124,24 @@ function Tab({ tab, index, active }: { tab: TabModel; index: number; active: boo
         }
       }}
       onClick={() => useApp.getState().activate(tab.focus)}
-      onDoubleClick={() => useApp.setState({ renaming: info.id })}
+      onContextMenu={(e) =>
+        openContextMenu(e, [
+          {
+            label: "Rename",
+            hint: "F2",
+            // A split tab renames in its pane header, which shows only on the active tab.
+            run: () => {
+              useApp.getState().activate(info.id);
+              startRename(info.id);
+            },
+          },
+          {
+            label: infos.length > 1 ? "Close all panes" : "Close",
+            hint: active && infos.length === 1 ? "Ctrl+Shift+W" : undefined,
+            run: () => closeTab(tab.id),
+          },
+        ])
+      }
     >
       <StatusDot status={dot.status} attention={dot.attention} />
       <span className="tab-agent">
