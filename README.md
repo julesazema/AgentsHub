@@ -6,19 +6,33 @@ Tabs for your local AI agent sessions (`claude`, `agy`, any shell). A small daem
 
 ## Install
 
-Download from the [latest release](https://github.com/julesazema/AgentsHub/releases/latest):
+```sh
+curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.sh | sh
+```
 
-| System | How | Updates |
+That's all: AgentsHub then appears in your applications menu. The command works on Ubuntu, Debian, Arch, Fedora and the others, and asks for your password when it installs a system package.
+
+**Updates**: the app tells you when a new version is out ("Update to …" in the status bar) and installs it in one click. On Arch, run the command above again.
+
+You also need the agents themselves ([Claude Code](https://docs.anthropic.com/en/docs/claude-code), agy) and `git`.
+
+<details>
+<summary>Manual install, uninstall, details</summary>
+
+The script picks one of the files of the [latest release](https://github.com/julesazema/AgentsHub/releases/latest):
+
+| System | Manual install | Uninstall |
 |---|---|---|
-| Ubuntu, Debian, Mint… | `sudo apt install ./AgentsHub_<version>_amd64.deb` | from the app (asks for your password) |
-| Arch, Manjaro, EndeavourOS… | `paru -S agentshub-bin` (AUR), or the release's `PKGBUILD` with `makepkg -si` | your AUR helper (`paru -Syu`); the app tells you when a version is out |
-| Any other distribution | the `.AppImage`: `chmod +x AgentsHub_*.AppImage` and run it | from the app |
+| Ubuntu, Debian, Mint… | `sudo apt install ./AgentsHub_<version>_amd64.deb` | `sudo apt remove agents-hub` |
+| Arch, Manjaro, EndeavourOS… | the release's `PKGBUILD`: `makepkg -si` in its folder | `sudo pacman -R agentshub-bin` |
+| Others | the `.AppImage`: `chmod +x`, then run it | delete `~/.local/bin/AgentsHub.AppImage` and `~/.local/share/applications/agentshub.desktop` |
 
-Each package contains the app, the daemon (`agentshubd`) and the CLI (`ahub`). The AppImage copies the daemon and the CLI to `~/.local/share/agentshub/bin/<version>/` (the daemon outlives the app).
+- Each package holds the app, the daemon (`agentshubd`) and the CLI (`ahub`). The AppImage copies the last two to `~/.local/share/agentshub/bin/<version>/`, because the daemon outlives the app.
+- Updates are signed. Sessions keep running during an update; afterwards the status bar offers to restart the daemon, and the sessions resume their conversations. Settings → Updates turns the checks off.
+- The tray icon needs AppIndicator support (on GNOME, the "AppIndicator and KStatusNotifierItem Support" extension).
+- Linux x86_64 only for now.
 
-**Updates.** The app checks the GitHub releases at startup and every 6 hours (Settings → Updates), and shows "Update to x.y.z" in the status bar. Updates are signed. Your sessions keep running during an update: afterwards the status bar offers to restart the daemon, and sessions then resume their conversations.
-
-Requirements: the agents you want to run (`claude`, `agy`) and `git`. The tray icon needs AppIndicator support (on GNOME, the "AppIndicator and KStatusNotifierItem Support" extension).
+</details>
 
 ## Build
 

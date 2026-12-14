@@ -51,7 +51,7 @@ export function offerUpdate(info: UpdateInfo) {
     useApp.setState({
       confirm: {
         title: `AgentsHub ${info.version} is available`,
-        body: `Update it with your AUR helper, e.g. "paru -Syu agentshub-bin" or "yay -Syu agentshub-bin".${notes}`,
+        body: `Run the install command again: "curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.sh | sh". If you installed agentshub-bin from the AUR, use your AUR helper instead ("paru -Syu" or "yay -Syu").${notes}`,
         confirmLabel: "OK",
         onConfirm: () => {},
       },

@@ -48,7 +48,11 @@
           "/usr/bin/ahub": "../../../target/release/ahub"
         }
       }
-    }
+    },
+    "category": "DeveloperTool",
+    "shortDescription": "Tabs for your local AI agent sessions",
+    "longDescription": "Run claude, agy or any shell in tabs and split panes. A background daemon keeps the sessions running when the window is closed, and tells you when an agent waits for you.",
+    "homepage": "https://github.com/julesazema/AgentsHub"
   },
   "plugins": {
     "updater": {
