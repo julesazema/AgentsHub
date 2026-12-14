@@ -16,6 +16,7 @@ import { useNow } from "../format";
 import { stateLine } from "../sessionText";
 import { dividers, leaves, rects, setRatio, type Divider, type Rect, type Side, type Tab } from "../layout";
 import type { SessionInfo } from "../protocol";
+import { IS_DESKTOP } from "../platform";
 import { activeTab, useApp } from "../store";
 import { ExitedBanner } from "./Placeholders";
 import { StatusDot } from "./StatusDot";
@@ -154,9 +155,11 @@ function Pane({
           {info.worktree && <span className="tab-branch">⎇ {info.worktree.branch}</span>}
           <span className={`pane-detail ${info.status}`}>{stateLine(info, now)}</span>
           <span className="tabbar-spacer" />
-          <button className="pane-button" title="Open folder in file manager" onClick={() => revealFolder(info.cwd)}>
-            <FolderOpen size={13} />
-          </button>
+          {IS_DESKTOP && (
+            <button className="pane-button" title="Open folder in file manager" onClick={() => revealFolder(info.cwd)}>
+              <FolderOpen size={13} />
+            </button>
+          )}
           <button className="pane-button" title="Activity" onClick={() => useApp.setState({ historyFor: info.id })}>
             <ListTree size={13} />
           </button>

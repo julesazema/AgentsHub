@@ -7,6 +7,8 @@
 //! - `GET /ws` is a WebSocket: its first message is `{"token": "…"}`, then each
 //!   binary message is one protocol frame (`Frame::encode_body`), exactly as on
 //!   the Unix socket, served by the same handler (`conn`).
+//! - Any other path serves the UI's web build, which pairs and connects with
+//!   the two above.
 //!
 //! Tokens are only stored hashed (SHA-256), in `remote.json` (0600). A revoked
 //! device's connections close at once.
@@ -285,10 +287,45 @@ fn listen(hub: &Arc<Hub>, inner: &mut Inner) {
 
 fn router(hub: Arc<Hub>) -> Router {
     Router::new()
-        .route("/", get(|| async { "AgentsHub remote access" }))
         .route("/api/pair", post(pair_handler))
         .route("/ws", get(ws_handler))
+        .fallback(get(web_file))
         .with_state(hub)
+}
+
+/// The UI's web build (`apps/desktop/dist`, the same files as in the desktop
+/// app), built into release binaries. Debug builds read it from disk, so
+/// `npm run build` updates it without rebuilding the daemon.
+#[derive(rust_embed::RustEmbed)]
+#[folder = "../../apps/desktop/dist"]
+#[allow_missing = true]
+struct Web;
+
+/// A file of the web build; any other path gets the app's page.
+async fn web_file(uri: axum::http::Uri) -> Response {
+    use axum::http::header;
+    let path = uri.path().trim_start_matches('/');
+    let (file, path) = match Web::get(path).filter(|_| !path.is_empty()) {
+        Some(file) => (file, path),
+        None => match Web::get("index.html") {
+            Some(file) => (file, "index.html"),
+            None => {
+                return (StatusCode::NOT_FOUND, "This AgentsHub was built without its web interface.").into_response()
+            }
+        },
+    };
+    // Vite names assets after their content: they never change.
+    let cache = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
+    (
+        [
+            (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
+            (header::CACHE_CONTROL, cache.to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            (header::REFERRER_POLICY, "no-referrer".to_string()),
+        ],
+        file.data,
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]

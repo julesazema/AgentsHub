@@ -2,21 +2,24 @@ import { AppWindow, Bell, Check, Gauge, Palette, Plug, RefreshCw, SquareTerminal
 import { useEffect, useState, type ReactNode } from "react";
 import { agyHooks, getSettings, setSettings, shellSetting, usage } from "../daemon";
 import { AGENT_LABEL, type AgentKind, type AppSettings, type ShellSetting } from "../protocol";
+import { IS_DESKTOP } from "../platform";
 import { useApp } from "../store";
 import { checkForUpdate, offerUpdate } from "../updates";
 import { Modal } from "./Modal";
 import { SelectionStylePicker, TabStylePicker, ThemePicker } from "./ThemePicker";
 
-const SECTIONS = [
+const ALL_SECTIONS = [
   { id: "appearance", name: "Appearance", icon: Palette },
   { id: "notifications", name: "Notifications", icon: Bell },
-  { id: "files", name: "Files & shell", icon: SquareTerminal },
+  { id: "files", name: IS_DESKTOP ? "Files & shell" : "Shell", icon: SquareTerminal },
   { id: "window", name: "Window", icon: AppWindow },
   { id: "usage", name: "Usage", icon: Gauge },
   { id: "updates", name: "Updates", icon: RefreshCw },
   { id: "agy", name: "agy", icon: Plug },
 ] as const satisfies readonly { id: string; name: string; icon: LucideIcon }[];
-type SectionId = (typeof SECTIONS)[number]["id"];
+type SectionId = (typeof ALL_SECTIONS)[number]["id"];
+/** In a browser, only what applies there: the rest is about the desktop app. */
+const SECTIONS = ALL_SECTIONS.filter((x) => IS_DESKTOP || ["appearance", "files", "usage"].includes(x.id));
 
 // Reopening Settings shows the section last looked at.
 let lastSection: SectionId = "appearance";
@@ -95,7 +98,12 @@ function ShellPicker() {
     }
   };
 
-  if (!shell) return error ? <div className="settings-item"><div className="form-error">{error}</div></div> : null;
+  if (!shell)
+    return error ? (
+      <div className="settings-item">
+        <div className="form-error">{error}</div>
+      </div>
+    ) : null;
   const selected = draft !== null ? "other" : (shell.chosen ?? "");
   const applyDraft = () => {
     const value = draft?.trim() ?? "";
@@ -159,7 +167,9 @@ export function Settings() {
   const [installed, setInstalled] = useState<AgentKind[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
-  const [section, setSection] = useState<SectionId>(lastSection);
+  const [section, setSection] = useState<SectionId>(
+    SECTIONS.some((x) => x.id === lastSection) ? lastSection : "appearance",
+  );
   const close = () => useApp.setState({ settingsOpen: false });
 
   const checkNow = async () => {
@@ -180,8 +190,13 @@ export function Settings() {
   };
 
   useEffect(() => {
-    getSettings().then(setLocal).catch((e) => setError(String(e)));
-    agyHooks(null).then(setAgy).catch((e) => setError(String(e)));
+    getSettings()
+      .then(setLocal)
+      .catch((e) => setError(String(e)));
+    if (IS_DESKTOP)
+      agyHooks(null)
+        .then(setAgy)
+        .catch((e) => setError(String(e)));
     usage()
       .then((agents) => setInstalled(agents.map((a) => a.agent)))
       .catch(() => setInstalled([]));
@@ -267,26 +282,28 @@ export function Settings() {
       case "files":
         return (
           <>
-            <Group title="Files">
-              <div className="settings-item stacked">
-                <ItemText
-                  label="Open files with"
-                  hint={
-                    <>
-                      A command such as <code>code -g</code> or <code>gnome-text-editor</code>; the file's path is added
-                      at the end, or where you write <code>{"{file}"}</code>.
-                    </>
-                  }
-                />
-                <input
-                  value={settings.editor}
-                  aria-label="Open files with"
-                  placeholder="The default app for each file"
-                  spellCheck={false}
-                  onChange={(e) => change({ editor: e.target.value })}
-                />
-              </div>
-            </Group>
+            {IS_DESKTOP && (
+              <Group title="Files">
+                <div className="settings-item stacked">
+                  <ItemText
+                    label="Open files with"
+                    hint={
+                      <>
+                        A command such as <code>code -g</code> or <code>gnome-text-editor</code>; the file's path is
+                        added at the end, or where you write <code>{"{file}"}</code>.
+                      </>
+                    }
+                  />
+                  <input
+                    value={settings.editor}
+                    aria-label="Open files with"
+                    placeholder="The default app for each file"
+                    spellCheck={false}
+                    onChange={(e) => change({ editor: e.target.value })}
+                  />
+                </div>
+              </Group>
+            )}
             <Group title="Shell">
               <ShellPicker />
             </Group>
@@ -309,9 +326,9 @@ export function Settings() {
             title="Agents shown in the sidebar"
             note={
               <>
-                Tokens counted from each agent's own logs (today and the last 7 days), and Claude's plan limits (the same
-                as <code>/usage</code>, read with the account claude is signed in with). The gauge button at the bottom
-                of the sidebar shows or hides them.
+                Tokens counted from each agent's own logs (today and the last 7 days), and Claude's plan limits (the
+                same as <code>/usage</code>, read with the account claude is signed in with). The gauge button at the
+                bottom of the sidebar shows or hides them.
               </>
             }
           >

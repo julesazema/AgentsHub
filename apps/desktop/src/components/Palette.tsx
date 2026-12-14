@@ -19,6 +19,7 @@ import {
 import { baseName, tildePath } from "../format";
 import { allSessions, findTab, leaves } from "../layout";
 import { AGENT_LABEL } from "../protocol";
+import { IS_DESKTOP } from "../platform";
 import { SELECTION_STYLES, TAB_STYLES, useApp } from "../store";
 import { THEMES } from "../themes";
 import { StatusDot, statusLabel } from "./StatusDot";
@@ -88,7 +89,9 @@ export function Palette() {
     ];
     if (activeInfo) {
       commands.push(
-        { id: "folder", label: `Open folder of “${activeInfo.name}”`, hint: "file manager", run: () => revealFolder(activeInfo.cwd) },
+        ...(IS_DESKTOP
+          ? [{ id: "folder", label: `Open folder of “${activeInfo.name}”`, hint: "file manager", run: () => revealFolder(activeInfo.cwd) }]
+          : []),
         { id: "activity", label: `Activity of “${activeInfo.name}”`, run: () => useApp.setState({ historyFor: activeInfo.id }) },
         { id: "rename", label: `Rename “${activeInfo.name}”`, hint: "F2", run: () => startRename(activeInfo.id) },
         { id: "close", label: `Close “${activeInfo.name}”`, hint: "Ctrl+Shift+W", run: () => closeSession(activeInfo.id) },

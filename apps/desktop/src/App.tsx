@@ -1,6 +1,9 @@
 import { useUpdateChecks } from "./updates";
 import { useEffect, useState, type CSSProperties } from "react";
-import { connectBridge, onBridgeEvent, request } from "./daemon";
+import { connectBridge, onBridgeEvent, request, setUnpairedHandler } from "./daemon";
+import { Pairing } from "./components/Pairing";
+import { IS_DESKTOP } from "./platform";
+import { remoteToken } from "./web/remote";
 import { useShortcuts } from "./shortcuts";
 import { overlayOpen, useApp } from "./store";
 import { focusTerminal } from "./terminals";
@@ -44,7 +47,14 @@ function useAttentionAck() {
   }, [active, attention, focused]);
 }
 
+/** In a browser, pairing comes first; then the app, as on the desktop. */
 export function App() {
+  const [paired, setPaired] = useState(() => IS_DESKTOP || remoteToken() !== null);
+  useEffect(() => setUnpairedHandler(() => setPaired(false)), []);
+  return paired ? <Hub /> : <Pairing onPaired={() => setPaired(true)} />;
+}
+
+function Hub() {
   const active = useApp((s) => s.active);
   const launcherOpen = useApp((s) => s.launcherOpen);
   const profilesOpen = useApp((s) => s.profilesOpen);

@@ -5,6 +5,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { closeSession, launch } from "./actions";
 import { useEffect } from "react";
 import { getSettings } from "./daemon";
+import { IS_DESKTOP } from "./platform";
 import { useApp } from "./store";
 
 export interface UpdateInfo {
@@ -28,6 +29,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
 /** Quiet background checks; failures (offline) are ignored. */
 export function useUpdateChecks() {
   useEffect(() => {
+    if (!IS_DESKTOP) return; // a browser gets the daemon's UI, updated with the app
     const run = () =>
       getSettings()
         .then((s) => (s.check_updates ? checkForUpdate() : null))

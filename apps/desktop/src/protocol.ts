@@ -139,6 +139,9 @@ export interface RecentDir {
   uses: number;
 }
 
+/** Must match PROTOCOL_VERSION in crates/protocol/src/messages.rs (checked by a Rust test). */
+export const PROTOCOL_VERSION = 5;
+
 export type Request =
   | { method: "list_sessions" }
   | { method: "create"; params: { spec: LaunchSpec } }

@@ -4,7 +4,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { AtSign, ChevronDown, ChevronRight, Copy, ExternalLink, FolderOpen, RefreshCw, X } from "lucide-react";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { copyText } from "../clipboard";
+import { IS_DESKTOP } from "../platform";
 import { showToast } from "../actions";
 import { gitChanges, listDir, openFile, revealFile } from "../daemon";
 import { baseName, tildePath } from "../format";
@@ -279,7 +280,7 @@ function FileRow({
       draggable
       onDragStart={onDragStart}
       onClick={() => onSelect(path)}
-      onDoubleClick={open}
+      onDoubleClick={IS_DESKTOP ? open : undefined}
     >
       <span className="file-name">{baseName(path)}</span>
       {folder && <span className="file-folder">{folder}</span>}
@@ -289,29 +290,33 @@ function FileRow({
             <AtSign size={12} />
           </button>
         )}
-        <button title="Open" onClick={(e) => (e.stopPropagation(), void open())}>
-          <ExternalLink size={12} />
-        </button>
+        {IS_DESKTOP && (
+          <button title="Open" onClick={(e) => (e.stopPropagation(), void open())}>
+            <ExternalLink size={12} />
+          </button>
+        )}
         <button
           title="Copy path"
           onClick={(e) => {
             e.stopPropagation();
-            writeText(path)
+            copyText(path)
               .then(() => showToast("Path copied"))
               .catch((err) => showToast(errorText(err)));
           }}
         >
           <Copy size={12} />
         </button>
-        <button
-          title="Show in the file manager"
-          onClick={(e) => {
-            e.stopPropagation();
-            revealFile(path).catch((err) => showToast(errorText(err)));
-          }}
-        >
-          <FolderOpen size={12} />
-        </button>
+        {IS_DESKTOP && (
+          <button
+            title="Show in the file manager"
+            onClick={(e) => {
+              e.stopPropagation();
+              revealFile(path).catch((err) => showToast(errorText(err)));
+            }}
+          >
+            <FolderOpen size={12} />
+          </button>
+        )}
       </span>
       {b && (
         <span className={`file-badge ${b.kind}`} title={b.title}>

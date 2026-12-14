@@ -1,6 +1,9 @@
-// Talks to agentshubd through the Tauri bridge.
+// Talks to agentshubd: through the Tauri bridge in the desktop app, over
+// remote access (WebSocket) in a browser.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { DESKTOP_ONLY, IS_DESKTOP } from "./platform";
+import { connectRemote, remoteInput, remoteRequest } from "./web/remote";
 import type {
   AgentUsage,
   AgentKind,
@@ -44,7 +47,26 @@ function toBytes(msg: unknown): Uint8Array | null {
   return null;
 }
 
+function emitEvent(event: BridgeEvent) {
+  if (event.kind === "output_reset") sinks.get(event.session)?.reset();
+  listeners.forEach((l) => l(event));
+}
+
+/** Called when the browser's device is not (or no longer) paired. */
+let onUnpaired = () => {};
+export function setUnpairedHandler(handler: () => void) {
+  onUnpaired = handler;
+}
+
 export async function connectBridge(): Promise<void> {
+  if (!IS_DESKTOP) {
+    connectRemote({
+      event: emitEvent,
+      output: (session, bytes) => sinks.get(session)?.data(bytes),
+      unpaired: () => onUnpaired(),
+    });
+    return;
+  }
   const channel = new Channel<unknown>();
   channel.onmessage = (msg) => {
     const bytes = toBytes(msg);
@@ -53,9 +75,7 @@ export async function connectBridge(): Promise<void> {
       sinks.get(uuidFromBytes(bytes.subarray(0, 16)))?.data(bytes.subarray(16));
       return;
     }
-    const event = msg as BridgeEvent;
-    if (event.kind === "output_reset") sinks.get(event.session)?.reset();
-    listeners.forEach((l) => l(event));
+    emitEvent(msg as BridgeEvent);
   };
   await invoke("subscribe", { channel });
 }
@@ -74,11 +94,11 @@ export function setOutputSink(id: SessionId, sink: OutputSink): () => void {
 }
 
 export function request(req: Request): Promise<Reply> {
-  return invoke<Reply>("daemon_request", { request: req });
+  return IS_DESKTOP ? invoke<Reply>("daemon_request", { request: req }) : remoteRequest(req);
 }
 
 export function sendInput(session: SessionId, data: string): Promise<void> {
-  return invoke("send_input", { session, data });
+  return IS_DESKTOP ? invoke("send_input", { session, data }) : remoteInput(session, data);
 }
 
 export async function listSessions(): Promise<SessionInfo[]> {
@@ -118,20 +138,41 @@ export async function recentDirs(): Promise<RecentDir[]> {
 
 /** Stops the running daemon and its sessions; the bridge then starts the current one. */
 export function restartDaemon(): Promise<void> {
-  return invoke("restart_daemon");
+  return IS_DESKTOP ? invoke("restart_daemon") : Promise.reject(new Error(DESKTOP_ONLY));
 }
 
 /** Sessions on screen: no notifications for them while the window has focus. */
 export function setVisibleSessions(sessions: SessionId[]): Promise<void> {
-  return invoke("set_visible_sessions", { sessions });
+  return IS_DESKTOP ? invoke("set_visible_sessions", { sessions }) : Promise.resolve();
 }
 
-export function getSettings(): Promise<AppSettings> {
-  return invoke<AppSettings>("get_settings");
+/** In a browser, the few app settings that apply there are kept in the browser. */
+const WEB_SETTINGS_KEY = "agentshub.webSettings";
+const WEB_DEFAULTS: AppSettings = {
+  notifications: false,
+  notify_waiting: false,
+  notify_finished: false,
+  notify_crashed: false,
+  close_to_tray: false,
+  tray_hint_shown: true,
+  editor: "",
+  check_updates: false,
+  usage_hidden: [],
+};
+
+export async function getSettings(): Promise<AppSettings> {
+  if (IS_DESKTOP) return invoke<AppSettings>("get_settings");
+  try {
+    return { ...WEB_DEFAULTS, ...JSON.parse(localStorage.getItem(WEB_SETTINGS_KEY) ?? "{}") };
+  } catch {
+    return WEB_DEFAULTS;
+  }
 }
 
-export function setSettings(settings: AppSettings): Promise<AppSettings> {
-  return invoke<AppSettings>("set_settings", { settings });
+export async function setSettings(settings: AppSettings): Promise<AppSettings> {
+  if (IS_DESKTOP) return invoke<AppSettings>("set_settings", { settings });
+  localStorage.setItem(WEB_SETTINGS_KEY, JSON.stringify(settings));
+  return settings;
 }
 
 /** Queries (enable = null), installs or removes the agy status hook. */
@@ -200,19 +241,23 @@ export async function gitChanges(path: string): Promise<{ root: string | null; c
 
 /** Opens a file with the editor setting, else the desktop's default app. */
 export function openFile(path: string): Promise<void> {
-  return invoke("open_file", { path });
+  return IS_DESKTOP ? invoke("open_file", { path }) : Promise.reject(new Error(DESKTOP_ONLY));
 }
 
 /** Shows a file selected in the file manager. */
 export function revealFile(path: string): Promise<void> {
-  return invoke("reveal_file", { path });
+  return IS_DESKTOP ? invoke("reveal_file", { path }) : Promise.reject(new Error(DESKTOP_ONLY));
 }
 
 /** Shows a folder in the file manager. */
 export function openUrl(url: string): Promise<void> {
+  if (!IS_DESKTOP) {
+    window.open(url, "_blank", "noopener");
+    return Promise.resolve();
+  }
   return invoke("open_url", { url });
 }
 
 export function openFolder(path: string): Promise<void> {
-  return invoke("open_folder", { path });
+  return IS_DESKTOP ? invoke("open_folder", { path }) : Promise.reject(new Error(DESKTOP_ONLY));
 }

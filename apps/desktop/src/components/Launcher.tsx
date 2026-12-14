@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { IS_DESKTOP } from "../platform";
 import { launch, lastProfileName } from "../actions";
 import { joinArgs, splitArgs } from "../args";
 import { recentDirs, repoInfo } from "../daemon";
@@ -180,9 +181,11 @@ export function Launcher() {
               placeholder="/path/to/project"
               spellCheck={false}
             />
-            <button type="button" onClick={browse}>
-              Browse…
-            </button>
+            {IS_DESKTOP && (
+              <button type="button" onClick={browse}>
+                Browse…
+              </button>
+            )}
           </div>
         </label>
 

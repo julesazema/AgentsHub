@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { copyText, pasteText } from "../clipboard";
 import { request, sendInput, setOutputSink } from "../daemon";
 import type { SessionId } from "../protocol";
 import { useApp } from "../store";
@@ -70,11 +70,11 @@ export function TerminalPane({ id, visible }: Props) {
       if (e.type !== "keydown" || !e.ctrlKey || !e.shiftKey) return true;
       if (e.code === "KeyC") {
         const selection = t.getSelection();
-        if (selection) writeText(selection).catch(() => {});
+        if (selection) copyText(selection).catch(() => {});
         return false;
       }
       if (e.code === "KeyV") {
-        readText()
+        pasteText()
           .then((text) => text && t.paste(text))
           .catch(() => {});
         return false;

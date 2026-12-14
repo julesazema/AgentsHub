@@ -6,6 +6,7 @@ import { ago, baseName, duration, tildePath, useNow } from "../format";
 import { allSessions } from "../layout";
 import { AGENT_LABEL, profileSpec, type Conversation, type RecentDir, type SessionInfo, type WorktreeInfo } from "../protocol";
 import { byProject, needsYou, projectOf, stateLine } from "../sessionText";
+import { IS_DESKTOP } from "../platform";
 import { useApp } from "../store";
 import { StatusDot } from "./StatusDot";
 import { worktreeSummary } from "./Worktrees";
@@ -230,9 +231,11 @@ function SessionCard({ info, now, showProject = false }: { info: SessionInfo; no
           <button className="card-action" title="Activity" onClick={() => useApp.setState({ historyFor: info.id })}>
             <ListTree size={13} />
           </button>
-          <button className="card-action" title={`Open ${tildePath(info.cwd)} in the file manager`} onClick={() => revealFolder(info.cwd)}>
-            <FolderOpen size={13} />
-          </button>
+          {IS_DESKTOP && (
+            <button className="card-action" title={`Open ${tildePath(info.cwd)} in the file manager`} onClick={() => revealFolder(info.cwd)}>
+              <FolderOpen size={13} />
+            </button>
+          )}
           <button className="card-action" title={exited ? "Close" : "Stop"} onClick={() => closeSession(info.id)}>
             {exited ? <X size={14} /> : <Square size={11} />}
           </button>

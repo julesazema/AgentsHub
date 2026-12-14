@@ -5,6 +5,7 @@ import { openUrl, recentDirs, repoInfo } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
+import { IS_DESKTOP } from "../platform";
 import { currentProject, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
 import { RenameInput } from "./TabBar";
@@ -78,16 +79,18 @@ export function Sidebar() {
             >
               <FolderGit2 size={14} />
               <span className="project-name">{baseName(g.path)}</span>
-              <button
-                className="icon-button small"
-                title="Open folder in file manager"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  revealFolder(g.path);
-                }}
-              >
-                <FolderOpen size={13} />
-              </button>
+              {IS_DESKTOP && (
+                <button
+                  className="icon-button small"
+                  title="Open folder in file manager"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    revealFolder(g.path);
+                  }}
+                >
+                  <FolderOpen size={13} />
+                </button>
+              )}
               <RepoPageButton path={g.path} />
               <button
                 className="icon-button small"

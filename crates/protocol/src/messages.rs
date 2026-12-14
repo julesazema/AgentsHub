@@ -588,6 +588,16 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn web_client_speaks_this_protocol_version() {
+        // The browser client (remote access) says hello with its own copy of the version.
+        let ts = include_str!("../../../apps/desktop/src/protocol.ts");
+        assert!(
+            ts.contains(&format!("export const PROTOCOL_VERSION = {PROTOCOL_VERSION};")),
+            "update PROTOCOL_VERSION in apps/desktop/src/protocol.ts"
+        );
+    }
+
+    #[test]
     fn request_wire_shape_is_stable() {
         let id = Uuid::nil();
         let msg = ClientMsg::Request { id: 7, request: Request::Kill { session: id } };

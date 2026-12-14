@@ -5,6 +5,7 @@ import { duration, tildePath, useNow } from "../format";
 import { AGENT_LABEL, type SessionInfo } from "../protocol";
 import { stateLine } from "../sessionText";
 import { useApp } from "../store";
+import { IS_DESKTOP } from "../platform";
 import { offerUpdate } from "../updates";
 
 function confirmRestart() {
@@ -38,9 +39,11 @@ export function StatusBar() {
           <span className="conn-dot" />
           The running agentshubd is another version and must be restarted.
         </span>
-        <button className="small-button" onClick={confirmRestart}>
-          Restart daemon…
-        </button>
+        {IS_DESKTOP && (
+          <button className="small-button" onClick={confirmRestart}>
+            Restart daemon…
+          </button>
+        )}
       </footer>
     );
   }
@@ -98,9 +101,15 @@ function SessionMeta({ info }: { info: SessionInfo }) {
   return (
     <span className="session-meta">
       <span className={`meta-state ${info.status}`}>{stateLine(info, now)}</span>
-      <button className="link muted" title="Open in file manager" onClick={() => revealFolder(info.cwd)}>
-        <Folder size={11} /> {tildePath(info.cwd)}
-      </button>
+      {IS_DESKTOP ? (
+        <button className="link muted" title="Open in file manager" onClick={() => revealFolder(info.cwd)}>
+          <Folder size={11} /> {tildePath(info.cwd)}
+        </button>
+      ) : (
+        <span className="muted" title={info.cwd}>
+          <Folder size={11} /> {tildePath(info.cwd)}
+        </span>
+      )}
       {info.worktree && (
         <span className="muted">
           <GitBranch size={11} /> {info.worktree.branch}

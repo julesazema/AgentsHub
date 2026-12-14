@@ -2574,3 +2574,47 @@ button svg {
   color: var(--danger);
   white-space: normal;
 }
+
+/* Pairing (a browser not yet paired, see components/Pairing.tsx) */
+.pairing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background:
+    radial-gradient(900px 360px at 50% -10%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%),
+    var(--bg);
+}
+.pairing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(420px, 100%);
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px var(--shadow);
+}
+.pairing-card h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+.pairing-card p {
+  margin: 0;
+  line-height: 1.5;
+}
+.pairing-card input {
+  font-size: 16px; /* below 16px, iOS zooms into the field */
+}
+.pairing-code {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.pairing-card button.primary {
+  padding: 9px;
+}
