@@ -51,7 +51,8 @@ fn main() {
             bridge::open_file,
             bridge::reveal_file,
             updates::check_update,
-            updates::install_update
+            updates::install_update,
+            updates::restart_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running AgentsHub");

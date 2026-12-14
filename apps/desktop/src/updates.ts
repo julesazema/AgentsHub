@@ -1,6 +1,8 @@
 // New versions: checked at startup and every few hours (Settings → Updates),
 // offered from the status bar. See src-tauri/src/updates.rs.
 import { invoke } from "@tauri-apps/api/core";
+import { homeDir } from "@tauri-apps/api/path";
+import { launch } from "./actions";
 import { useEffect } from "react";
 import { getSettings } from "./daemon";
 import { useApp } from "./store";
@@ -44,16 +46,51 @@ function notesExcerpt(notes: string | null): string {
   return text ? `\n\n${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : "";
 }
 
-/** Asks before installing; on Arch, says how to update instead. */
+const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.sh | sh";
+
+/**
+ * Arch: pacman updates the package, with the user's password, so the install
+ * script runs in a terminal tab. Once it succeeds, offers to restart the app.
+ */
+async function updateInTerminal(info: UpdateInfo) {
+  const script = `${INSTALL_COMMAND} && echo && echo "AgentsHub ${info.version} is installed."`;
+  const session = await launch({
+    agent: "custom",
+    cwd: await homeDir(),
+    name: `Update to ${info.version}`,
+    command: ["sh", "-c", script],
+  });
+  const off = useApp.subscribe((s) => {
+    const now = s.sessions[session.id];
+    if (now && now.status !== "exited") return;
+    off();
+    if (now?.exit_code !== 0) return;
+    useApp.setState({
+      update: null,
+      confirm: {
+        title: `AgentsHub ${info.version} is installed`,
+        body: "Restart the app to use it. Your sessions keep running in the daemon.",
+        confirmLabel: "Restart AgentsHub",
+        onConfirm: () => {
+          invoke("restart_app").catch((e) => useApp.setState({ toast: `Could not restart: ${e}` }));
+        },
+      },
+    });
+  });
+}
+
+/** Asks before installing (on Arch, in a terminal tab). */
 export function offerUpdate(info: UpdateInfo) {
   const notes = notesExcerpt(info.notes);
   if (info.kind === "aur") {
     useApp.setState({
       confirm: {
-        title: `AgentsHub ${info.version} is available`,
-        body: `Run the install command again: "curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.sh | sh". If you installed agentshub-bin from the AUR, use your AUR helper instead ("paru -Syu" or "yay -Syu").${notes}`,
-        confirmLabel: "OK",
-        onConfirm: () => {},
+        title: `Update AgentsHub to ${info.version}?`,
+        body: `The update runs in a new terminal tab, with your AUR helper or makepkg: type your password there when asked. Your sessions keep running in the daemon.${notes}`,
+        confirmLabel: "Update in a terminal",
+        onConfirm: () => {
+          updateInTerminal(info).catch((e) => useApp.setState({ toast: `Update failed: ${e}` }));
+        },
       },
     });
     return;

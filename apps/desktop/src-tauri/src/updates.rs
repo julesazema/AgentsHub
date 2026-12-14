@@ -4,8 +4,10 @@
 //! - AppImage: the file is replaced in place, no password.
 //! - .deb (Ubuntu, Debian): the new package is installed with `pkexec dpkg -i`,
 //!   which asks for the user's password.
-//! - AUR (Arch): the package repackages the .deb, but dpkg must not touch it; the
-//!   user updates with their AUR helper, so the app only says a version is out.
+//! - Arch: the package repackages the .deb, but dpkg must not touch it; pacman
+//!   updates it. The app runs the install script in a terminal tab (it uses the
+//!   AUR helper when the package is on the AUR, else makepkg), where the user
+//!   types their password, then offers `restart_app`.
 //! - Development build: no updates.
 //!
 //! After the app restarts, the daemon still runs the old version until the user
@@ -84,6 +86,12 @@ pub async fn check_update(app: AppHandle, updates: State<'_, Updates>) -> Result
     });
     *updates.0.lock().unwrap() = found;
     Ok(info)
+}
+
+/// Starts the app again (not the daemon), e.g. after pacman updated it.
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.restart();
 }
 
 /// Downloads, checks the signature, installs, then restarts the app (not the daemon).
