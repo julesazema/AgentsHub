@@ -369,6 +369,8 @@ if (params.get("tabs")) localStorage.setItem("agentshub.tabStyle", params.get("t
 if (params.get("sel")) localStorage.setItem("agentshub.selectionStyle", params.get("sel")!);
 if (params.get("sidebar") === "0") localStorage.setItem("agentshub.sidebar", "0");
 if (params.get("files")) localStorage.setItem("agentshub.files", "1");
+// ?usage=0: the sidebar's usage block closed (its gauge button off).
+localStorage.setItem("agentshub.usageOpen", params.get("usage") === "0" ? "0" : "1");
 
 await import("../main");
 

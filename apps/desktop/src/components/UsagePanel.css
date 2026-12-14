@@ -71,3 +71,8 @@
   text-align: right;
   white-space: nowrap;
 }
+/* The sidebar's gauge button while the usage block is shown. */
+.sidebar-foot .icon-button.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}

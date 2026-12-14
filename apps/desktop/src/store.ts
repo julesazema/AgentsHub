@@ -43,6 +43,8 @@ interface AppState {
   update: UpdateInfo | null;
   /** Agents whose usage the sidebar hides (Settings); null until loaded. */
   usageHidden: AgentKind[] | null;
+  /** The sidebar's usage block is shown (its gauge button); on by default. */
+  usageOpen: boolean;
   connectionError: string | null;
   /** A short message shown at the bottom for a few seconds. */
   toast: string | null;
@@ -99,6 +101,7 @@ interface AppState {
 
 const LAYOUT_KEY = "agentshub.layout";
 const SIDEBAR_KEY = "agentshub.sidebar";
+const USAGE_OPEN_KEY = "agentshub.usageOpen";
 const FILES_KEY = "agentshub.files";
 const FILES_WIDTH_KEY = "agentshub.filesWidth";
 export const FILES_WIDTH = { min: 200, max: 640, initial: 300 };
@@ -197,6 +200,7 @@ export const useApp = create<AppState>((set, get) => ({
   appVersion: null,
   update: null,
   usageHidden: null,
+  usageOpen: localStorage.getItem(USAGE_OPEN_KEY) !== "0",
   connectionError: null,
   toast: null,
   epoch: 0,
@@ -330,6 +334,7 @@ useApp.subscribe((s, prev) => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tabs: s.tabs, active: s.active }));
   }
   if (s.sidebarOpen !== prev.sidebarOpen) localStorage.setItem(SIDEBAR_KEY, s.sidebarOpen ? "1" : "0");
+  if (s.usageOpen !== prev.usageOpen) localStorage.setItem(USAGE_OPEN_KEY, s.usageOpen ? "1" : "0");
   if (s.filesOpen !== prev.filesOpen) localStorage.setItem(FILES_KEY, s.filesOpen ? "1" : "0");
   if (s.filesWidth !== prev.filesWidth) localStorage.setItem(FILES_WIDTH_KEY, String(Math.round(s.filesWidth)));
   if (s.tabStyle !== prev.tabStyle) localStorage.setItem(TAB_STYLE_KEY, s.tabStyle);

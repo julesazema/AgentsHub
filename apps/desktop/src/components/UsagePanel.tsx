@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { getSettings, usage } from "../daemon";
 import { useNow } from "../format";
-import { AGENT_LABEL, type AgentUsage, type LimitWindow, type TokenCounts } from "../protocol";
+import { AGENT_LABEL, type AgentKind, type AgentUsage, type LimitWindow, type TokenCounts } from "../protocol";
 import { useApp } from "../store";
 import "./UsagePanel.css";
 
@@ -35,8 +35,8 @@ function resetsIn(at: number | null, now: number): string {
   return new Date(at).toLocaleDateString(undefined, { weekday: "short" });
 }
 
-/** Loads which agents are hidden, once. */
-export function useUsageHidden() {
+/** Agents hidden in Settings → Usage, loaded once. */
+function useUsageHidden() {
   const hidden = useApp((s) => s.usageHidden);
   useEffect(() => {
     if (hidden === null) {
@@ -48,8 +48,14 @@ export function useUsageHidden() {
   return hidden;
 }
 
+/** Shown while the sidebar's gauge button is on (the default). */
 export function UsagePanel() {
   const hidden = useUsageHidden();
+  const open = useApp((s) => s.usageOpen);
+  return open && hidden !== null ? <UsageBlocks hidden={hidden} /> : null;
+}
+
+function UsageBlocks({ hidden }: { hidden: AgentKind[] }) {
   const epoch = useApp((s) => s.epoch);
   const [agents, setAgents] = useState<AgentUsage[]>([]);
 
@@ -69,7 +75,7 @@ export function UsagePanel() {
     };
   }, [epoch]);
 
-  const shown = agents.filter((a) => hidden !== null && !hidden.includes(a.agent));
+  const shown = agents.filter((a) => !hidden.includes(a.agent));
   if (shown.length === 0) return null;
   return (
     <div className="usage">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FolderGit2, FolderOpen, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
+import { FolderGit2, FolderOpen, Gauge, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
 import { revealFolder, selectProject } from "../actions";
 import { recentDirs } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
@@ -120,6 +120,7 @@ export function Sidebar() {
         <button className="nav-item" onClick={() => useApp.setState({ worktreesOpen: true })}>
           <GitBranch size={15} /> Worktrees
         </button>
+        <UsageButton />
         <button className="icon-button" title="Settings" onClick={() => useApp.setState({ settingsOpen: true })}>
           <Settings size={16} />
         </button>
@@ -144,6 +145,21 @@ function SessionRow({ info }: { info: SessionInfo }) {
         </span>
         <span className="session-row-state">{stateLine(info, now)}</span>
       </span>
+    </button>
+  );
+}
+
+/** Shows or hides the usage block above it. */
+function UsageButton() {
+  const open = useApp((s) => s.usageOpen);
+  return (
+    <button
+      className={`icon-button${open ? " active" : ""}`}
+      title={open ? "Hide usage" : "Show usage"}
+      aria-pressed={open}
+      onClick={() => useApp.setState({ usageOpen: !open })}
+    >
+      <Gauge size={16} />
     </button>
   );
 }

@@ -153,7 +153,8 @@ export function Settings() {
             <h3>Usage in the sidebar</h3>
             <p className="muted small">
               Tokens counted from each agent's own logs (today and the last 7 days), and Claude's plan limits (the same
-              as <code>/usage</code>, read with the account claude is signed in with).
+              as <code>/usage</code>, read with the account claude is signed in with). The gauge button at the bottom of
+              the sidebar shows or hides them; choose the agents here.
             </p>
             {installed === null ? null : installed.length === 0 ? (
               <p className="muted small">No agent found (claude, agy).</p>
