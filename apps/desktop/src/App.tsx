@@ -1,3 +1,4 @@
+import { useUpdateChecks } from "./updates";
 import { useEffect, useState, type CSSProperties } from "react";
 import { connectBridge, onBridgeEvent, request } from "./daemon";
 import { useShortcuts } from "./shortcuts";
@@ -67,6 +68,7 @@ export function App() {
   }, []);
   useShortcuts();
   useAttentionAck();
+  useUpdateChecks();
 
   // Give the keyboard back to the terminal when overlays close.
   useEffect(() => {

@@ -13,6 +13,7 @@ import {
   type Placement,
   type Tab,
 } from "./layout";
+import type { UpdateInfo } from "./updates";
 import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
 import { tabProject } from "./sessionText";
 
@@ -35,6 +36,10 @@ export interface LauncherPreset {
 interface AppState {
   connection: Connection;
   daemonVersion: string | null;
+  /** The app's own version, when it differs from the daemon's (an update is half applied). */
+  appVersion: string | null;
+  /** A newer release, when one was found. */
+  update: UpdateInfo | null;
   connectionError: string | null;
   /** A short message shown at the bottom for a few seconds. */
   toast: string | null;
@@ -186,6 +191,8 @@ const saved = loadLayout();
 export const useApp = create<AppState>((set, get) => ({
   connection: "connecting",
   daemonVersion: null,
+  appVersion: null,
+  update: null,
   connectionError: null,
   toast: null,
   epoch: 0,
@@ -221,7 +228,7 @@ export const useApp = create<AppState>((set, get) => ({
   handleEvent(e) {
     switch (e.kind) {
       case "daemon_connected":
-        set((s) => ({ connection: "connected", daemonVersion: e.version, connectionError: null, epoch: s.epoch + 1 }));
+        set((s) => ({ connection: "connected", daemonVersion: e.version, appVersion: e.app_version ?? null, connectionError: null, epoch: s.epoch + 1 }));
         listSessions().then(get().setSessions).catch(() => {});
         listProfiles()
           .then((profiles) => set({ profiles, profilesError: null }))

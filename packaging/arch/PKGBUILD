@@ -1,0 +1,23 @@
+# Maintainer: Jules Azéma
+# AUR package: repackages the .deb published on each GitHub release.
+# The release workflow fills in pkgver and sha256sums.
+pkgname=agentshub-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Tabs for your local AI agent sessions (claude, agy, any shell), kept running by a daemon"
+arch=('x86_64')
+url="https://github.com/julesazema/AgentsHub"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'hicolor-icon-theme' 'git' 'xdg-utils')
+optdepends=('claude-code: the Claude Code agent')
+provides=('agentshub')
+conflicts=('agentshub')
+options=('!strip' '!debug')
+source=("AgentsHub_${pkgver}_amd64.deb::${url}/releases/download/v${pkgver}/AgentsHub_${pkgver}_amd64.deb")
+noextract=()
+sha256sums=('SKIP')
+
+package() {
+  bsdtar -xf data.tar.gz -C "${pkgdir}"
+  chmod 755 "${pkgdir}/usr" "${pkgdir}/usr/bin"
+}

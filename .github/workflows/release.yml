@@ -1,0 +1,77 @@
+# Publishes a release when a version tag is pushed:
+#   1. bump `version` in Cargo.toml ([workspace.package]) and commit
+#   2. git tag -a v0.2.0 -m "notes shown in the app's update dialog" && git push --follow-tags
+# Builds the .deb and the AppImage (signed for the in-app updater), latest.json
+# (what installed copies check) and the PKGBUILD for the AUR.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # The oldest supported runner: binaries built against its glibc run on newer distros.
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          test "v$VERSION" = "$TAG" || { echo "tag $TAG but Cargo.toml says $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev patchelf file
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Tests
+        run: |
+          cargo test --workspace
+          cd apps/desktop && npm ci && npm test
+
+      - name: Build and sign
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Manifest and PKGBUILD
+        run: |
+          B=target/release/bundle
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"  # the annotated tag, for its message
+          git tag -l --format='%(contents)' "$TAG" | sed '/-----BEGIN PGP/,$d' > notes.md
+          test -s notes.md || echo "AgentsHub $VERSION" > notes.md
+          python3 packaging/release/latest-json.py "$VERSION" "$B" \
+            "https://github.com/${{ github.repository }}/releases/download/$TAG" notes.md > latest.json
+          SUM=$(sha256sum "$B/deb/AgentsHub_${VERSION}_amd64.deb" | cut -d' ' -f1)
+          sed -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^sha256sums=.*/sha256sums=('$SUM')/" \
+            packaging/arch/PKGBUILD > PKGBUILD
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          B=target/release/bundle
+          gh release create "$TAG" --title "AgentsHub $VERSION" --notes-file notes.md \
+            "$B/appimage/AgentsHub_${VERSION}_amd64.AppImage" \
+            "$B/deb/AgentsHub_${VERSION}_amd64.deb" \
+            latest.json PKGBUILD

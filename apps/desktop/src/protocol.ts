@@ -184,7 +184,7 @@ export type DaemonEvent =
 /** Messages added by the desktop bridge (src-tauri/src/bridge.rs). */
 export type BridgeEvent =
   | DaemonEvent
-  | { kind: "daemon_connected"; version: string }
+  | { kind: "daemon_connected"; version: string; app_version?: string }
   | { kind: "daemon_disconnected" }
   | { kind: "daemon_error"; message: string }
   | { kind: "daemon_outdated"; message: string }
@@ -201,6 +201,7 @@ export interface AppSettings {
   tray_hint_shown: boolean;
   /** Opens files from the files panel, e.g. "code -g"; `{file}` marks the path. Empty: default app. */
   editor: string;
+  check_updates: boolean;
 }
 
 /** Same result as `Profile::launch_spec` in crates/protocol. */

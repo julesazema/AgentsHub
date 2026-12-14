@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { agyHooks, getSettings, setSettings } from "../daemon";
 import type { AppSettings } from "../protocol";
 import { useApp } from "../store";
+import { checkForUpdate, offerUpdate } from "../updates";
 import { Modal } from "./Modal";
 import { SelectionStylePicker, TabStylePicker, ThemePicker } from "./ThemePicker";
 
@@ -34,7 +35,26 @@ export function Settings() {
   const [agy, setAgy] = useState<{ installed: boolean; path: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<string | null>(null);
   const close = () => useApp.setState({ settingsOpen: false });
+
+  const checkNow = async () => {
+    setChecking(true);
+    setChecked(null);
+    try {
+      const info = await checkForUpdate();
+      if (info) {
+        close();
+        offerUpdate(info);
+      } else {
+        setChecked("AgentsHub is up to date (development builds never update).");
+      }
+    } catch (e) {
+      setChecked(`Could not check: ${e}`);
+    }
+    setChecking(false);
+  };
 
   useEffect(() => {
     getSettings().then(setLocal).catch((e) => setError(String(e)));
@@ -123,6 +143,22 @@ export function Settings() {
               checked={settings.close_to_tray}
               onChange={(v) => change({ close_to_tray: v })}
             />
+          </section>
+
+          <section>
+            <h3>Updates</h3>
+            <Toggle
+              label="Check for new versions"
+              hint="at startup and every 6 hours, from the GitHub releases"
+              checked={settings.check_updates}
+              onChange={(v) => change({ check_updates: v })}
+            />
+            <div className="settings-row">
+              <span className="muted small">{checked ?? ""}</span>
+              <button disabled={checking} onClick={checkNow}>
+                {checking ? "Checking…" : "Check now"}
+              </button>
+            </div>
           </section>
 
           <section>

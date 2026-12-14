@@ -9,7 +9,7 @@
 //! drive desktop notifications and the tray, including while the window is hidden.
 
 use crate::{
-    notices,
+    install, notices,
     notify::Notifier,
     settings::{self, AppSettings},
     tray,
@@ -158,6 +158,12 @@ impl Inner {
     }
 }
 
+/// The UI offers to restart a daemon older than the app (same protocol, so it still
+/// works): until then, fixes in the daemon don't apply.
+fn daemon_connected(daemon_version: &str) -> serde_json::Value {
+    json!({ "kind": "daemon_connected", "version": daemon_version, "app_version": install::VERSION })
+}
+
 async fn run_connection(inner: Arc<Inner>) {
     let mut backoff = Duration::from_millis(250);
     loop {
@@ -169,7 +175,8 @@ async fn run_connection(inner: Arc<Inner>) {
                     inner.replace_sessions(list);
                 }
                 *inner.client.write().await = Some(client);
-                inner.emit_json(json!({ "kind": "daemon_connected", "version": version }));
+                install::remove_old_copies(&version);
+                inner.emit_json(daemon_connected(&version));
                 while let Some(msg) = incoming.recv().await {
                     match msg {
                         Incoming::Event(event) => {
@@ -235,7 +242,7 @@ pub async fn subscribe(bridge: State<'_, Bridge>, channel: Channel<InvokeRespons
     let inner = bridge.0.clone();
     *inner.channel.lock().unwrap() = Some(channel);
     if let Ok(client) = inner.client().await {
-        inner.emit_json(json!({ "kind": "daemon_connected", "version": client.daemon_version }));
+        inner.emit_json(daemon_connected(&client.daemon_version));
     }
     Ok(())
 }

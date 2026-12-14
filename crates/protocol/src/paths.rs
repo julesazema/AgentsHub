@@ -33,3 +33,11 @@ pub fn state_dir() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join("agentshub")
 }
+
+/// Persistent data (the AppImage's copy of the daemon and CLI).
+pub fn data_dir() -> PathBuf {
+    env_path("XDG_DATA_HOME")
+        .or_else(|| env_path("HOME").map(|h| h.join(".local/share")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("agentshub")
+}

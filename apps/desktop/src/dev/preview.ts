@@ -266,6 +266,7 @@ const settings = {
   close_to_tray: true,
   tray_hint_shown: true,
   editor: "",
+  check_updates: true,
 };
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -286,6 +287,13 @@ const settings = {
       case "get_settings":
       case "set_settings":
         return settings;
+      // ?update=appimage|deb|aur: a newer release is out.
+      case "check_update": {
+        const kind = params.get("update");
+        return kind
+          ? { version: "0.2.0", current: "0.1.0", notes: "- Faster startup\n- Fixes", kind, url: "https://example.invalid" }
+          : null;
+      }
       default:
         return null;
     }

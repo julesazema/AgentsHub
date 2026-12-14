@@ -200,6 +200,43 @@ pub fn daemon_binary() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("agentshubd"))
 }
 
+/// Variables an AppImage's launcher sets that hold no path into its mount (those
+/// are found by value). Its GTK hook forces `GTK_THEME` (e.g. "Adwaita:light"),
+/// which would reach every GTK app an agent opens.
+const APPIMAGE_VARS: &[&str] = &["APPDIR", "APPIMAGE", "ARGV0", "OWD", "PYTHONDONTWRITEBYTECODE", "GTK_THEME"];
+
+/// When running from an AppImage, the changes that keep the daemon (and so every
+/// session it starts) away from the AppImage's mount: it disappears when the app
+/// quits, and its bundled libraries must not leak into the agents. Path lists lose
+/// their entries under the mount; variables left empty are removed (`None`).
+fn appimage_env_fixes(
+    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> {
+    let vars: Vec<_> = vars.collect();
+    let Some(appdir) = vars.iter().find(|(k, _)| k == "APPDIR").map(|(_, v)| v.to_string_lossy().into_owned())
+    else {
+        return Vec::new();
+    };
+    let appdir = appdir.trim_end_matches('/').to_owned();
+    if appdir.is_empty() {
+        return Vec::new();
+    }
+    let mut fixes = Vec::new();
+    for (key, value) in vars {
+        if APPIMAGE_VARS.iter().any(|v| key == *v) {
+            fixes.push((key, None));
+            continue;
+        }
+        let text = value.to_string_lossy();
+        if !text.contains(&appdir) {
+            continue;
+        }
+        let kept: Vec<&str> = text.split(':').filter(|part| !part.is_empty() && !part.starts_with(&appdir)).collect();
+        fixes.push((key, (!kept.is_empty()).then(|| kept.join(":").into())));
+    }
+    fixes
+}
+
 /// Starts the daemon fully detached (own session, reparented to init), logging to
 /// `<state_dir>/daemon.log`.
 pub fn spawn_daemon() -> io::Result<()> {
@@ -210,6 +247,12 @@ pub fn spawn_daemon() -> io::Result<()> {
     let log = std::fs::OpenOptions::new().create(true).append(true).open(log_dir.join("daemon.log"))?;
     let mut cmd = std::process::Command::new(daemon_binary());
     cmd.stdin(std::process::Stdio::null()).stdout(log.try_clone()?).stderr(log);
+    for (key, value) in appimage_env_fixes(std::env::vars_os()) {
+        match value {
+            Some(v) => cmd.env(key, v),
+            None => cmd.env_remove(key),
+        };
+    }
     // SAFETY: only async-signal-safe calls (fork, _exit, setsid) between fork and exec.
     unsafe {
         cmd.pre_exec(|| {
@@ -273,5 +316,55 @@ pub async fn connect_or_spawn(
             Err(ClientError::Io(_)) if Instant::now() < deadline => continue,
             Err(e) => return Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::appimage_env_fixes;
+    use std::ffi::OsString;
+
+    fn vars(list: &[(&str, &str)]) -> impl Iterator<Item = (OsString, OsString)> {
+        list.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn outside_an_appimage_nothing_changes() {
+        assert!(appimage_env_fixes(vars(&[("PATH", "/usr/bin"), ("HOME", "/home/u")])).is_empty());
+    }
+
+    #[test]
+    fn appimage_mount_is_scrubbed() {
+        let mut fixes = appimage_env_fixes(vars(&[
+            ("APPDIR", "/tmp/.mount_Agentx/"),
+            ("APPIMAGE", "/home/u/AgentsHub.AppImage"),
+            ("PATH", "/tmp/.mount_Agentx/usr/bin:/usr/local/bin:/usr/bin"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_Agentx/usr/lib"),
+            ("GDK_PIXBUF_MODULE_FILE", "/tmp/.mount_Agentx/usr/lib/loaders.cache"),
+            ("PYTHONHOME", "/tmp/.mount_Agentx/usr/"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_Agentx//usr/share:/usr/share:/usr/local/share"),
+            ("GTK_THEME", "Adwaita:light"),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("HOME", "/home/u"),
+        ]));
+        fixes.sort();
+        let fixes: Vec<(String, Option<String>)> = fixes
+            .into_iter()
+            .map(|(k, v)| (k.into_string().unwrap(), v.map(|v| v.into_string().unwrap())))
+            .collect();
+        assert_eq!(
+            fixes,
+            vec![
+                ("APPDIR".into(), None),
+                ("APPIMAGE".into(), None),
+                ("GDK_PIXBUF_MODULE_FILE".into(), None),
+                ("GTK_THEME".into(), None),
+                ("LD_LIBRARY_PATH".into(), None),
+                ("PATH".into(), Some("/usr/local/bin:/usr/bin".into())),
+                ("PYTHONDONTWRITEBYTECODE".into(), None),
+                ("PYTHONHOME".into(), None),
+                ("XDG_DATA_DIRS".into(), Some("/usr/share:/usr/local/share".into())),
+            ]
+        );
     }
 }

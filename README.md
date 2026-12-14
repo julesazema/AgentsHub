@@ -2,6 +2,24 @@
 
 Tabs for your local AI agent sessions (`claude`, `agy`, any shell). A small daemon owns the sessions, so they keep running when the UI is closed. See [PLAN.md](PLAN.md).
 
+> **Alpha.** AgentsHub works day to day on Linux, but expect rough edges and changes between versions. Linux only (x86_64) for now.
+
+## Install
+
+Download from the [latest release](https://github.com/julesazema/AgentsHub/releases/latest):
+
+| System | How | Updates |
+|---|---|---|
+| Ubuntu, Debian, Mint… | `sudo apt install ./AgentsHub_<version>_amd64.deb` | from the app (asks for your password) |
+| Arch, Manjaro, EndeavourOS… | `paru -S agentshub-bin` (AUR), or the release's `PKGBUILD` with `makepkg -si` | your AUR helper (`paru -Syu`); the app tells you when a version is out |
+| Any other distribution | the `.AppImage`: `chmod +x AgentsHub_*.AppImage` and run it | from the app |
+
+Each package contains the app, the daemon (`agentshubd`) and the CLI (`ahub`). The AppImage copies the daemon and the CLI to `~/.local/share/agentshub/bin/<version>/` (the daemon outlives the app).
+
+**Updates.** The app checks the GitHub releases at startup and every 6 hours (Settings → Updates), and shows "Update to x.y.z" in the status bar. Updates are signed. Your sessions keep running during an update: afterwards the status bar offers to restart the daemon, and sessions then resume their conversations.
+
+Requirements: the agents you want to run (`claude`, `agy`) and `git`. The tray icon needs AppIndicator support (on GNOME, the "AppIndicator and KStatusNotifierItem Support" extension).
+
 ## Build
 
 ```sh
@@ -11,10 +29,13 @@ cargo test --workspace
 
 ## Desktop app
 
-One-time system packages (Ubuntu):
+One-time system packages:
 
 ```sh
+# Ubuntu / Debian
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev
+# Arch
+sudo pacman -S --needed webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg xdotool base-devel
 ```
 
 ```sh
@@ -77,3 +98,15 @@ claude sessions report their status through per-session hooks (`claude --setting
 - `crates/daemon`: `agentshubd` (PTYs, scrollback ring buffer, status engine)
 - `crates/cli`: `ahub` (CLI and hook relay)
 - `apps/desktop`: Tauri 2 app (`src-tauri/` is the bridge to the daemon, `src/` is the React UI)
+
+## Releasing
+
+1. Bump `version` in `Cargo.toml` (`[workspace.package]`; the app takes its version from there) and commit.
+2. `git tag -a v0.2.0 -m "What changed (shown in the app's update dialog)"` and `git push --follow-tags`.
+3. `.github/workflows/release.yml` tests, builds and signs the `.deb` and the AppImage, and publishes them with `latest.json` (read by installed copies) and the `PKGBUILD` (copy it to the AUR repository `agentshub-bin`, with `makepkg --printsrcinfo > .SRCINFO`).
+
+The updater key pair: the public key is in `tauri.conf.json`; the private key must be in the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, empty if none). Losing it means installed copies can no longer update themselves.
+
+## License
+
+MIT

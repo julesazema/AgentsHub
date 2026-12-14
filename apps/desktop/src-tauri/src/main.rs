@@ -2,20 +2,25 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod install;
 mod notices;
 mod notify;
 mod settings;
 mod tray;
+mod updates;
 
 use tauri::{Manager, WindowEvent};
 
 fn main() {
+    install::prepare_daemon_binaries();
     tauri::Builder::default()
         // Must come first: a second launch shows the running window instead.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| bridge::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(bridge::Bridge::default())
+        .manage(updates::Updates::default())
         .setup(|app| {
             if let Err(e) = tray::create(app.handle()) {
                 // No tray (e.g. no AppIndicator support): closing the window will quit.
@@ -44,7 +49,9 @@ fn main() {
             bridge::set_settings,
             bridge::open_folder,
             bridge::open_file,
-            bridge::reveal_file
+            bridge::reveal_file,
+            updates::check_update,
+            updates::install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running AgentsHub");

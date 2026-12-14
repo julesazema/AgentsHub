@@ -5,6 +5,7 @@ import { duration, tildePath, useNow } from "../format";
 import { AGENT_LABEL, type SessionInfo } from "../protocol";
 import { stateLine } from "../sessionText";
 import { useApp } from "../store";
+import { offerUpdate } from "../updates";
 
 function confirmRestart() {
   useApp.setState({
@@ -22,6 +23,8 @@ function confirmRestart() {
 export function StatusBar() {
   const connection = useApp((s) => s.connection);
   const version = useApp((s) => s.daemonVersion);
+  const appVersion = useApp((s) => s.appVersion);
+  const update = useApp((s) => s.update);
   const error = useApp((s) => s.connectionError);
   const info = useApp((s) => (s.active ? s.sessions[s.active] : undefined));
   const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
@@ -42,6 +45,9 @@ export function StatusBar() {
     );
   }
 
+  // Same protocol, so it works, but the daemon's own fixes wait for a restart.
+  const behind = connection === "connected" && appVersion && version && appVersion !== version;
+
   const connectionText =
     connection === "connected"
       ? `agentshubd ${version ?? ""}`
@@ -51,12 +57,29 @@ export function StatusBar() {
 
   return (
     <footer className="statusbar">
-      <span className={`conn ${connection}`} title={error ?? undefined}>
-        <span className="conn-dot" />
-        {connectionText}
-      </span>
+      {behind ? (
+        <>
+          <span className="conn outdated" title={`${version} still runs your sessions`}>
+            <span className="conn-dot" />
+            Updated to {appVersion}: restart the daemon to finish
+          </span>
+          <button className="small-button" onClick={confirmRestart}>
+            Restart daemon…
+          </button>
+        </>
+      ) : (
+        <span className={`conn ${connection}`} title={error ?? undefined}>
+          <span className="conn-dot" />
+          {connectionText}
+        </span>
+      )}
       {info && !home && <SessionMeta info={info} />}
       <span className="spacer" />
+      {update && (
+        <button className="small-button" title={`You have ${update.current}`} onClick={() => offerUpdate(update)}>
+          Update to {update.version}
+        </button>
+      )}
       {working > 0 && <span className="muted">{working} working</span>}
       {waiting > 0 && (
         <button className="attention-count" title="Ctrl+Shift+J jumps to the next one" onClick={nextAttention}>
