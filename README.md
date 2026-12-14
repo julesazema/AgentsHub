@@ -1,3 +1,5 @@
+<p align="center"><img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="112" alt=""></p>
+
 # AgentsHub
 
 Tabs for your local AI agent sessions (`claude`, `agy`, any shell). A small daemon owns the sessions, so they keep running when the UI is closed. See [PLAN.md](PLAN.md).
