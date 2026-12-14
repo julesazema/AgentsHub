@@ -148,16 +148,12 @@ function loadTabStyle(): TabStyle {
   return TAB_STYLES.find((t) => t.id === v)?.id ?? "wide";
 }
 
-// On trial: how the sidebar marks the session in view (keep one, drop the others).
+// How the sidebar marks the session in view (Settings → Appearance).
 const SELECTION_STYLE_KEY = "agentshub.selectionStyle";
 export const SELECTION_STYLES = [
-  { id: "bar", name: "Bar", description: "A short accent bar beside the name" },
   { id: "tree", name: "Tree guide", description: "A line along each project, accented at the session" },
   { id: "contrast", name: "Contrast", description: "Other names dimmed, nothing drawn" },
-  { id: "halo", name: "Halo", description: "An accent ring around the status dot" },
-  { id: "gradient", name: "Gradient", description: "An accent tint fading to the right" },
   { id: "gradient-contrast", name: "Gradient + contrast", description: "The tint, and the other names dimmed" },
-  { id: "outline", name: "Outline", description: "A thin frame, no fill" },
 ] as const;
 export type SelectionStyle = (typeof SELECTION_STYLES)[number]["id"];
 function loadSelectionStyle(): SelectionStyle {

@@ -1235,23 +1235,12 @@ button svg {
 .recent-row:hover {
   background: var(--panel-2);
 }
-/* The session in view. On trial: one style per .sel-* class (Settings → Appearance). */
+/* The session in view: one style per .sel-* class (Settings → Appearance). */
 .session-row {
   position: relative;
 }
 .session-row.selected .session-row-name {
   font-weight: 600;
-}
-/* Bar: a short accent bar beside the name. */
-.sel-bar .session-row.selected::before {
-  content: "";
-  position: absolute;
-  top: 8px;
-  left: 3px;
-  width: 3px;
-  height: 16px;
-  border-radius: 2px;
-  background: var(--accent);
 }
 /* Tree guide: a line along the project's sessions, accented at the one in view. */
 .sel-tree .session-row {
@@ -1281,20 +1270,9 @@ button svg {
 .sel-gradient-contrast .session-row:not(.selected):hover .session-row-name {
   color: var(--text);
 }
-/* Halo: an accent ring around the status dot. */
-.sel-halo .session-row.selected .status-dot {
-  box-shadow:
-    0 0 0 2px var(--panel),
-    0 0 0 3.5px var(--accent);
-}
-/* Gradient: an accent tint fading to the right. */
-.sel-gradient .session-row.selected,
+/* Gradient + contrast: an accent tint fading to the right. */
 .sel-gradient-contrast .session-row.selected {
   background: linear-gradient(90deg, var(--accent-soft), transparent 80%);
-}
-/* Outline: a thin frame, no fill. */
-.sel-outline .session-row.selected {
-  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .session-row .status-dot {
   margin-top: 5px;
