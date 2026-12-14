@@ -14,6 +14,7 @@ import {
   type Tab,
 } from "./layout";
 import type { UpdateInfo } from "./updates";
+import type { AgentKind } from "./protocol";
 import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
 import { tabProject } from "./sessionText";
 
@@ -40,6 +41,8 @@ interface AppState {
   appVersion: string | null;
   /** A newer release, when one was found. */
   update: UpdateInfo | null;
+  /** Agents whose usage the sidebar hides (Settings); null until loaded. */
+  usageHidden: AgentKind[] | null;
   connectionError: string | null;
   /** A short message shown at the bottom for a few seconds. */
   toast: string | null;
@@ -193,6 +196,7 @@ export const useApp = create<AppState>((set, get) => ({
   daemonVersion: null,
   appVersion: null,
   update: null,
+  usageHidden: null,
   connectionError: null,
   toast: null,
   epoch: 0,

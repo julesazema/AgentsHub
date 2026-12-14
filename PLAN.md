@@ -83,6 +83,10 @@ AgentsHub/
   - [x] **One-command install**: `install.sh` (`curl … | sh`) takes the latest release: the .deb with apt, the PKGBUILD on Arch (or the AUR via paru/yay once published), else the AppImage in `~/.local/bin` with a menu entry (unpacked at each start when FUSE 2 is missing). Checked in ubuntu:24.04, archlinux and fedora containers.
   - [x] Published: https://github.com/julesazema/AgentsHub, signing key secret, v0.1.0 released.
   - [ ] AUR package. Then check a real update end to end (0.1.0 → 0.1.1, AppImage and .deb).
+- [x] **Usage in the sidebar** (bottom): for each installed agent, tokens processed today and over the last 7 days (input + output + cache writes; cache reads in the tooltip), and Claude's plan limits (5 h and week, % used, time to reset) as in `/usage`. Settings → Usage chooses the agents shown (all by default, or none). Also `ahub usage`.
+  - **claude**: replies' `usage` in `~/.claude/projects/**/*.jsonl`, one count per message id + request id; files read incrementally (first pass over ~850 MB: 1.8 s in release, then milliseconds).
+  - **agy**: `conversations/*.db` (SQLite), `gen_metadata` protobuf without schema: field 1 → 4 holds 2 = input, 5 = cached input, 3 = output (9 thinking + 10 answer); time from the matching type-15 step. May break if agy changes its format.
+  - **Plan limits**: `api.anthropic.com/api/oauth/usage` (undocumented, behind `/usage`) with the token claude stores in `.credentials.json`, at most every 5 min, only while the token is valid (never refreshed by AgentsHub); otherwise claude's cached copy (`cachedUsageUtilization` in `.claude.json`), shown dimmed. Windows past their reset show 0 %.
 - [x] **Files panel** (Ctrl+Shift+F, or the tree icon at the right of the tab bar): beside the terminals, for the focused session; resizable (drag its edge, double-click to reset).
   - **Written by the agent**: files claude wrote (Edit, Write, MultiEdit, NotebookEdit from `PostToolUse` hooks; agy with hooks on, by tool name), most recent first, kept in `SessionInfo.touched_files` (so they survive a daemon restart). Then **other uncommitted changes** (`git status`), then the **folder tree** (lazy, `.gitignore`d entries dimmed, `.git` hidden, folders with changes marked).
   - Per file: mention it in the prompt (`@path`, or a quoted path in a shell; also by dragging it onto a terminal), open it (Settings → Files: an editor command such as `code -g`, else the default app), copy its path, show it in the file manager (FileManager1, else its folder). Double-click opens.
@@ -157,7 +161,7 @@ AgentsHub/
 
 **7 · Hardening + packaging**: integration tests (PTY flood, slow client, crash of daemon or UI, reboot → "exited, resume?"), `.deb` and AppImage, autostart of the daemon.
 
-**Later**: broadcast input to a group of sessions, usage and cost view from agent logs, full-text scrollback search, remote transport (WebSocket + token, over Tailscale).
+**Later**: broadcast input to a group of sessions, cost view from agent logs, full-text scrollback search, remote transport (WebSocket + token, over Tailscale).
 
 ## Shortcuts
 `Ctrl+Shift+T` new session · `Ctrl+Shift+R` open an existing conversation · `Ctrl+Shift+H` home · `Ctrl+Shift+B` sidebar · `F1` shortcuts sheet · `Ctrl+Shift+W` close the focused pane · `Ctrl+Shift+E` split side by side · `Ctrl+Shift+O` split below (both as in Terminator) · `Ctrl+Shift+←↑→↓` move to the next pane (the key goes to the terminal when there is none) · `Ctrl+Shift+Z` zoom the pane · `Ctrl+Tab`/`Ctrl+Shift+Tab` or `Ctrl+PgDn`/`PgUp` switch tabs of the project · `Alt+1..9` go to tab (9 = last) · `Alt+PgDn`/`PgUp` next/previous project · `Ctrl+Shift+P` palette · `Ctrl+Shift+J` jump to next session needing you · `F2` rename · `Ctrl+Shift+C`/`V` copy/paste · double-click a tab to rename it, middle-click to close it.

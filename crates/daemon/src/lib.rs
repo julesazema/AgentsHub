@@ -13,6 +13,7 @@ pub mod recent;
 pub mod ring;
 pub mod session;
 pub mod status;
+pub mod usage;
 pub mod worktrees;
 
 use anyhow::{bail, Context, Result};
@@ -47,6 +48,8 @@ pub struct Config {
     pub claude_dir: PathBuf,
     /// agy's data folder (`~/.gemini/antigravity-cli`), for its conversations.
     pub agy_dir: PathBuf,
+    /// claude's state file (`.claude.json`), which caches its plan limits.
+    pub claude_state: PathBuf,
 }
 
 impl Config {
@@ -64,6 +67,9 @@ impl Config {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home().join(".claude")),
             agy_dir: home().join(".gemini/antigravity-cli"),
+            claude_state: std::env::var_os("CLAUDE_CONFIG_DIR")
+                .map(|d| PathBuf::from(d).join(".claude.json"))
+                .unwrap_or_else(|| home().join(".claude.json")),
         }
     }
 
@@ -75,6 +81,7 @@ impl Config {
             agy_hooks: dir.join("agy/hooks.json"),
             claude_dir: dir.join("claude"),
             agy_dir: dir.join("agy-data"),
+            claude_state: dir.join("claude.json"),
             ..Self::for_socket(dir.join("d.sock"), ahub_bin)
         }
     }

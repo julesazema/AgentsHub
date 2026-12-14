@@ -28,6 +28,8 @@ pub struct Hub {
     persist: Mutex<bool>,
     /// Signalled by a `Shutdown` request.
     pub shutdown: tokio::sync::Notify,
+    /// Token counts read so far from the agents' logs, and the last plan limits.
+    pub usage: Mutex<crate::usage::Tracker>,
 }
 
 impl Hub {
@@ -49,6 +51,7 @@ impl Hub {
             worktrees: Mutex::new(()),
             persist: Mutex::new(false),
             shutdown: tokio::sync::Notify::new(),
+            usage: Default::default(),
         })
     }
 

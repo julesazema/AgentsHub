@@ -458,6 +458,8 @@ pub enum Request {
     GitChanges {
         path: PathBuf,
     },
+    /// Tokens used by each agent installed here, and Claude's plan limits.
+    Usage,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -486,6 +488,7 @@ pub enum Reply {
     Dir { entries: Vec<DirEntry>, truncated: bool },
     /// `root: None` outside a git repository.
     GitChanges { root: Option<PathBuf>, changes: Vec<FileChange> },
+    Usage { agents: Vec<AgentUsage> },
     Error { message: String },
 }
 
@@ -576,4 +579,59 @@ mod tests {
         assert_eq!("shell".parse::<AgentKind>().unwrap(), AgentKind::Custom);
         assert!("nope".parse::<AgentKind>().is_err());
     }
+}
+
+/// Tokens of one agent over a period, as its own logs count them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenCounts {
+    /// Input not read from the prompt cache.
+    pub input: u64,
+    pub output: u64,
+    /// Input written to the prompt cache.
+    pub cache_write: u64,
+    /// Input read from the prompt cache.
+    pub cache_read: u64,
+}
+
+impl TokenCounts {
+    pub fn total(&self) -> u64 {
+        self.input + self.output + self.cache_write + self.cache_read
+    }
+
+    pub fn add(&mut self, other: &TokenCounts) {
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_write += other.cache_write;
+        self.cache_read += other.cache_read;
+    }
+}
+
+/// One of a subscription's usage windows (Claude: 5 hours, 7 days).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitWindow {
+    /// 0 to 100.
+    pub used_percent: f64,
+    pub resets_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanLimits {
+    pub five_hour: Option<LimitWindow>,
+    pub seven_day: Option<LimitWindow>,
+    /// Fresh from the provider; false: the agent's own cached copy (it may be old).
+    pub live: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentUsage {
+    pub agent: AgentKind,
+    /// Since local midnight.
+    pub today: TokenCounts,
+    /// The last 7 × 24 hours.
+    pub week: TokenCounts,
+    #[serde(default)]
+    pub limits: Option<PlanLimits>,
+    /// Why something is missing (e.g. limits unavailable).
+    #[serde(default)]
+    pub note: Option<String>,
 }

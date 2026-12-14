@@ -1,0 +1,73 @@
+/* Sidebar usage block (UsagePanel.tsx), above the sidebar's foot. */
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 16px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+.usage-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.usage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.usage-name {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text);
+}
+.usage-tokens {
+  display: inline-flex;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+.usage-sep {
+  color: var(--muted);
+}
+.usage-limit {
+  display: grid;
+  grid-template-columns: 32px 1fr 30px 38px;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-limit.stale {
+  opacity: 0.6;
+}
+.usage-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.usage-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.usage-fill.mid {
+  background: var(--waiting);
+}
+.usage-fill.high {
+  background: var(--danger);
+}
+.usage-pct {
+  text-align: right;
+  color: var(--text);
+}
+.usage-reset {
+  text-align: right;
+  white-space: nowrap;
+}

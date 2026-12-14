@@ -105,6 +105,8 @@ enum Cmd {
     },
     /// What a session's agent did: prompts, tools, turns
     History { session: String },
+    /// Tokens used by each agent (today, last 7 days) and Claude's plan limits
+    Usage,
     /// Worktrees created by AgentsHub: list, merge, delete or forget
     #[command(subcommand)]
     Wt(WtCmd),
@@ -206,6 +208,37 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
                 other => bail!("unexpected reply {other:?}"),
             }
         }
+        Cmd::Usage => match client.request(Request::Usage).await? {
+            Reply::Usage { agents } => {
+                if agents.is_empty() {
+                    println!("no agent found (claude, agy)");
+                }
+                for a in agents {
+                    println!("{}", a.agent);
+                    if let Some(limits) = &a.limits {
+                        for (label, w) in [("5 h", &limits.five_hour), ("week", &limits.seven_day)] {
+                            if let Some(w) = w {
+                                println!("  {label:<6} {:>5.1}%  {}", w.used_percent, resets_in(w.resets_at_ms));
+                            }
+                        }
+                    }
+                    for (label, t) in [("today", &a.today), ("7 days", &a.week)] {
+                        println!(
+                            "  {label:<6} {:>8} tokens  (in {}, out {}, cache write {}, cache read {})",
+                            short_count(t.total()),
+                            short_count(t.input),
+                            short_count(t.output),
+                            short_count(t.cache_write),
+                            short_count(t.cache_read)
+                        );
+                    }
+                    if let Some(note) = &a.note {
+                        println!("  ({note})");
+                    }
+                }
+            }
+            other => bail!("unexpected reply {other:?}"),
+        },
         Cmd::History { session } => {
             let info = resolve(&client, &session).await?;
             match client.request(Request::History { session: info.id }).await? {
@@ -350,6 +383,27 @@ async fn list_worktrees(client: &Client) -> Result<Vec<WorktreeInfo>> {
     match client.request(Request::ListWorktrees).await? {
         Reply::Worktrees { worktrees } => Ok(worktrees),
         other => bail!("unexpected reply {other:?}"),
+    }
+}
+
+/// 1234 → "1.2k", 5_600_000 → "5.6M".
+fn short_count(n: u64) -> String {
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..1_000_000 => format!("{:.1}k", n as f64 / 1e3),
+        1_000_000..1_000_000_000 => format!("{:.1}M", n as f64 / 1e6),
+        _ => format!("{:.1}B", n as f64 / 1e9),
+    }
+}
+
+fn resets_in(at_ms: Option<u64>) -> String {
+    let Some(at) = at_ms else { return String::new() };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let mins = at.saturating_sub(now) / 60_000;
+    match mins {
+        0..60 => format!("resets in {mins} min"),
+        60..1440 => format!("resets in {}h{:02}", mins / 60, mins % 60),
+        _ => format!("resets in {} days", mins.div_ceil(1440)),
     }
 }
 

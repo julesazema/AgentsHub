@@ -7,6 +7,7 @@ import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
 import { currentProject, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
+import { UsagePanel } from "./UsagePanel";
 
 function newSessionIn(cwd: string) {
   useApp.setState({ launcherOpen: true, launcherPreset: { cwd } });
@@ -112,6 +113,8 @@ export function Sidebar() {
           </button>
         ))}
       </div>
+
+      <UsagePanel />
 
       <div className="sidebar-foot">
         <button className="nav-item" onClick={() => useApp.setState({ worktreesOpen: true })}>

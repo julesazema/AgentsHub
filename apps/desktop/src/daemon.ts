@@ -2,6 +2,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  AgentUsage,
   AgentKind,
   AppSettings,
   Conversation,
@@ -100,6 +101,12 @@ export async function saveProfiles(profiles: Profile[]): Promise<Profile[]> {
   const reply = await request({ method: "save_profiles", params: { profiles } });
   if (reply.kind !== "profiles") throw new Error("unexpected reply to save_profiles");
   return reply.profiles;
+}
+
+/** Each installed agent's tokens and plan limits; [] from a daemon too old to know. */
+export async function usage(): Promise<AgentUsage[]> {
+  const reply = await request({ method: "usage" });
+  return reply.kind === "usage" ? reply.agents : [];
 }
 
 export async function recentDirs(): Promise<RecentDir[]> {

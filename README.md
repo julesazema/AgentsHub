@@ -80,6 +80,7 @@ ahub kill <session> && ahub rm <session>
 ahub shutdown                     # stop the daemon and all sessions (e.g. after an upgrade)
 ahub convs [--agent claude] [-C dir]  # conversations on this computer (resume: ahub new claude -r <id>)
 ahub history <session>            # what the agent did: prompts, tools, turns
+ahub usage                        # tokens per agent (today, 7 days) and Claude's plan limits
 ahub agy-hooks on|off|status      # precise agy status via ~/.gemini/config/hooks.json (opt-in)
 ahub new claude -w fix/login      # in a new git worktree + branch (next to the repo, in <repo>.worktrees/)
 ahub wt ls                        # AgentsHub worktrees: uncommitted changes, commits ahead/behind

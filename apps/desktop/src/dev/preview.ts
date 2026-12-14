@@ -221,6 +221,27 @@ const gitChanges = [
 
 function reply(request: { method: string; params?: Record<string, unknown> }): unknown {
   switch (request.method) {
+    case "usage": {
+      const t = (input: number, output: number, cache_write: number, cache_read: number) => ({ input, output, cache_write, cache_read });
+      const h = 3600_000;
+      return {
+        kind: "usage",
+        agents: [
+          {
+            agent: "claude",
+            today: t(810, 329_300, 1_200_000, 58_500_000),
+            week: t(15_700, 5_600_000, 23_500_000, 1_300_000_000),
+            limits: {
+              five_hour: { used_percent: params.get("limits") === "high" ? 93.4 : 21.2, resets_at_ms: Date.now() + 2.7 * h },
+              seven_day: { used_percent: params.get("limits") === "high" ? 74 : 20.4, resets_at_ms: Date.now() + 98 * h },
+              live: true,
+            },
+            note: null,
+          },
+          { agent: "agy", today: t(0, 0, 0, 0), week: t(118_900, 14_700, 0, 143_300), limits: null, note: null },
+        ],
+      };
+    }
     case "list_dir": {
       const entries = (tree[request.params!.path as string] ?? []).map(([name, dir, ignored]) => ({ name, dir, ignored: !!ignored }));
       return { kind: "dir", entries, truncated: false };
@@ -267,6 +288,7 @@ const settings = {
   tray_hint_shown: true,
   editor: "",
   check_updates: true,
+  usage_hidden: [],
 };
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {

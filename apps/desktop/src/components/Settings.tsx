@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { agyHooks, getSettings, setSettings } from "../daemon";
-import type { AppSettings } from "../protocol";
+import { agyHooks, getSettings, setSettings, usage } from "../daemon";
+import { AGENT_LABEL, type AgentKind, type AppSettings } from "../protocol";
 import { useApp } from "../store";
 import { checkForUpdate, offerUpdate } from "../updates";
 import { Modal } from "./Modal";
@@ -35,6 +35,7 @@ export function Settings() {
   const [agy, setAgy] = useState<{ installed: boolean; path: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [installed, setInstalled] = useState<AgentKind[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
   const close = () => useApp.setState({ settingsOpen: false });
@@ -59,6 +60,9 @@ export function Settings() {
   useEffect(() => {
     getSettings().then(setLocal).catch((e) => setError(String(e)));
     agyHooks(null).then(setAgy).catch((e) => setError(String(e)));
+    usage()
+      .then((agents) => setInstalled(agents.map((a) => a.agent)))
+      .catch(() => setInstalled([]));
   }, []);
 
   // Settings apply immediately.
@@ -143,6 +147,34 @@ export function Settings() {
               checked={settings.close_to_tray}
               onChange={(v) => change({ close_to_tray: v })}
             />
+          </section>
+
+          <section>
+            <h3>Usage in the sidebar</h3>
+            <p className="muted small">
+              Tokens counted from each agent's own logs (today and the last 7 days), and Claude's plan limits (the same
+              as <code>/usage</code>, read with the account claude is signed in with).
+            </p>
+            {installed === null ? null : installed.length === 0 ? (
+              <p className="muted small">No agent found (claude, agy).</p>
+            ) : (
+              <div className="settings-indent">
+                {installed.map((agent) => (
+                  <Toggle
+                    key={agent}
+                    label={AGENT_LABEL[agent]}
+                    checked={!settings.usage_hidden.includes(agent)}
+                    onChange={(v) => {
+                      const usage_hidden = v
+                        ? settings.usage_hidden.filter((a) => a !== agent)
+                        : [...settings.usage_hidden, agent];
+                      change({ usage_hidden });
+                      useApp.setState({ usageHidden: usage_hidden });
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </section>
 
           <section>

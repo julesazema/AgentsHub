@@ -157,7 +157,8 @@ export type Request =
   | { method: "list_conversations"; params: { agent?: AgentKind | null; cwd?: string | null; limit?: number } }
   | { method: "worktree"; params: { path: string } & WorktreeAction }
   | { method: "list_dir"; params: { path: string } }
-  | { method: "git_changes"; params: { path: string } };
+  | { method: "git_changes"; params: { path: string } }
+  | { method: "usage" };
 
 export type Reply =
   | { kind: "ok" }
@@ -173,6 +174,7 @@ export type Reply =
   | { kind: "worktree"; worktree: WorktreeInfo | null; message: string }
   | { kind: "dir"; entries: DirEntry[]; truncated: boolean }
   | { kind: "git_changes"; root: string | null; changes: FileChange[] }
+  | { kind: "usage"; agents: AgentUsage[] }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =
@@ -202,6 +204,8 @@ export interface AppSettings {
   /** Opens files from the files panel, e.g. "code -g"; `{file}` marks the path. Empty: default app. */
   editor: string;
   check_updates: boolean;
+  /** Agents whose usage is not shown in the sidebar (all shown by default). */
+  usage_hidden: AgentKind[];
 }
 
 /** Same result as `Profile::launch_spec` in crates/protocol. */
@@ -218,3 +222,31 @@ export const AGENT_LABEL: Record<AgentKind, string> = {
   agy: "agy",
   custom: "Shell",
 };
+
+/** Tokens of one agent over a period (crates/protocol TokenCounts). */
+export interface TokenCounts {
+  input: number;
+  output: number;
+  cache_write: number;
+  cache_read: number;
+}
+
+export interface LimitWindow {
+  used_percent: number;
+  resets_at_ms: number | null;
+}
+
+export interface PlanLimits {
+  five_hour: LimitWindow | null;
+  seven_day: LimitWindow | null;
+  /** False: the agent's own cached copy, possibly old. */
+  live: boolean;
+}
+
+export interface AgentUsage {
+  agent: AgentKind;
+  today: TokenCounts;
+  week: TokenCounts;
+  limits: PlanLimits | null;
+  note: string | null;
+}

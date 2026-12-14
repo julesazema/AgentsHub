@@ -21,6 +21,8 @@ pub struct AppSettings {
     pub editor: String,
     /// Look for a new version at startup and every few hours.
     pub check_updates: bool,
+    /// Agents whose usage the sidebar does not show ("claude", "agy"); empty: all.
+    pub usage_hidden: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -34,6 +36,7 @@ impl Default for AppSettings {
             tray_hint_shown: false,
             editor: String::new(),
             check_updates: true,
+            usage_hidden: Vec::new(),
         }
     }
 }
