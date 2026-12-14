@@ -2,7 +2,7 @@
 // offered from the status bar. See src-tauri/src/updates.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir } from "@tauri-apps/api/path";
-import { launch } from "./actions";
+import { closeSession, launch } from "./actions";
 import { useEffect } from "react";
 import { getSettings } from "./daemon";
 import { useApp } from "./store";
@@ -50,21 +50,22 @@ const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/julesazema
 
 /**
  * Arch: pacman updates the package, with the user's password, so the install
- * script runs in a terminal tab. Once it succeeds, offers to restart the app.
+ * script runs in a terminal tab. Once it succeeds, the tab closes and the app
+ * offers to restart; if it fails, the tab stays open to show why.
  */
 async function updateInTerminal(info: UpdateInfo) {
-  const script = `${INSTALL_COMMAND} && echo && echo "AgentsHub ${info.version} is installed."`;
   const session = await launch({
     agent: "custom",
     cwd: await homeDir(),
     name: `Update to ${info.version}`,
-    command: ["sh", "-c", script],
+    command: ["sh", "-c", INSTALL_COMMAND],
   });
   const off = useApp.subscribe((s) => {
     const now = s.sessions[session.id];
     if (now && now.status !== "exited") return;
     off();
     if (now?.exit_code !== 0) return;
+    closeSession(session.id);
     useApp.setState({
       update: null,
       confirm: {
