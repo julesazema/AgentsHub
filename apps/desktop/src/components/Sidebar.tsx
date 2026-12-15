@@ -54,7 +54,6 @@ export function Sidebar() {
   const tabs = useApp((s) => s.tabs);
   const home = useApp((s) => s.home);
   const current = useApp(currentProject);
-  const selectionStyle = useApp((s) => s.selectionStyle);
   const epoch = useApp((s) => s.epoch);
   const collapsed = useApp((s) => s.collapsedProjects);
   const [recent, setRecent] = useState<RecentDir[]>([]);
@@ -87,7 +86,7 @@ export function Sidebar() {
     .slice(0, 6);
 
   return (
-    <aside className={`sidebar sel-${selectionStyle}`}>
+    <aside className="sidebar">
       <div className="sidebar-head">
         <span className="brand">AgentsHub</span>
         <button

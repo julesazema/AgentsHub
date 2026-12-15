@@ -121,7 +121,6 @@ interface AppState {
   theme: string;
   tabStyle: TabStyle;
   /** How the sidebar marks the session in view. */
-  selectionStyle: SelectionStyle;
   renaming: Renaming | null;
   contextMenu: ContextMenuRequest | null;
   dragging: DragItem | null;
@@ -168,18 +167,8 @@ function loadTabStyle(): TabStyle {
   return TAB_STYLES.find((t) => t.id === v)?.id ?? "wide";
 }
 
-// How the sidebar marks the session in view (Settings → Appearance).
-const SELECTION_STYLE_KEY = "agentshub.selectionStyle";
-export const SELECTION_STYLES = [
-  { id: "tree", name: "Tree guide", description: "A line along each project, accented at the session" },
-  { id: "contrast", name: "Contrast", description: "Other names dimmed, nothing drawn" },
-  { id: "gradient-contrast", name: "Gradient + contrast", description: "The tint, and the other names dimmed" },
-] as const;
-export type SelectionStyle = (typeof SELECTION_STYLES)[number]["id"];
-function loadSelectionStyle(): SelectionStyle {
-  const v = localStorage.getItem(SELECTION_STYLE_KEY);
-  return SELECTION_STYLES.find((t) => t.id === v)?.id ?? "gradient-contrast";
-}
+// The sidebar's selection style was a setting while being tried out: forget it.
+localStorage.removeItem("agentshub.selectionStyle");
 const OLD_TABS_KEY = "agentshub.tabs";
 
 function loadLayout(): { tabs: Tab[]; active: SessionId | null } {
@@ -276,7 +265,6 @@ export const useApp = create<AppState>((set, get) => ({
   projectOrder: loadPaths(PROJECT_ORDER_KEY),
   theme: themeById(localStorage.getItem(THEME_KEY)).id,
   tabStyle: loadTabStyle(),
-  selectionStyle: loadSelectionStyle(),
   renaming: null,
   contextMenu: null,
   dragging: null,
@@ -413,7 +401,6 @@ useApp.subscribe((s, prev) => {
   if (s.filesOpen !== prev.filesOpen) localStorage.setItem(FILES_KEY, s.filesOpen ? "1" : "0");
   if (s.filesWidth !== prev.filesWidth) localStorage.setItem(FILES_WIDTH_KEY, String(Math.round(s.filesWidth)));
   if (s.tabStyle !== prev.tabStyle) localStorage.setItem(TAB_STYLE_KEY, s.tabStyle);
-  if (s.selectionStyle !== prev.selectionStyle) localStorage.setItem(SELECTION_STYLE_KEY, s.selectionStyle);
   if (s.theme !== prev.theme) {
     localStorage.setItem(THEME_KEY, s.theme);
     applyTheme(s.theme);

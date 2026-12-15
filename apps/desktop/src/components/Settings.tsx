@@ -19,7 +19,7 @@ import { checkForUpdate, offerUpdate } from "../updates";
 import { Modal } from "./Modal";
 import { RemoteAccess } from "./RemoteAccess";
 import { CheckRow, Group, ItemText } from "./SettingsParts";
-import { SelectionStylePicker, TabStylePicker, ThemePicker } from "./ThemePicker";
+import { TabStylePicker, ThemePicker } from "./ThemePicker";
 
 const ALL_SECTIONS = [
   { id: "appearance", name: "Appearance", icon: Palette },
@@ -248,10 +248,6 @@ export function Settings() {
             <div className="settings-group">
               <div className="settings-group-title">Tabs</div>
               <TabStylePicker />
-            </div>
-            <div className="settings-group">
-              <div className="settings-group-title">Sidebar: the session in view</div>
-              <SelectionStylePicker />
             </div>
           </>
         );

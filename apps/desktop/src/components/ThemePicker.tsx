@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { SELECTION_STYLES, TAB_STYLES, useApp } from "../store";
+import { TAB_STYLES, useApp } from "../store";
 import { THEMES, type Theme } from "../themes";
 
 /** A small drawing of the app in a theme's colors. */
@@ -65,27 +65,6 @@ export function TabStylePicker() {
           key={t.id}
           className={`tab-style-option${t.id === current ? " selected" : ""}`}
           onClick={() => useApp.setState({ tabStyle: t.id })}
-        >
-          <span className="theme-name">
-            {t.id === current && <Check size={12} />} {t.name}
-          </span>
-          <span className="muted small">{t.description}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** How the sidebar marks the session in view (on trial). */
-export function SelectionStylePicker() {
-  const current = useApp((s) => s.selectionStyle);
-  return (
-    <div className="tab-style-grid three">
-      {SELECTION_STYLES.map((t) => (
-        <button
-          key={t.id}
-          className={`tab-style-option${t.id === current ? " selected" : ""}`}
-          onClick={() => useApp.setState({ selectionStyle: t.id })}
         >
           <span className="theme-name">
             {t.id === current && <Check size={12} />} {t.name}

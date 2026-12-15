@@ -402,7 +402,6 @@ if (view === "tabs" || view === "split") {
 }
 if (params.get("theme")) localStorage.setItem("agentshub.theme", params.get("theme")!);
 if (params.get("tabs")) localStorage.setItem("agentshub.tabStyle", params.get("tabs")!);
-if (params.get("sel")) localStorage.setItem("agentshub.selectionStyle", params.get("sel")!);
 if (params.get("sidebar") === "0") localStorage.setItem("agentshub.sidebar", "0");
 if (params.get("files")) localStorage.setItem("agentshub.files", "1");
 // ?mobile=1: the phone layout (&open=N shows the Nth session).

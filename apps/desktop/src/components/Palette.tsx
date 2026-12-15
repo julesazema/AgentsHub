@@ -21,7 +21,7 @@ import { baseName, tildePath } from "../format";
 import { allSessions, findTab, leaves } from "../layout";
 import { AGENT_LABEL } from "../protocol";
 import { IS_DESKTOP } from "../platform";
-import { SELECTION_STYLES, TAB_STYLES, useApp } from "../store";
+import { TAB_STYLES, useApp } from "../store";
 import { THEMES } from "../themes";
 import { StatusDot, statusLabel } from "./StatusDot";
 
@@ -124,9 +124,6 @@ export function Palette() {
     }
     for (const t of THEMES) {
       commands.push({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, hint: t.description, run: () => useApp.setState({ theme: t.id }) });
-    }
-    for (const t of SELECTION_STYLES) {
-      commands.push({ id: `sel-${t.id}`, label: `Sidebar selection: ${t.name}`, hint: t.description, run: () => useApp.setState({ selectionStyle: t.id }) });
     }
     for (const t of TAB_STYLES) {
       commands.push({ id: `tabs-${t.id}`, label: `Tab style: ${t.name}`, hint: t.description, run: () => useApp.setState({ tabStyle: t.id }) });
