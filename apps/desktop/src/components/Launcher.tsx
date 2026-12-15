@@ -5,24 +5,12 @@ import { IS_DESKTOP } from "../platform";
 import { launch, lastProfileName } from "../actions";
 import { joinArgs, splitArgs } from "../args";
 import { recentDirs, repoInfo } from "../daemon";
-import {
-  AGENT_LABEL,
-  profileSpec,
-  type LaunchSpec,
-  type Profile,
-  type RecentDir,
-  type RepoInfo,
-} from "../protocol";
+import { AGENT_LABEL, profileSpec, type LaunchSpec, type Profile, type RecentDir, type RepoInfo } from "../protocol";
 import { useApp } from "../store";
 import { Modal } from "./Modal";
 
 function commandPreview(spec: LaunchSpec): string {
-  const program =
-    spec.agent === "custom"
-      ? spec.command?.length
-        ? []
-        : ["$SHELL"]
-      : [spec.agent];
+  const program = spec.agent === "custom" ? (spec.command?.length ? [] : ["$SHELL"]) : [spec.agent];
   const parts = [...program, ...(spec.command ?? []), ...(spec.args ?? [])];
   return joinArgs(parts.filter((p) => p !== undefined));
 }
@@ -32,12 +20,7 @@ const ADVANCED_KEY = "agentshub.launcherAdvanced";
 
 /** "Claude Opus" → "claude-opus" */
 function slug(text: string): string {
-  return (
-    text
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "agent"
-  );
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
 }
 
 function shortPath(path: string): string {
@@ -51,26 +34,19 @@ export function Launcher() {
   const [preset] = useState(() => useApp.getState().launcherPreset);
   const [selected, setSelected] = useState(() => {
     const wanted = preset?.profile ?? lastProfileName();
-    return Math.max(
-      0,
-      profiles.findIndex((p) => p.name === wanted),
-    );
+    return Math.max(0, profiles.findIndex((p) => p.name === wanted));
   });
   const presetCwd = preset?.cwd;
   const [dirs, setDirs] = useState<RecentDir[]>([]);
   const [cwd, setCwd] = useState(presetCwd ?? "");
   const [repo, setRepo] = useState<RepoInfo | null>(null);
-  const [useWorktree, setUseWorktree] = useState(
-    () => !presetCwd && localStorage.getItem(WORKTREE_KEY) === "1",
-  );
+  const [useWorktree, setUseWorktree] = useState(() => !presetCwd && localStorage.getItem(WORKTREE_KEY) === "1");
   const [branch, setBranch] = useState("");
   const [base, setBase] = useState("");
   const [suffix] = useState(() => Math.random().toString(16).slice(2, 6));
   const [name, setName] = useState("");
   const [extra, setExtra] = useState("");
-  const [advanced, setAdvanced] = useState(
-    () => localStorage.getItem(ADVANCED_KEY) === "1",
-  );
+  const [advanced, setAdvanced] = useState(() => localStorage.getItem(ADVANCED_KEY) === "1");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const cwdInput = useRef<HTMLInputElement>(null);
@@ -99,9 +75,7 @@ export function Launcher() {
         .then((r) => {
           if (stale) return;
           setRepo(r);
-          setBase((b) =>
-            r && r.branches.includes(b) ? b : (r?.head ?? r?.branches[0] ?? ""),
-          );
+          setBase((b) => (r && r.branches.includes(b) ? b : (r?.head ?? r?.branches[0] ?? "")));
         })
         .catch(() => !stale && setRepo(null));
     }, 200);
@@ -111,16 +85,10 @@ export function Launcher() {
     };
   }, [cwd]);
 
-  const profile: Profile | undefined =
-    profiles[Math.min(selected, profiles.length - 1)];
+  const profile: Profile | undefined = profiles[Math.min(selected, profiles.length - 1)];
   const suggestedBranch = `${slug(profile?.name ?? "agent")}-${suffix}`;
-  const worktree =
-    repo && useWorktree
-      ? { branch: branch.trim() || suggestedBranch, base: base || null }
-      : null;
-  const spec = profile
-    ? { ...profileSpec(profile, cwd.trim(), splitArgs(extra)), worktree }
-    : null;
+  const worktree = repo && useWorktree ? { branch: branch.trim() || suggestedBranch, base: base || null } : null;
+  const spec = profile ? { ...profileSpec(profile, cwd.trim(), splitArgs(extra)), worktree } : null;
   const close = () => useApp.setState({ launcherOpen: false });
   const placement = preset?.placement;
   const modalTitle =
@@ -253,32 +221,18 @@ export function Launcher() {
             className="toggle"
             title={`Alt+W. The agent works on its own branch and checkout, next to ${shortPath(repo.root)}; when you close it, you merge, keep or delete it.`}
           >
-            <input
-              type="checkbox"
-              checked={useWorktree}
-              onChange={(e) => toggleWorktree(e.target.checked)}
-            />
+            <input type="checkbox" checked={useWorktree} onChange={(e) => toggleWorktree(e.target.checked)} />
             <span>
-              In a new git worktree{" "}
-              <span className="toggle-hint inline">
-                its own branch and checkout
-              </span>
+              In a new git worktree <span className="toggle-hint inline">its own branch and checkout</span>
             </span>
           </label>
         )}
 
         <div className={`advanced${advanced ? " open" : ""}`}>
-          <button
-            type="button"
-            className="advanced-head"
-            aria-expanded={advanced}
-            onClick={toggleAdvanced}
-          >
+          <button type="button" className="advanced-head" aria-expanded={advanced} onClick={toggleAdvanced}>
             <ChevronRight size={14} />
             Advanced settings
-            {!advanced && changed.length > 0 && (
-              <span className="advanced-changed">{changed.join(", ")}</span>
-            )}
+            {!advanced && changed.length > 0 && <span className="advanced-changed">{changed.join(", ")}</span>}
           </button>
           {advanced && (
             <div className="advanced-body">
@@ -288,19 +242,11 @@ export function Launcher() {
                   <input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={
-                      profile
-                        ? `${profile.name} · ${shortPath(cwd) || "…"}`
-                        : ""
-                    }
+                    placeholder={profile ? `${profile.name} · ${shortPath(cwd) || "…"}` : ""}
                   />
                 </label>
                 <label className="field">
-                  <span>
-                    {profile?.agent === "custom"
-                      ? "Extra arguments"
-                      : "Extra arguments (this time only)"}
-                  </span>
+                  <span>{profile?.agent === "custom" ? "Extra arguments" : "Extra arguments (this time only)"}</span>
                   <input
                     value={extra}
                     onChange={(e) => setExtra(e.target.value)}
@@ -323,10 +269,7 @@ export function Launcher() {
                   </label>
                   <label className="field">
                     <span>Starting from</span>
-                    <select
-                      value={base}
-                      onChange={(e) => setBase(e.target.value)}
-                    >
+                    <select value={base} onChange={(e) => setBase(e.target.value)}>
                       {repo.branches.map((b) => (
                         <option key={b} value={b}>
                           {b}
@@ -342,10 +285,7 @@ export function Launcher() {
                 <div className="command-preview" title="Command that will run">
                   <span className="muted">$</span> {commandPreview(spec)}
                   {spec.env && Object.keys(spec.env).length > 0 && (
-                    <span className="muted">
-                      {" "}
-                      · env {Object.keys(spec.env).join(", ")}
-                    </span>
+                    <span className="muted"> · env {Object.keys(spec.env).join(", ")}</span>
                   )}
                 </div>
               )}
@@ -353,9 +293,7 @@ export function Launcher() {
               <button
                 type="button"
                 className="link advanced-profiles"
-                onClick={() =>
-                  useApp.setState({ launcherOpen: false, profilesOpen: true })
-                }
+                onClick={() => useApp.setState({ launcherOpen: false, profilesOpen: true })}
               >
                 Edit agent profiles (model, arguments, environment)…
               </button>
@@ -370,9 +308,7 @@ export function Launcher() {
             Cancel
           </button>
           <button type="submit" className="primary" disabled={busy || !profile}>
-            {busy && worktree
-              ? "Creating worktree…"
-              : `Start ${profile?.name ?? ""}`}
+            {busy && worktree ? "Creating worktree…" : `Start ${profile?.name ?? ""}`}
           </button>
         </div>
       </form>

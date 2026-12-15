@@ -1,13 +1,6 @@
 // Design preview: runs the real UI in a plain browser against a fake daemon.
 // Open /preview.html?view=home|tabs|split[&dialog=conversations|history|palette|launcher|settings[&section=Usage]].
-import type {
-  Conversation,
-  HistoryEvent,
-  Profile,
-  RecentDir,
-  SessionInfo,
-  WorktreeInfo,
-} from "../protocol";
+import type { Conversation, HistoryEvent, Profile, RecentDir, SessionInfo, WorktreeInfo } from "../protocol";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "home";
@@ -15,10 +8,7 @@ const now = Date.now();
 const min = 60_000;
 const HOME = "/home/alex";
 
-function session(
-  p: Partial<SessionInfo> &
-    Pick<SessionInfo, "id" | "name" | "agent" | "cwd" | "status">,
-): SessionInfo {
+function session(p: Partial<SessionInfo> & Pick<SessionInfo, "id" | "name" | "agent" | "cwd" | "status">): SessionInfo {
   return {
     argv: [p.agent],
     pid: 4242,
@@ -30,11 +20,7 @@ function session(
     status_changed_at_ms: now - 2 * min,
     cols: 120,
     rows: 40,
-    spec: {
-      agent: p.agent,
-      cwd: p.cwd,
-      profile: p.agent === "claude" ? "Claude" : p.agent,
-    },
+    spec: { agent: p.agent, cwd: p.cwd, profile: p.agent === "claude" ? "Claude" : p.agent },
     worktree: null,
     project: null,
     activity: null,
@@ -55,12 +41,8 @@ const sessions: SessionInfo[] = [
     status: "working",
     activity: "Edit: src/routes/orders.ts",
     turn_started_ms: now - 80_000,
-    last_prompt:
-      "Split the orders router and add pagination to the list endpoint",
-    touched_files: [
-      `${HOME}/code/shop-api/src/routes/pagination.ts`,
-      `${HOME}/code/shop-api/src/routes/orders.ts`,
-    ],
+    last_prompt: "Split the orders router and add pagination to the list endpoint",
+    touched_files: [`${HOME}/code/shop-api/src/routes/pagination.ts`, `${HOME}/code/shop-api/src/routes/orders.ts`],
   }),
   session({
     id: "22222222-2222-4222-8222-222222222222",
@@ -68,10 +50,7 @@ const sessions: SessionInfo[] = [
     agent: "claude",
     cwd: `${HOME}/code/shop-api.worktrees/fix-auth`,
     project: `${HOME}/code/shop-api`,
-    worktree: {
-      path: `${HOME}/code/shop-api.worktrees/fix-auth`,
-      branch: "fix-auth",
-    },
+    worktree: { path: `${HOME}/code/shop-api.worktrees/fix-auth`, branch: "fix-auth" },
     status: "waiting",
     attention: true,
     detail: "Allow Bash: npm run migrate?",
@@ -110,16 +89,8 @@ const profiles: Profile[] = [
 const dirs: RecentDir[] = [
   { path: `${HOME}/code/shop-api`, last_used_ms: now - 10 * min, uses: 30 },
   { path: `${HOME}/code/website`, last_used_ms: now - 3 * 60 * min, uses: 12 },
-  {
-    path: `${HOME}/code/mobile-app`,
-    last_used_ms: now - 26 * 60 * min,
-    uses: 8,
-  },
-  {
-    path: `${HOME}/code/infra`,
-    last_used_ms: now - 3 * 24 * 60 * min,
-    uses: 5,
-  },
+  { path: `${HOME}/code/mobile-app`, last_used_ms: now - 26 * 60 * min, uses: 8 },
+  { path: `${HOME}/code/infra`, last_used_ms: now - 3 * 24 * 60 * min, uses: 5 },
   { path: `${HOME}/notes`, last_used_ms: now - 5 * 60 * min, uses: 3 },
 ];
 const worktrees: WorktreeInfo[] = [
@@ -152,42 +123,12 @@ const worktrees: WorktreeInfo[] = [
 ];
 const conversations: Conversation[] = [
   ["claude", "Add Stripe webhooks", `${HOME}/code/shop-api`, 50, "main"],
-  [
-    "claude",
-    "Why is CI slow on the integration tests?",
-    `${HOME}/code/shop-api`,
-    26 * 60,
-    "main",
-  ],
+  ["claude", "Why is CI slow on the integration tests?", `${HOME}/code/shop-api`, 26 * 60, "main"],
   ["agy", "Hero section animation", `${HOME}/code/website`, 5 * 60, null],
-  [
-    "claude",
-    "Offline sync for the cart",
-    `${HOME}/code/mobile-app`,
-    2 * 24 * 60,
-    "sync",
-  ],
-  [
-    "claude",
-    "Terraform: move the DB to a private subnet",
-    `${HOME}/code/infra`,
-    4 * 24 * 60,
-    "main",
-  ],
-  [
-    "agy",
-    "Translate the FAQ into French",
-    `${HOME}/code/website`,
-    6 * 24 * 60,
-    null,
-  ],
-  [
-    "claude",
-    "Push notifications on Android",
-    `${HOME}/code/mobile-app`,
-    9 * 24 * 60,
-    "main",
-  ],
+  ["claude", "Offline sync for the cart", `${HOME}/code/mobile-app`, 2 * 24 * 60, "sync"],
+  ["claude", "Terraform: move the DB to a private subnet", `${HOME}/code/infra`, 4 * 24 * 60, "main"],
+  ["agy", "Translate the FAQ into French", `${HOME}/code/website`, 6 * 24 * 60, null],
+  ["claude", "Push notifications on Android", `${HOME}/code/mobile-app`, 9 * 24 * 60, "main"],
 ].map(([agent, title, cwd, ago, branch], i) => ({
   agent: agent as Conversation["agent"],
   id: `c0ffee${i}0-0000-4000-8000-000000000000`,
@@ -200,23 +141,11 @@ const conversations: Conversation[] = [
 }));
 const history: HistoryEvent[] = [
   { at_ms: now - 6 * min, kind: "start", text: "Started claude" },
-  {
-    at_ms: now - 5 * min,
-    kind: "prompt",
-    text: "Split the orders router and add pagination to the list endpoint",
-  },
-  {
-    at_ms: now - 5 * min + 4000,
-    kind: "tool",
-    text: "Read: src/routes/orders.ts",
-  },
+  { at_ms: now - 5 * min, kind: "prompt", text: "Split the orders router and add pagination to the list endpoint" },
+  { at_ms: now - 5 * min + 4000, kind: "tool", text: "Read: src/routes/orders.ts" },
   { at_ms: now - 4 * min, kind: "tool", text: "Grep: limit|offset" },
   { at_ms: now - 3 * min, kind: "tool", text: "Bash: npm test -- orders" },
-  {
-    at_ms: now - 2 * min,
-    kind: "waiting",
-    text: "Allow Bash: npm run migrate?",
-  },
+  { at_ms: now - 2 * min, kind: "waiting", text: "Allow Bash: npm run migrate?" },
   { at_ms: now - 90_000, kind: "done", text: "Turn finished in 3m 40s" },
   { at_ms: now - 80_000, kind: "tool", text: "Edit: src/routes/orders.ts" },
 ];
@@ -263,12 +192,7 @@ const screens: Record<string, string> = {
 };
 
 function bytes(id: string, text: string): Uint8Array {
-  const head = Uint8Array.from(
-    id
-      .replace(/-/g, "")
-      .match(/../g)!
-      .map((h) => parseInt(h, 16)),
-  );
+  const head = Uint8Array.from(id.replace(/-/g, "").match(/../g)!.map((h) => parseInt(h, 16)));
   const body = new TextEncoder().encode(text);
   const out = new Uint8Array(16 + body.length);
   out.set(head);
@@ -282,34 +206,11 @@ let callbacks = 0;
 // A small project for the files panel.
 const SHOP = `${HOME}/code/shop-api`;
 const tree: Record<string, [string, boolean, boolean?][]> = {
-  [SHOP]: [
-    ["node_modules", true, true],
-    ["src", true],
-    ["test", true],
-    [".env", false, true],
-    [".gitignore", false],
-    ["package.json", false],
-    ["README.md", false],
-  ],
-  [`${SHOP}/src`]: [
-    ["db", true],
-    ["routes", true],
-    ["app.ts", false],
-    ["server.ts", false],
-  ],
-  [`${SHOP}/src/routes`]: [
-    ["orders.ts", false],
-    ["pagination.ts", false],
-    ["users.ts", false],
-  ],
-  [`${SHOP}/src/db`]: [
-    ["client.ts", false],
-    ["schema.ts", false],
-  ],
-  [`${SHOP}/test`]: [
-    ["orders.test.ts", false],
-    ["users.test.ts", false],
-  ],
+  [SHOP]: [["node_modules", true, true], ["src", true], ["test", true], [".env", false, true], [".gitignore", false], ["package.json", false], ["README.md", false]],
+  [`${SHOP}/src`]: [["db", true], ["routes", true], ["app.ts", false], ["server.ts", false]],
+  [`${SHOP}/src/routes`]: [["orders.ts", false], ["pagination.ts", false], ["users.ts", false]],
+  [`${SHOP}/src/db`]: [["client.ts", false], ["schema.ts", false]],
+  [`${SHOP}/test`]: [["orders.test.ts", false], ["users.test.ts", false]],
 };
 const gitChanges = [
   { path: `${SHOP}/src/routes/orders.ts`, status: " M" },
@@ -318,18 +219,10 @@ const gitChanges = [
   { path: `${SHOP}/package.json`, status: "M " },
 ];
 
-function reply(request: {
-  method: string;
-  params?: Record<string, unknown>;
-}): unknown {
+function reply(request: { method: string; params?: Record<string, unknown> }): unknown {
   switch (request.method) {
     case "usage": {
-      const t = (
-        input: number,
-        output: number,
-        cache_write: number,
-        cache_read: number,
-      ) => ({ input, output, cache_write, cache_read });
+      const t = (input: number, output: number, cache_write: number, cache_read: number) => ({ input, output, cache_write, cache_read });
       const h = 3600_000;
       return {
         kind: "usage",
@@ -339,32 +232,18 @@ function reply(request: {
             today: t(810, 329_300, 1_200_000, 58_500_000),
             week: t(15_700, 5_600_000, 23_500_000, 1_300_000_000),
             limits: {
-              five_hour: {
-                used_percent: params.get("limits") === "high" ? 93.4 : 21.2,
-                resets_at_ms: Date.now() + 2.7 * h,
-              },
-              seven_day: {
-                used_percent: params.get("limits") === "high" ? 74 : 20.4,
-                resets_at_ms: Date.now() + 98 * h,
-              },
+              five_hour: { used_percent: params.get("limits") === "high" ? 93.4 : 21.2, resets_at_ms: Date.now() + 2.7 * h },
+              seven_day: { used_percent: params.get("limits") === "high" ? 74 : 20.4, resets_at_ms: Date.now() + 98 * h },
               live: true,
             },
             note: null,
           },
-          {
-            agent: "agy",
-            today: t(0, 0, 0, 0),
-            week: t(118_900, 14_700, 0, 143_300),
-            limits: null,
-            note: null,
-          },
+          { agent: "agy", today: t(0, 0, 0, 0), week: t(118_900, 14_700, 0, 143_300), limits: null, note: null },
         ],
       };
     }
     case "list_dir": {
-      const entries = (tree[request.params!.path as string] ?? []).map(
-        ([name, dir, ignored]) => ({ name, dir, ignored: !!ignored }),
-      );
+      const entries = (tree[request.params!.path as string] ?? []).map(([name, dir, ignored]) => ({ name, dir, ignored: !!ignored }));
       return { kind: "dir", entries, truncated: false };
     }
     case "git_changes":
@@ -374,10 +253,7 @@ function reply(request: {
     case "attach": {
       const id = request.params!.session as string;
       const text = screens[id] ?? `${E}38;5;245m$ ${E}0m`;
-      setTimeout(
-        () => channel?.onmessage(bytes(id, `\x1b[2J\x1b[H${text}`)),
-        50,
-      );
+      setTimeout(() => channel?.onmessage(bytes(id, `\x1b[2J\x1b[H${text}`)), 50);
       return { kind: "ok" };
     }
     case "list_profiles":
@@ -394,23 +270,10 @@ function reply(request: {
       const path = String(request.params?.path ?? "");
       if (!path.includes("shop-api")) return { kind: "repo", repo: null };
       const root = `${HOME}/code/shop-api`;
-      return {
-        kind: "repo",
-        repo: {
-          root,
-          toplevel: root,
-          head: "main",
-          branches: ["main", "fix-auth", "orders-v2"],
-        },
-      };
+      return { kind: "repo", repo: { root, toplevel: root, head: "main", branches: ["main", "fix-auth", "orders-v2"] } };
     }
     case "shell":
-      return {
-        kind: "shell",
-        chosen: null,
-        login: "/bin/bash",
-        available: ["/bin/bash", "/usr/bin/zsh", "/usr/bin/fish"],
-      };
+      return { kind: "shell", chosen: null, login: "/bin/bash", available: ["/bin/bash", "/usr/bin/zsh", "/usr/bin/fish"] };
     case "remote": {
       // &remote=off|missing|down|nohttps|ready|published (default) ; &pairing=1 shows a code.
       const r = params.get("remote") ?? "published";
@@ -421,28 +284,12 @@ function reply(request: {
           enabled: r !== "off",
           port: 7458,
           error: null,
-          pairing: params.get("pairing")
-            ? { code: "K7QM-4XTD", expires_ms: now + 9.5 * 60_000 }
-            : null,
+          pairing: params.get("pairing") ? { code: "K7QM-4XTD", expires_ms: now + 9.5 * 60_000 } : null,
           devices:
             r === "published"
               ? [
-                  {
-                    id: "a1",
-                    name: "iPhone · Safari",
-                    paired_ms: now - 3 * 86400_000,
-                    last_seen_ms: now,
-                    connections: 1,
-                    push: true,
-                  },
-                  {
-                    id: "b2",
-                    name: "Linux · Firefox",
-                    paired_ms: now - 9 * 86400_000,
-                    last_seen_ms: now - 5 * 3600_000,
-                    connections: 0,
-                    push: false,
-                  },
+                  { id: "a1", name: "iPhone · Safari", paired_ms: now - 3 * 86400_000, last_seen_ms: now, connections: 1, push: true },
+                  { id: "b2", name: "Linux · Firefox", paired_ms: now - 9 * 86400_000, last_seen_ms: now - 5 * 3600_000, connections: 0, push: false },
                 ]
               : [],
           tailscale: {
@@ -457,11 +304,7 @@ function reply(request: {
       };
     }
     case "agy_hooks":
-      return {
-        kind: "integration",
-        installed: true,
-        path: "~/.gemini/config/hooks.json",
-      };
+      return { kind: "integration", installed: true, path: "~/.gemini/config/hooks.json" };
     case "create":
     case "kill":
     case "remove":
@@ -505,13 +348,7 @@ const settings = {
       case "check_update": {
         const kind = params.get("update");
         return kind
-          ? {
-              version: "0.2.0",
-              current: "0.1.0",
-              notes: "- Faster startup\n- Fixes",
-              kind,
-              url: "https://example.invalid",
-            }
+          ? { version: "0.2.0", current: "0.1.0", notes: "- Faster startup\n- Fixes", kind, url: "https://example.invalid" }
           : null;
       }
       default:
@@ -522,12 +359,7 @@ const settings = {
 
 // ?many=1: a busy day, eight tabs.
 if (params.get("many")) {
-  const extra: [
-    string,
-    SessionInfo["agent"],
-    SessionInfo["status"],
-    string | null,
-  ][] = [
+  const extra: [string, SessionInfo["agent"], SessionInfo["status"], string | null][] = [
     ["Mobile cart", "claude", "working", "Bash: npm run test:e2e"],
     ["infra plan", "claude", "idle", null],
     ["Docs FAQ", "agy", "working", "Edit: content/faq.md"],
@@ -543,10 +375,7 @@ if (params.get("many")) {
         activity,
         cwd: `${HOME}/code/${i % 2 ? "website" : "shop-api"}`,
         project: `${HOME}/code/${i % 2 ? "website" : "shop-api"}`,
-        last_prompt:
-          i === 0
-            ? "Les tests e2e du panier échouent sur mobile, regarde pourquoi et corrige"
-            : null,
+        last_prompt: i === 0 ? "Les tests e2e du panier échouent sur mobile, regarde pourquoi et corrige" : null,
         turn_started_ms: status === "working" ? now - 40_000 : null,
         last_turn_ms: status === "idle" ? 95_000 : null,
       }),
@@ -558,66 +387,42 @@ if (params.get("many")) {
 localStorage.clear();
 const [a, b] = sessions;
 if (view === "tabs" || view === "split") {
-  const tab = (id: string) => ({
-    id: `t-${id}`,
-    root: { kind: "leaf", session: id },
-    focus: id,
-  });
+  const tab = (id: string) => ({ id: `t-${id}`, root: { kind: "leaf", session: id }, focus: id });
   const first =
     view === "split"
       ? {
           id: "t-split",
-          root: {
-            kind: "split",
-            dir: "row",
-            ratio: 0.55,
-            a: { kind: "leaf", session: a.id },
-            b: { kind: "leaf", session: b.id },
-          },
+          root: { kind: "split", dir: "row", ratio: 0.55, a: { kind: "leaf", session: a.id }, b: { kind: "leaf", session: b.id } },
           focus: a.id,
         }
       : tab(a.id);
   const rest = sessions.slice(view === "split" ? 2 : 1).map((s) => tab(s.id));
   const tabs = [first, ...rest];
-  localStorage.setItem(
-    "agentshub.layout",
-    JSON.stringify({ tabs, active: a.id }),
-  );
+  localStorage.setItem("agentshub.layout", JSON.stringify({ tabs, active: a.id }));
 }
-if (params.get("theme"))
-  localStorage.setItem("agentshub.theme", params.get("theme")!);
-if (params.get("tabs"))
-  localStorage.setItem("agentshub.tabStyle", params.get("tabs")!);
-if (params.get("sel"))
-  localStorage.setItem("agentshub.selectionStyle", params.get("sel")!);
-if (params.get("sidebar") === "0")
-  localStorage.setItem("agentshub.sidebar", "0");
+if (params.get("theme")) localStorage.setItem("agentshub.theme", params.get("theme")!);
+if (params.get("tabs")) localStorage.setItem("agentshub.tabStyle", params.get("tabs")!);
+if (params.get("sel")) localStorage.setItem("agentshub.selectionStyle", params.get("sel")!);
+if (params.get("sidebar") === "0") localStorage.setItem("agentshub.sidebar", "0");
 if (params.get("files")) localStorage.setItem("agentshub.files", "1");
 // ?mobile=1: the phone layout (&open=N shows the Nth session).
 if (params.get("mobile")) localStorage.setItem("agentshub.uiLayout", "mobile");
 if (params.get("fit") === "0") localStorage.setItem("agentshub.mobileFit", "0");
 // ?usage=0: the sidebar's usage block closed (its gauge button off).
-localStorage.setItem(
-  "agentshub.usageOpen",
-  params.get("usage") === "0" ? "0" : "1",
-);
+localStorage.setItem("agentshub.usageOpen", params.get("usage") === "0" ? "0" : "1");
 
 await import("../main");
 
 if (params.get("open")) {
   const { useApp } = await import("../store");
-  setTimeout(
-    () => useApp.getState().activate(sessions[Number(params.get("open"))].id),
-    300,
-  );
+  setTimeout(() => useApp.getState().activate(sessions[Number(params.get("open"))].id), 300);
 }
 
 const dialog = params.get("dialog");
 if (dialog) {
   const { useApp } = await import("../store");
   setTimeout(() => {
-    if (dialog === "conversations")
-      useApp.setState({ conversationsOpen: true });
+    if (dialog === "conversations") useApp.setState({ conversationsOpen: true });
     if (dialog === "history") useApp.setState({ historyFor: a.id });
     if (dialog === "launcher") useApp.setState({ launcherOpen: true });
     if (dialog === "palette") useApp.setState({ paletteOpen: true });
@@ -628,9 +433,7 @@ if (dialog) {
   const section = params.get("section");
   if (section)
     setTimeout(() => {
-      const buttons = [
-        ...document.querySelectorAll<HTMLButtonElement>(".settings-nav button"),
-      ];
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>(".settings-nav button")];
       buttons.find((b) => b.textContent === section)?.click();
     }, 500);
 }
