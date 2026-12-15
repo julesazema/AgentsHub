@@ -131,6 +131,7 @@ export function Sidebar() {
                 title={`${g.path}\nShow this project's tabs`}
                 role="button"
                 onClick={() => selectProject(g.path)}
+              onDoubleClick={() => toggleProject(g.path)}
                 onContextMenu={(e) =>
                   openContextMenu(e, [
                     {

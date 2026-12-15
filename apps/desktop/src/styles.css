@@ -1357,6 +1357,19 @@ button svg {
   border-radius: 6px;
   cursor: pointer;
 }
+/* Sidebar rows act as buttons: a double click folds a project, it doesn't select text. */
+.project-head,
+.session-row,
+.recent-row,
+.sidebar-nav,
+.sidebar-section {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.session-row input {
+  user-select: text;
+  -webkit-user-select: text;
+}
 .project-head:hover {
   background: var(--panel-2);
 }
