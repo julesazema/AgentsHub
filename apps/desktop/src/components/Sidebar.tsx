@@ -12,19 +12,13 @@ import {
   Plus,
   Settings,
 } from "lucide-react";
-import {
-  closeSession,
-  openContextMenu,
-  revealFolder,
-  selectProject,
-  showToast,
-  startRename,
-} from "../actions";
+import { closeSession, openContextMenu, revealFolder, selectProject, showToast, startRename } from "../actions";
 import { openUrl, recentDirs, repoInfo } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
 import { IS_DESKTOP } from "../platform";
+import { moveProject } from "../projectOrder";
 import { currentProject, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
 import { RenameInput } from "./TabBar";
@@ -32,6 +26,11 @@ import { UsagePanel } from "./UsagePanel";
 
 function newSessionIn(cwd: string) {
   useApp.setState({ launcherOpen: true, launcherPreset: { cwd } });
+}
+
+/** Moves a project before another (the end when null), in the order every list uses. */
+function placeProject(path: string, before: string | null) {
+  useApp.setState((s) => ({ projectOrder: moveProject(s.projectOrder, path, before) }));
 }
 
 function toggleProject(path: string) {
@@ -59,7 +58,19 @@ export function Sidebar() {
   const epoch = useApp((s) => s.epoch);
   const collapsed = useApp((s) => s.collapsedProjects);
   const [recent, setRecent] = useState<RecentDir[]>([]);
-  const groups = byProject(tabs, sessions);
+  const projectOrder = useApp((s) => s.projectOrder);
+  const groups = byProject(tabs, sessions, projectOrder);
+  // Dragging a project: which one, and the one it would go before (null: the end).
+  const [draggedProject, setDraggedProject] = useState<string | null>(null);
+  const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined);
+  const draggedAt = groups.findIndex((g) => g.path === draggedProject);
+  const noop =
+    draggedAt >= 0 && (dropBefore === groups[draggedAt].path || dropBefore === (groups[draggedAt + 1]?.path ?? null));
+  const marker = draggedProject === null || noop ? undefined : dropBefore;
+  const endDrag = () => {
+    setDraggedProject(null);
+    setDropBefore(undefined);
+  };
   const count = Object.keys(sessions).length;
   const waiting = Object.values(sessions).filter(needsYou).length;
 
@@ -72,11 +83,7 @@ export function Sidebar() {
 
   const shown = new Set(groups.map((g) => g.path));
   const idleProjects = recent
-    .filter(
-      (d) =>
-        !shown.has(d.path) &&
-        ![...shown].some((p) => d.path.startsWith(p + "/")),
-    )
+    .filter((d) => !shown.has(d.path) && ![...shown].some((p) => d.path.startsWith(p + "/")))
     .slice(0, 6);
 
   return (
@@ -93,24 +100,15 @@ export function Sidebar() {
       </div>
 
       <nav className="sidebar-nav">
-        <button
-          className={`nav-item${home ? " selected" : ""}`}
-          onClick={() => useApp.setState({ home: true })}
-        >
+        <button className={`nav-item${home ? " selected" : ""}`} onClick={() => useApp.setState({ home: true })}>
           <Home size={15} /> Home
           {waiting > 0 && <span className="nav-badge">{waiting}</span>}
         </button>
-        <button
-          className="nav-item"
-          onClick={() => useApp.setState({ launcherOpen: true })}
-        >
+        <button className="nav-item" onClick={() => useApp.setState({ launcherOpen: true })}>
           <Plus size={15} /> New session
           <kbd>Ctrl+Shift+T</kbd>
         </button>
-        <button
-          className="nav-item"
-          onClick={() => useApp.setState({ conversationsOpen: true })}
-        >
+        <button className="nav-item" onClick={() => useApp.setState({ conversationsOpen: true })}>
           <History size={15} /> Open conversation
           <kbd>Ctrl+Shift+R</kbd>
         </button>
@@ -118,34 +116,64 @@ export function Sidebar() {
 
       <div className="sidebar-scroll">
         {groups.length > 0 && <div className="sidebar-section">Projects</div>}
-        {groups.map((g) => {
+        <div
+          className={`project-list${marker === null ? " drop-end" : ""}`}
+          // The pointer's height among the projects picks the spot.
+          onDragOver={(e) => {
+            if (!draggedProject) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            let before: string | null = null;
+            for (const el of e.currentTarget.querySelectorAll<HTMLElement>("[data-project]")) {
+              const box = el.getBoundingClientRect();
+              if (e.clientY < box.top + Math.min(box.height, 30) / 2) {
+                before = el.dataset.project!;
+                break;
+              }
+            }
+            if (before !== dropBefore) setDropBefore(before);
+          }}
+          onDrop={(e) => {
+            if (!draggedProject) return;
+            e.preventDefault();
+            if (marker !== undefined) placeProject(draggedProject, marker);
+            endDrag();
+          }}
+        >
+        {groups.map((g, i) => {
           const folded = collapsed.includes(g.path);
           const paths = groups.map((x) => x.path);
+          const classes = [
+            "project",
+            g.path === current && "current",
+            folded && "folded",
+            g.path === draggedProject && "dragged",
+            g.path === marker && "drop-before",
+          ];
           return (
-            <div
-              className={`project${g.path === current ? " current" : ""}${folded ? " folded" : ""}`}
-              key={g.path}
-            >
+            <div className={classes.filter(Boolean).join(" ")} key={g.path} data-project={g.path}>
               <div
                 className="project-head"
-                title={`${g.path}\nShow this project's tabs`}
+                title={`${g.path}\nShow this project's tabs\nDrag to reorder`}
                 role="button"
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", g.path);
+                  setDraggedProject(g.path);
+                }}
+                onDragEnd={endDrag}
                 onClick={() => selectProject(g.path)}
-              onDoubleClick={() => toggleProject(g.path)}
+                onDoubleClick={() => toggleProject(g.path)}
                 onContextMenu={(e) =>
                   openContextMenu(e, [
-                    {
-                      label: folded ? "Expand" : "Collapse",
-                      run: () => toggleProject(g.path),
-                    },
-                    {
-                      label: "Collapse all projects",
-                      run: () => setAllProjects(paths, true),
-                    },
-                    {
-                      label: "Expand all projects",
-                      run: () => setAllProjects(paths, false),
-                    },
+                    { label: folded ? "Expand" : "Collapse", run: () => toggleProject(g.path) },
+                    ...(i > 0 ? [{ label: "Move up", run: () => placeProject(g.path, paths[i - 1]) }] : []),
+                    ...(i < paths.length - 1
+                      ? [{ label: "Move down", run: () => placeProject(g.path, paths[i + 2] ?? null) }]
+                      : []),
+                    { label: "Collapse all projects", run: () => setAllProjects(paths, true) },
+                    { label: "Expand all projects", run: () => setAllProjects(paths, false) },
                   ])
                 }
               >
@@ -187,24 +215,15 @@ export function Sidebar() {
                   <Plus size={13} />
                 </button>
               </div>
-              {!folded &&
-                g.sessions.map((info) => (
-                  <SessionRow key={info.id} info={info} />
-                ))}
+              {!folded && g.sessions.map((info) => <SessionRow key={info.id} info={info} />)}
             </div>
           );
         })}
+        </div>
 
-        {idleProjects.length > 0 && (
-          <div className="sidebar-section">Recent folders</div>
-        )}
+        {idleProjects.length > 0 && <div className="sidebar-section">Recent folders</div>}
         {idleProjects.map((d) => (
-          <button
-            key={d.path}
-            className="recent-row"
-            title={`New session in ${d.path}`}
-            onClick={() => newSessionIn(d.path)}
-          >
+          <button key={d.path} className="recent-row" title={`New session in ${d.path}`} onClick={() => newSessionIn(d.path)}>
             <FolderOpen size={14} />
             <span className="project-name">{baseName(d.path)}</span>
             <span className="muted small recent-path">{tildePath(d.path)}</span>
@@ -215,18 +234,11 @@ export function Sidebar() {
       <UsagePanel />
 
       <div className="sidebar-foot">
-        <button
-          className="nav-item"
-          onClick={() => useApp.setState({ worktreesOpen: true })}
-        >
+        <button className="nav-item" onClick={() => useApp.setState({ worktreesOpen: true })}>
           <GitBranch size={15} /> Worktrees
         </button>
         <UsageButton />
-        <button
-          className="icon-button"
-          title="Settings"
-          onClick={() => useApp.setState({ settingsOpen: true })}
-        >
+        <button className="icon-button" title="Settings" onClick={() => useApp.setState({ settingsOpen: true })}>
           <Settings size={16} />
         </button>
       </div>
@@ -237,17 +249,13 @@ export function Sidebar() {
 /** A folded project's sessions, as dots (so one that needs you still shows). */
 function FoldedSummary({ sessions }: { sessions: SessionInfo[] }) {
   const waiting = sessions.filter(needsYou).length;
-  const title = sessions
-    .map((s) => `${s.name}: ${stateLine(s, Date.now())}`)
-    .join("\n");
+  const title = sessions.map((s) => `${s.name}: ${stateLine(s, Date.now())}`).join("\n");
   return (
     <span className="project-summary" title={title}>
       {sessions.slice(0, 6).map((s) => (
         <StatusDot key={s.id} status={s.status} attention={s.attention} />
       ))}
-      {sessions.length > 6 && (
-        <span className="project-more">+{sessions.length - 6}</span>
-      )}
+      {sessions.length > 6 && <span className="project-more">+{sessions.length - 6}</span>}
       {waiting > 0 && <span className="nav-badge">{waiting}</span>}
     </span>
   );
@@ -256,15 +264,8 @@ function FoldedSummary({ sessions }: { sessions: SessionInfo[] }) {
 function SessionRow({ info }: { info: SessionInfo }) {
   const now = useNow(1000);
   const active = useApp((s) => s.active === info.id && !s.home);
-  const renaming = useApp(
-    (s) => s.renaming?.id === info.id && s.renaming.in === "sidebar",
-  );
-  const classes = [
-    "session-row",
-    active && "selected",
-    needsYou(info) && "needs-you",
-    info.status === "exited" && "exited",
-  ]
+  const renaming = useApp((s) => s.renaming?.id === info.id && s.renaming.in === "sidebar");
+  const classes = ["session-row", active && "selected", needsYou(info) && "needs-you", info.status === "exited" && "exited"]
     .filter(Boolean)
     .join(" ");
   const open = () => useApp.getState().activate(info.id);
@@ -277,10 +278,7 @@ function SessionRow({ info }: { info: SessionInfo }) {
       title={info.cwd}
       onClick={open}
       onKeyDown={(e) => {
-        if (
-          e.target === e.currentTarget &&
-          (e.key === "Enter" || e.key === " ")
-        ) {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
           open();
         }
@@ -296,14 +294,8 @@ function SessionRow({ info }: { info: SessionInfo }) {
       <StatusDot status={info.status} attention={info.attention} />
       <span className="session-row-text">
         <span className="session-row-name">
-          {renaming ? (
-            <RenameInput info={info} className="session-rename" />
-          ) : (
-            info.name
-          )}
-          {info.worktree && !renaming && (
-            <span className="branch-chip">⎇ {info.worktree.branch}</span>
-          )}
+          {renaming ? <RenameInput info={info} className="session-rename" /> : info.name}
+          {info.worktree && !renaming && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
         </span>
         <span className="session-row-state">{stateLine(info, now)}</span>
       </span>
@@ -332,9 +324,7 @@ function RepoPageButton({ path }: { path: string }) {
       title={`Open ${url.replace(/^https?:\/\//, "")} in the browser`}
       onClick={(e) => {
         e.stopPropagation();
-        openUrl(url).catch((err) =>
-          showToast(String(err).replace(/^Error: /, "")),
-        );
+        openUrl(url).catch((err) => showToast(String(err).replace(/^Error: /, "")));
       }}
     >
       <ExternalLink size={13} />

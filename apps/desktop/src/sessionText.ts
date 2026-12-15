@@ -2,6 +2,7 @@
 
 import { duration } from "./format";
 import { allSessions, leaves, type Tab } from "./layout";
+import { sortByOrder } from "./projectOrder";
 import type { SessionInfo } from "./protocol";
 
 /** One line: what the session is doing now. */
@@ -49,8 +50,8 @@ export function tabProject(tab: Tab, sessions: Record<string, SessionInfo>): str
   return null;
 }
 
-/** Sessions grouped by project, in tab order. */
-export function byProject(tabs: Tab[], sessions: Record<string, SessionInfo>): ProjectGroup[] {
+/** Sessions grouped by project: projects in `order` (the store's projectOrder), sessions in tab order. */
+export function byProject(tabs: Tab[], sessions: Record<string, SessionInfo>, order: string[] = []): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>();
   for (const id of allSessions(tabs)) {
     const info = sessions[id];
@@ -59,5 +60,5 @@ export function byProject(tabs: Tab[], sessions: Record<string, SessionInfo>): P
     if (!groups.has(path)) groups.set(path, { path, sessions: [] });
     groups.get(path)!.sessions.push(info);
   }
-  return [...groups.values()];
+  return sortByOrder([...groups.values()], order);
 }

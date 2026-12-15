@@ -15,6 +15,7 @@ import { worktreeSummary } from "./Worktrees";
 export function Home() {
   const sessions = useApp((s) => s.sessions);
   const tabs = useApp((s) => s.tabs);
+  const projectOrder = useApp((s) => s.projectOrder);
   const profiles = useApp((s) => s.profiles);
   const epoch = useApp((s) => s.epoch);
   const connected = useApp((s) => s.connection === "connected");
@@ -39,7 +40,7 @@ export function Home() {
   const pendingWorktrees = worktrees.filter((w) => w.exists && w.sessions.length === 0 && (w.changes > 0 || w.ahead > 0));
   const otherConvs = (convs ?? []).filter((c) => !c.open_in).slice(0, 6);
   // The other sessions, by project as in the sidebar.
-  const groups = byProject(tabs, sessions)
+  const groups = byProject(tabs, sessions, projectOrder)
     .map((g) => ({ ...g, sessions: g.sessions.filter((s) => !needsYou(s)) }))
     .filter((g) => g.sessions.length > 0);
 

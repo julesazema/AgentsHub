@@ -1381,6 +1381,19 @@ button svg {
 .project-head .icon-button {
   visibility: hidden;
 }
+/* Dragging a project: a line where it would go. */
+.project.dragged {
+  opacity: 0.45;
+}
+.project.drop-before {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+.project-list.drop-end::after {
+  content: "";
+  display: block;
+  height: 2px;
+  background: var(--accent);
+}
 /* The chevron that folds a project: points down when its sessions show. */
 .project-fold {
   display: inline-flex;

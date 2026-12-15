@@ -200,9 +200,10 @@ function ListScreen({ onNew }: { onNew: () => void }) {
   const connection = useApp((s) => s.connection);
   const now = useNow(1000);
 
-  const all = byProject(tabs, sessions).flatMap((g) => g.sessions);
+  const projectOrder = useApp((s) => s.projectOrder);
+  const all = byProject(tabs, sessions, projectOrder).flatMap((g) => g.sessions);
   const urgent = all.filter(needsYou).sort((a, b) => Number(b.status === "waiting") - Number(a.status === "waiting"));
-  const groups = byProject(tabs, sessions)
+  const groups = byProject(tabs, sessions, projectOrder)
     .map((g) => ({ ...g, sessions: g.sessions.filter((s) => !needsYou(s)) }))
     .filter((g) => g.sessions.length > 0);
 

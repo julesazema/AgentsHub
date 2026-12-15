@@ -1,7 +1,9 @@
 import { applyTheme, themeById } from "./themes";
 import { create } from "zustand";
 import { listProfiles, listSessions, request, setVisibleSessions } from "./daemon";
+import { withNewProjects } from "./projectOrder";
 import {
+  allSessions,
   findTab,
   leaves,
   newTab,
@@ -16,7 +18,7 @@ import {
 import type { UpdateInfo } from "./updates";
 import type { AgentKind, AgentUsage } from "./protocol";
 import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
-import { tabProject } from "./sessionText";
+import { projectOf, tabProject } from "./sessionText";
 
 export type Connection = "connecting" | "connected" | "disconnected" | "outdated";
 
@@ -113,6 +115,8 @@ interface AppState {
   sidebarOpen: boolean;
   /** Projects folded in the sidebar (their folders). */
   collapsedProjects: string[];
+  /** The order of projects (see projectOrder.ts). */
+  projectOrder: string[];
   /** Color theme id (themes.ts). */
   theme: string;
   tabStyle: TabStyle;
@@ -135,10 +139,11 @@ interface AppState {
 const LAYOUT_KEY = "agentshub.layout";
 const SIDEBAR_KEY = "agentshub.sidebar";
 const COLLAPSED_KEY = "agentshub.collapsedProjects";
+const PROJECT_ORDER_KEY = "agentshub.projectOrder";
 
-function loadCollapsed(): string[] {
+function loadPaths(key: string): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+    const v = JSON.parse(localStorage.getItem(key) ?? "[]");
     return Array.isArray(v) ? v.filter((p) => typeof p === "string") : [];
   } catch {
     return [];
@@ -267,7 +272,8 @@ export const useApp = create<AppState>((set, get) => ({
   filesWidth: Math.min(FILES_WIDTH.max, Math.max(FILES_WIDTH.min, Number(localStorage.getItem(FILES_WIDTH_KEY)) || FILES_WIDTH.initial)),
   home: saved.active === null,
   sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
-  collapsedProjects: loadCollapsed(),
+  collapsedProjects: loadPaths(COLLAPSED_KEY),
+  projectOrder: loadPaths(PROJECT_ORDER_KEY),
   theme: themeById(localStorage.getItem(THEME_KEY)).id,
   tabStyle: loadTabStyle(),
   selectionStyle: loadSelectionStyle(),
@@ -393,6 +399,15 @@ useApp.subscribe((s, prev) => {
   if (s.sidebarOpen !== prev.sidebarOpen) localStorage.setItem(SIDEBAR_KEY, s.sidebarOpen ? "1" : "0");
   if (s.collapsedProjects !== prev.collapsedProjects) {
     localStorage.setItem(COLLAPSED_KEY, JSON.stringify(s.collapsedProjects));
+  }
+  // A project seen for the first time goes after the others.
+  if (s.sessions !== prev.sessions || s.tabs !== prev.tabs) {
+    const present = allSessions(s.tabs).flatMap((id) => (s.sessions[id] ? [projectOf(s.sessions[id])] : []));
+    const order = withNewProjects(s.projectOrder, present);
+    if (order !== s.projectOrder) useApp.setState({ projectOrder: order });
+  }
+  if (s.projectOrder !== prev.projectOrder) {
+    localStorage.setItem(PROJECT_ORDER_KEY, JSON.stringify(s.projectOrder));
   }
   if (s.usageOpen !== prev.usageOpen) localStorage.setItem(USAGE_OPEN_KEY, s.usageOpen ? "1" : "0");
   if (s.filesOpen !== prev.filesOpen) localStorage.setItem(FILES_KEY, s.filesOpen ? "1" : "0");
