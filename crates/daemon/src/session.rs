@@ -218,6 +218,22 @@ impl Session {
         self.info.lock().unwrap().status == SessionStatus::Exited
     }
 
+    /// What runs in the session besides its own process (a shell's foreground
+    /// program, else one of its background jobs), by name; `None` when it is
+    /// alone (a shell at its prompt). Also its current folder.
+    pub fn running(&self) -> (Option<String>, Option<PathBuf>) {
+        let Some(pid) = self.info().pid.filter(|_| !self.is_exited()).map(|p| p as libc::pid_t) else {
+            return (None, None);
+        };
+        let cwd = std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
+        let foreground = self.master.lock().unwrap().as_ref().and_then(|m| m.process_group_leader());
+        let other = match foreground {
+            Some(fg) if fg > 0 && fg != pid => Some(fg),
+            _ => child_processes(pid).into_iter().next(),
+        };
+        (other.map(|p| process_name(p).unwrap_or_else(|| "a program".into())), cwd)
+    }
+
     pub fn status(&self) -> SessionStatus {
         self.info.lock().unwrap().status
     }
@@ -370,4 +386,19 @@ impl Session {
     pub fn history(&self) -> Vec<HistoryEvent> {
         self.history.lock().unwrap().iter().cloned().collect()
     }
+}
+
+/// The processes started by `pid` (Linux: `/proc/<pid>/task/*/children`).
+fn child_processes(pid: libc::pid_t) -> Vec<libc::pid_t> {
+    let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else { return Vec::new() };
+    tasks
+        .flatten()
+        .filter_map(|t| std::fs::read_to_string(t.path().join("children")).ok())
+        .flat_map(|list| list.split_whitespace().filter_map(|p| p.parse().ok()).collect::<Vec<_>>())
+        .collect()
+}
+
+fn process_name(pid: libc::pid_t) -> Option<String> {
+    let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    Some(name.trim().to_string()).filter(|n| !n.is_empty())
 }

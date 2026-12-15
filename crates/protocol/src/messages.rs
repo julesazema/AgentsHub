@@ -403,6 +403,11 @@ pub enum Request {
     Restart {
         session: SessionId,
     },
+    /// What runs in a session besides its own process (for a shell: whether it
+    /// sits at its prompt), and its process's current folder.
+    Running {
+        session: SessionId,
+    },
     /// Forget an exited session.
     Remove {
         session: SessionId,
@@ -686,6 +691,8 @@ pub enum Reply {
     /// Base64url, uncompressed P-256 point.
     PushKey { key: String },
     Uploaded { path: PathBuf },
+    /// `program`: the name of what runs besides the session's own process, if anything.
+    Running { program: Option<String>, cwd: Option<PathBuf> },
     /// `text: None`: not text (binary). `truncated`: only the first `FILE_READ_MAX` bytes.
     File { text: Option<String>, size: u64, truncated: bool },
     Diff { diff: String, truncated: bool },

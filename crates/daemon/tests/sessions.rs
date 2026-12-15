@@ -281,6 +281,53 @@ async fn a_session_is_restarted_once_whoever_asks() {
 }
 
 #[tokio::test]
+async fn tells_whether_a_shell_runs_something() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let mut spec = LaunchSpec::new(AgentKind::Custom, d.dir.path());
+    spec.command = vec!["sh".into()];
+    let s = client.create(spec).await.unwrap();
+    client.attach(s.id, 80, 24, false).await.unwrap();
+    let running = |reply: Reply| match reply {
+        Reply::Running { program, cwd } => (program, cwd),
+        other => panic!("{other:?}"),
+    };
+    let ask = || client.request(Request::Running { session: s.id });
+    // Polls: the shell needs a moment to start a program or get back to its prompt.
+    async fn until<F: std::future::Future<Output = (Option<String>, Option<PathBuf>)>>(
+        what: &str,
+        mut get: impl FnMut() -> F,
+        pred: impl Fn(&Option<String>) -> bool,
+    ) -> (Option<String>, Option<PathBuf>) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let got = get().await;
+            if pred(&got.0) {
+                return got;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {what}: {got:?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    // Split so that the terminal's echo of the line doesn't match.
+    client.send_input(s.id, Bytes::from_static(b"cd /tmp; echo at-''prompt\r")).await.unwrap();
+    w.until_output(s.id, "at-prompt\r\n").await;
+    let (_, cwd) = until("the prompt", || async { running(ask().await.unwrap()) }, Option::is_none).await;
+    assert_eq!(cwd.as_deref(), Some(std::path::Path::new("/tmp")));
+
+    client.send_input(s.id, Bytes::from_static(b"sleep 30\r")).await.unwrap();
+    until("sleep in front", || async { running(ask().await.unwrap()) }, |p| p.as_deref() == Some("sleep")).await;
+    client.send_input(s.id, Bytes::from_static(b"\x03")).await.unwrap();
+    until("the prompt again", || async { running(ask().await.unwrap()) }, Option::is_none).await;
+
+    client.send_input(s.id, Bytes::from_static(b"sleep 31 &\r")).await.unwrap();
+    until("sleep behind", || async { running(ask().await.unwrap()) }, |p| p.as_deref() == Some("sleep")).await;
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    d.stop().await;
+}
+
+#[tokio::test]
 async fn only_one_daemon_per_socket() {
     let d = TestDaemon::start().await;
     let cfg = agentshubd::Config::in_dir(d.dir.path(), "ahub".into());

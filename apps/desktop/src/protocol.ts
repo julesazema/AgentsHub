@@ -152,6 +152,7 @@ export type Request =
   | { method: "resize"; params: { session: SessionId; cols: number; rows: number } }
   | { method: "kill"; params: { session: SessionId } }
   | { method: "restart"; params: { session: SessionId } }
+  | { method: "running"; params: { session: SessionId } }
   | { method: "remove"; params: { session: SessionId } }
   | { method: "rename"; params: { session: SessionId; name: string } }
   | { method: "ack"; params: { session: SessionId } }
@@ -247,6 +248,7 @@ export type Reply =
   | { kind: "remote"; remote: RemoteStatus }
   | { kind: "push_key"; key: string }
   | { kind: "uploaded"; path: string }
+  | { kind: "running"; program: string | null; cwd: string | null }
   | { kind: "file"; text: string | null; size: number; truncated: boolean }
   | { kind: "diff"; diff: string; truncated: boolean }
   | { kind: "picture"; mime: string; data: string; size: number }

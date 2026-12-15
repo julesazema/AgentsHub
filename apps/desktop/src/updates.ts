@@ -2,7 +2,7 @@
 // offered from the status bar. See src-tauri/src/updates.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir } from "@tauri-apps/api/path";
-import { closeSession, launch } from "./actions";
+import { forgetSession, launch } from "./actions";
 import { useEffect } from "react";
 import { getSettings } from "./daemon";
 import { IS_DESKTOP } from "./platform";
@@ -67,7 +67,7 @@ async function updateInTerminal(info: UpdateInfo) {
     if (now && now.status !== "exited") return;
     off();
     if (now?.exit_code !== 0) return;
-    closeSession(session.id);
+    forgetSession(session.id);
     useApp.setState({
       update: null,
       confirm: {

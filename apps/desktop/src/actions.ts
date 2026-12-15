@@ -280,13 +280,53 @@ export function openContextMenu(e: { clientX: number; clientY: number; preventDe
   useApp.setState({ contextMenu: { x: e.clientX, y: e.clientY, items } });
 }
 
+/** Forgets an exited session, with nothing to undo (one AgentsHub ran itself). */
+export function forgetSession(id: SessionId) {
+  const info = useApp.getState().sessions[id];
+  if (info?.status === "exited") stopSessions([info]);
+}
+
+/** What the shells last asked about run (for the question when closing them). */
+const running = new Map<SessionId, string>();
+
+function isPlainShell(info: SessionInfo): boolean {
+  return info.agent === "custom" && !info.spec.command?.length;
+}
+
 /**
- * Nothing is lost by closing it without asking: it has stopped, or an agent sits
- * at its prompt (its conversation resumes). Shells always ask: a quiet one may
- * still be running something.
+ * Whether nothing is lost by closing it without asking: it has stopped, an agent
+ * sits at its prompt (its conversation resumes), or a shell runs nothing (the
+ * daemon looks: a quiet shell may still run a build or an editor). A shell is
+ * then reopened in its current folder, set in `folders`.
  */
-function closesQuietly(info: SessionInfo): boolean {
-  return info.status === "exited" || (info.status === "idle" && info.agent !== "custom");
+async function closesQuietly(info: SessionInfo, folders: Map<SessionId, string>): Promise<boolean> {
+  if (info.status === "exited") return true;
+  if (!isPlainShell(info)) return info.status === "idle" && info.agent !== "custom";
+  try {
+    const reply = await request({ method: "running", params: { session: info.id } });
+    if (reply.kind !== "running") return false; // an older daemon can't tell
+    if (reply.program) {
+      running.set(info.id, reply.program);
+      return false;
+    }
+    if (reply.cwd) folders.set(info.id, reply.cwd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Closes them at once when nothing is lost (see `closesQuietly`); false when it should ask. */
+async function closedQuietly(infos: SessionInfo[]): Promise<boolean> {
+  if (orphansWorktree(infos)) return false;
+  const folders = new Map<SessionId, string>();
+  const quiet = await Promise.all(infos.map((i) => closesQuietly(i, folders)));
+  if (!quiet.every(Boolean)) return false;
+  const s = useApp.getState();
+  // Gone or already closing meanwhile (a double click): nothing more to do.
+  if (infos.some((i) => !s.sessions[i.id] || s.closing.includes(i.id))) return true;
+  closeWithUndo(infos.map((i) => (folders.has(i.id) ? { ...i, spec: { ...i.spec, cwd: folders.get(i.id)! } } : i)));
+  return true;
 }
 
 /** Closing these would leave a worktree without sessions (which then asks what to do with it). */
@@ -323,14 +363,12 @@ async function reopenSessions(infos: SessionInfo[], index?: number) {
   }
 }
 
-export function closeSession(id: SessionId | null = activeId()) {
+export async function closeSession(id: SessionId | null = activeId()) {
   if (!id) return;
   const info = useApp.getState().sessions[id];
-  if (!info) return;
-  if (closesQuietly(info) && !orphansWorktree([info])) {
-    closeWithUndo([info]);
-    return;
-  }
+  if (!info || useApp.getState().closing.includes(id)) return;
+  running.delete(id);
+  if (await closedQuietly([info])) return;
   if (info.status === "exited") {
     stopSessions([info]);
     return;
@@ -338,7 +376,12 @@ export function closeSession(id: SessionId | null = activeId()) {
   useApp.setState({
     confirm: {
       title: `Stop “${info.name}”?`,
-      body: "The process will be terminated. Its conversation can still be resumed later." + worktreeNote([info]),
+      body:
+        (running.has(id)
+          ? `“${running.get(id)}” is running in it and will be stopped.`
+          : isPlainShell(info)
+            ? "The shell and what runs in it will be stopped."
+            : "The process will be terminated. Its conversation can still be resumed later.") + worktreeNote([info]),
       confirmLabel: "Stop session",
       onConfirm: () => stopSessions([info]),
     },
@@ -352,13 +395,15 @@ export function closeTab(tabId: string) {
   if (!tab) return;
   const infos = leaves(tab.root).flatMap((id) => (s.sessions[id] ? [s.sessions[id]] : []));
   if (infos.length === 1) {
-    closeSession(infos[0].id);
+    void closeSession(infos[0].id);
     return;
   }
-  if (infos.every(closesQuietly) && !orphansWorktree(infos)) {
-    closeWithUndo(infos);
-    return;
-  }
+  void closedQuietly(infos).then((closed) => {
+    if (!closed) confirmCloseTab(infos);
+  });
+}
+
+function confirmCloseTab(infos: SessionInfo[]) {
   const running = infos.filter((i) => i.status !== "exited");
   if (running.length === 0) {
     stopSessions(infos);
