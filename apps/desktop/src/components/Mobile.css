@@ -1,6 +1,11 @@
 /* The phone layout (components/Mobile.tsx). */
 
 .m-app {
+  /* Over the visible part of the screen, whatever the keyboard does (useViewportHeight). */
+  position: fixed;
+  top: var(--m-vtop, 0px);
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   height: var(--m-vh, 100dvh);
@@ -433,8 +438,6 @@
 
 /* Layers over a session: files, a file, text to select */
 .m-layer {
-  position: fixed;
-  inset: 0;
   z-index: 40;
 }
 .m-tabs {
@@ -824,7 +827,10 @@
 /* New session sheet */
 .m-sheet-backdrop {
   position: fixed;
-  inset: 0;
+  top: var(--m-vtop, 0px);
+  left: 0;
+  right: 0;
+  height: var(--m-vh, 100dvh);
   z-index: 50;
   display: flex;
   align-items: flex-end;
@@ -895,6 +901,9 @@
   .modal-backdrop.modal-backdrop {
     padding-top: 0;
     align-items: flex-end;
+    /* Over the visible part of the screen, above the keyboard. */
+    inset: var(--m-vtop, 0px) 0 auto 0;
+    height: var(--m-vh, 100dvh);
   }
   /* Doubled classes: over styles.css, whichever loads last. */
   .modal-backdrop .modal {

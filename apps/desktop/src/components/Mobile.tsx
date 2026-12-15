@@ -84,19 +84,34 @@ export function MobileApp() {
   );
 }
 
-/** Tracks the visible height (it shrinks under the on-screen keyboard, on iOS too). */
+/**
+ * Keeps the app over the part of the screen that is visible. When the keyboard
+ * opens, iOS shrinks the visible area and also shifts it down the page to bring
+ * the field into view: the app follows both (`--m-vtop`, `--m-vh`), else it
+ * would end up above the visible area, its input bar at the top of the screen.
+ */
 function useViewportHeight() {
   useEffect(() => {
     const vv = window.visualViewport;
-    const set = () =>
-      document.documentElement.style.setProperty("--m-vh", `${Math.round(vv?.height ?? window.innerHeight)}px`);
+    const root = document.documentElement;
+    const set = () => {
+      root.style.setProperty("--m-vh", `${Math.round(vv?.height ?? window.innerHeight)}px`);
+      root.style.setProperty("--m-vtop", `${Math.max(0, Math.round(vv?.offsetTop ?? 0))}px`);
+      // Keyboard closed: nothing should stay scrolled.
+      if ((vv?.offsetTop ?? 0) <= 0 && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0);
+    };
     set();
     vv?.addEventListener("resize", set);
+    vv?.addEventListener("scroll", set);
     window.addEventListener("resize", set);
+    window.addEventListener("focusout", set);
     return () => {
       vv?.removeEventListener("resize", set);
+      vv?.removeEventListener("scroll", set);
       window.removeEventListener("resize", set);
-      document.documentElement.style.removeProperty("--m-vh");
+      window.removeEventListener("focusout", set);
+      root.style.removeProperty("--m-vh");
+      root.style.removeProperty("--m-vtop");
     };
   }, []);
 }
