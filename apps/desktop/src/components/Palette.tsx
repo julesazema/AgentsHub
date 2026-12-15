@@ -15,6 +15,7 @@ import {
   toggleZoom,
   revealFolder,
   startRename,
+  newSession,
 } from "../actions";
 import { baseName, tildePath } from "../format";
 import { allSessions, findTab, leaves } from "../layout";
@@ -65,7 +66,7 @@ export function Palette() {
   const items = useMemo<Item[]>(() => {
     const activeInfo = active ? sessions[active] : undefined;
     const commands: Item[] = [
-      { id: "new", label: "New session…", hint: "Ctrl+Shift+T", run: () => useApp.setState({ launcherOpen: true }) },
+      { id: "new", label: "New session…", hint: "Ctrl+Shift+T", run: () => newSession() },
       ...profiles.map((p) => ({
         id: `new-${p.name}`,
         label: `New ${p.name} in last folder`,

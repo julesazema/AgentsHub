@@ -10,7 +10,7 @@ import {
   type SessionId,
   type SessionInfo,
 } from "./protocol";
-import { activeTab, projectTabs, useApp, visibleSessions, type DragItem, type MenuItem } from "./store";
+import { activeTab, currentProject, projectTabs, useApp, visibleSessions, type DragItem, type MenuItem } from "./store";
 import { tabProject } from "./sessionText";
 
 const LAST_PROFILE_KEY = "agentshub.lastProfile";
@@ -28,6 +28,16 @@ export async function launch(spec: LaunchSpec, placement: Placement = { kind: "t
   place(info.id, placement);
   activate(info.id);
   return info;
+}
+
+/**
+ * Opens the launcher in `project`'s folder; by default the project in view (none
+ * on Home: the launcher then offers the folder used last).
+ */
+export function newSession(project?: string | null) {
+  const s = useApp.getState();
+  const folder = project === undefined ? (s.home ? null : currentProject(s)) : project;
+  useApp.setState({ launcherOpen: true, launcherPreset: folder ? { cwd: folder } : null });
 }
 
 /** Starts `profile` in the most recently used folder (or opens the launcher). */

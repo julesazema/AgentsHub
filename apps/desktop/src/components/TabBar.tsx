@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Bot, FolderGit2, FolderTree, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
-import { closeTab, dropInTabBar, endDrag, openContextMenu, startDrag, startRename, toggleFiles, toggleHome } from "../actions";
+import {
+  closeTab,
+  dropInTabBar,
+  endDrag,
+  newSession,
+  openContextMenu,
+  startDrag,
+  startRename,
+  toggleFiles,
+  toggleHome,
+} from "../actions";
 import { request } from "../daemon";
 import { baseName } from "../format";
 import { leaves, type Tab as TabModel } from "../layout";
@@ -95,8 +105,9 @@ export function TabBar() {
       ))}
       <button
         className="tab-new"
-        title="New session (Ctrl+Shift+T)"
-        onClick={() => useApp.setState({ launcherOpen: true })}
+        title={project ? `New session in ${baseName(project)} (Ctrl+Shift+T)` : "New session (Ctrl+Shift+T)"}
+        // In the project whose tabs these are.
+        onClick={() => newSession(project)}
       >
         <Plus size={16} />
       </button>

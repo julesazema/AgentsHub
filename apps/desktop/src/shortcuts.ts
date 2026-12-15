@@ -19,6 +19,7 @@ import {
   toggleFiles,
   toggleHome,
   toggleZoom,
+  newSession,
 } from "./actions";
 import type { Side } from "./layout";
 import { overlayOpen, useApp } from "./store";
@@ -44,7 +45,7 @@ function handle(e: KeyboardEvent): boolean {
   if (ctrlShift) {
     switch (key) {
       case "t":
-        useApp.setState({ launcherOpen: true });
+        newSession();
         return true;
       case "w":
         closeSession();
