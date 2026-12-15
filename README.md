@@ -70,7 +70,14 @@ Your sessions in a browser on your phone or another computer, through [Tailscale
 2. In AgentsHub, Settings → Remote access: allow access, then **Publish** (an `https://<computer>.<tailnet>.ts.net` address).
 3. **Pair a device** and scan the QR code with the phone (or open the address and type the code). Revoke devices from the same page.
 
-On a phone the page is laid out for it: what needs you, then each session full screen with its terminal (at the computer's size, scaled to fit; "Fit the session to this screen" when you want), an input bar, the keys a phone keyboard lacks, and one-tap answers to permission prompts. Add it to the Home Screen to use it as an app; then **Turn on notifications** in its menu to hear when a session waits for you, finishes or fails (on iPhone, iOS 16.4 or later, from the Home Screen app only).
+On a phone the page is laid out for it: what needs you, then each session full screen with its terminal (at the computer's size, scaled to fit; "Fit the session to this screen" when you want), an input bar, the keys a phone keyboard lacks, and one-tap answers to permission prompts. Beyond that:
+
+- **Pictures**: the picture button in the input bar (or pasting one) sends a photo or screenshot to the computer, shrunk on the phone first; it goes into the prompt with your message (claude shows it as `[Image #1]`). Pictures are kept a week in `~/.local/state/agentshub/uploads/`.
+- **Conversation view** for claude sessions: your messages and claude's answers, formatted, with the tools it used (a tap shows the command, the edit or the result). Switch from a session's header; Settings → Sessions chooses which one opens first.
+- **Files and changes** (session menu): the uncommitted changes, the agent's first, each as a diff, and the session's folder to read any file; **@** puts a file in your message.
+- The terminal scrolls through its history with a finger; **Select text** in the session menu shows it as plain text to copy.
+
+Add it to the Home Screen to use it as an app; then **Turn on notifications** in its menu to hear when a session waits for you, finishes or fails (on iPhone, iOS 16.4 or later, from the Home Screen app only).
 
 The same from the command line: `ahub remote on|off|status|pair|publish|unpublish|revoke <device>`. The daemon listens on 127.0.0.1 only (port 7458); devices and their hashed tokens are in `~/.local/state/agentshub/remote.json`.
 

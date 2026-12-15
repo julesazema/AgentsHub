@@ -271,3 +271,37 @@ export function openUrl(url: string): Promise<void> {
 export function openFolder(path: string): Promise<void> {
   return IS_DESKTOP ? invoke("open_folder", { path }) : Promise.reject(new Error(DESKTOP_ONLY));
 }
+
+/** Saves a picture (base64) on the computer, for an agent to read; returns its path. */
+export async function uploadPicture(name: string, data: string): Promise<string> {
+  const reply = await request({ method: "upload", params: { name, data } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "uploaded") throw new Error("unexpected reply to upload");
+  return reply.path;
+}
+
+/** A file's text (null when it isn't text). */
+export async function readFile(path: string): Promise<{ text: string | null; size: number; truncated: boolean }> {
+  const reply = await request({ method: "read_file", params: { path } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "file") throw new Error("unexpected reply to read_file");
+  return { text: reply.text, size: reply.size, truncated: reply.truncated };
+}
+
+/** A file's uncommitted changes, as a unified diff ("" when unchanged). */
+export async function gitDiff(path: string): Promise<{ diff: string; truncated: boolean }> {
+  const reply = await request({ method: "git_diff", params: { path } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "diff") throw new Error("unexpected reply to git_diff");
+  return { diff: reply.diff, truncated: reply.truncated };
+}
+
+export type TranscriptChunk = Extract<Reply, { kind: "transcript" }>;
+
+/** A claude session's conversation: its latest part, or what follows `from`. */
+export async function transcript(session: SessionId, from: number | null): Promise<TranscriptChunk> {
+  const reply = await request({ method: "transcript", params: { session, from } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "transcript") throw new Error("unexpected reply to transcript");
+  return reply;
+}

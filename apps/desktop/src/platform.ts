@@ -43,3 +43,15 @@ export function setLayout(layout: "mobile" | "desktop" | null) {
   else localStorage.removeItem(LAYOUT_KEY);
   window.dispatchEvent(new Event(LAYOUT_CHANGED));
 }
+
+/** How the phone shows claude sessions: its terminal, or the conversation. */
+export type PhoneView = "terminal" | "chat";
+const PHONE_VIEW_KEY = "agentshub.phoneView";
+
+export function phoneView(): PhoneView {
+  return localStorage.getItem(PHONE_VIEW_KEY) === "chat" ? "chat" : "terminal";
+}
+
+export function setPhoneView(view: PhoneView) {
+  localStorage.setItem(PHONE_VIEW_KEY, view);
+}

@@ -34,7 +34,7 @@ function parent(path: string): string {
 }
 
 /** Letter, color class and meaning of git's two-letter status. */
-function badge(status: string | undefined): { letter: string; kind: string; title: string } | null {
+export function badge(status: string | undefined): { letter: string; kind: string; title: string } | null {
   if (!status) return null;
   if (status === "??") return { letter: "U", kind: "added", title: "Untracked" };
   if (status.includes("D")) return { letter: "D", kind: "deleted", title: "Deleted" };

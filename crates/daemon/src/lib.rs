@@ -17,6 +17,8 @@ pub mod shell;
 pub mod status;
 pub mod push;
 pub mod tailscale;
+pub mod transcript;
+pub mod uploads;
 pub mod usage;
 pub mod worktrees;
 

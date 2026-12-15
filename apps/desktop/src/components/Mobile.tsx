@@ -1,34 +1,43 @@
 import type { Terminal } from "@xterm/xterm";
 import {
   ChevronLeft,
+  Copy,
   FolderGit2,
   FolderOpen,
   History,
+  ImagePlus,
+  LoaderCircle,
+  MessagesSquare,
   MoreVertical,
   Play,
   Plus,
   RotateCcw,
   SendHorizontal,
+  SquareTerminal,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { closeSession, launch, openContextMenu, restartSession } from "../actions";
 import { useDaemon } from "../useDaemon";
-import { recentDirs, request, sendInput } from "../daemon";
+import { copyText } from "../clipboard";
+import { recentDirs, request, sendInput, uploadPicture } from "../daemon";
 import { baseName, duration, tildePath, useNow } from "../format";
-import { setLayout } from "../platform";
+import { phoneView, setLayout, type PhoneView } from "../platform";
 import { AGENT_LABEL, profileSpec, type RecentDir, type SessionId, type SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
 import { useApp, type MenuItem } from "../store";
 import { terminals } from "../terminals";
+import { asPaste, pictureReference, preparePicture } from "../web/pictures";
 import { disablePush, enablePush, pushState, type PushState } from "../web/push";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ContextMenu } from "./ContextMenu";
 import { Conversations } from "./Conversations";
 import { HistoryDialog } from "./HistoryDialog";
-import { MobileTerminal, READABLE_FONT, promptChoices } from "./MobileTerminal";
+import { MobileChat } from "./MobileChat";
+import { MobileFiles, useBackLayer } from "./MobileFiles";
+import { MobileTerminal, READABLE_FONT, promptChoices, terminalText } from "./MobileTerminal";
 import { Settings } from "./Settings";
 import { StatusDot } from "./StatusDot";
 import "./Mobile.css";
@@ -53,7 +62,10 @@ export function MobileApp() {
   useEffect(() => {
     if (!session) return;
     history.pushState({ agentshubSession: session }, "");
-    const onPop = () => useApp.setState({ home: true });
+    // Leaving one of the session's layers (files…) keeps the session.
+    const onPop = () => {
+      if (!(history.state as { agentshubSession?: string } | null)?.agentshubSession) useApp.setState({ home: true });
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [session]);
@@ -242,13 +254,30 @@ function send(id: SessionId, data: string) {
   sendInput(id, data).catch((e) => useApp.setState({ toast: String(e) }));
 }
 
+/** A picture chosen for the next message: sent to the computer at once. */
+interface Picture {
+  key: number;
+  url: string;
+  status: "sending" | "ready" | "error";
+  path?: string;
+  error?: string;
+}
+
+let pictureKey = 0;
+const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
 function SessionScreen({ id }: { id: SessionId }) {
   const info = useApp((s) => s.sessions[id]);
   const now = useNow(1000);
   const [text, setText] = useState("");
   const [fitWidth, setFitWidth] = useState(() => localStorage.getItem(FIT_KEY) !== "0");
+  const [view, setView] = useState<PhoneView>(() => (info?.agent === "claude" ? phoneView() : "terminal"));
   const [choices, setChoices] = useState<{ key: string; label: string }[]>([]);
+  const [pictures, setPictures] = useState<Picture[]>([]);
+  const [layer, setLayer] = useState<"files" | "text" | null>(null);
+  const [sending, setSending] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const waiting = info?.status === "waiting";
 
   // The choices on screen may already be there when the session starts waiting.
@@ -257,23 +286,79 @@ function SessionScreen({ id }: { id: SessionId }) {
     setChoices(waiting && t ? promptChoices(t) : []);
   }, [id, waiting]);
 
+  // Pictures not sent are let go with the screen.
+  const picturesRef = useRef(pictures);
+  picturesRef.current = pictures;
+  useEffect(() => () => picturesRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
+
   if (!info) return null;
   const exited = info.status === "exited";
+  const chat = view === "chat" && info.agent === "claude";
+  const toast = (message: string) => useApp.setState({ toast: message });
 
-  const submit = () => {
-    if (text) {
-      send(id, text);
-      // Apart, so the agent takes Enter as "send" and not as part of a paste.
-      window.setTimeout(() => send(id, "\r"), 40);
-    } else {
-      send(id, "\r");
+  const addPictures = (files: File[]) => {
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) {
+        toast("Only pictures can be sent");
+        continue;
+      }
+      const key = ++pictureKey;
+      const update = (change: Partial<Picture>) =>
+        setPictures((ps) => ps.map((p) => (p.key === key ? { ...p, ...change } : p)));
+      setPictures((ps) => [...ps, { key, url: URL.createObjectURL(file), status: "sending" }]);
+      preparePicture(file, file.name || "picture")
+        .then(({ name, data }) => uploadPicture(name, data))
+        .then((path) => update({ status: "ready", path }))
+        .catch((e) => update({ status: "error", error: String(e).replace(/^Error: /, "") }));
     }
+  };
+
+  const removePicture = (key: number) =>
+    setPictures((ps) => {
+      const gone = ps.find((p) => p.key === key);
+      if (gone) URL.revokeObjectURL(gone.url);
+      return ps.filter((p) => p.key !== key);
+    });
+
+  const uploading = pictures.some((p) => p.status === "sending");
+
+  const submit = async () => {
+    if (uploading || sending) return;
+    const ready = pictures.filter((p) => p.status === "ready" && p.path);
+    const message = text;
     setText("");
+    setSending(true);
+    try {
+      if (message) {
+        send(id, ready.length > 0 && !message.endsWith(" ") ? `${message} ` : message);
+        // Apart, so the agent takes Enter as "send" and not as part of a paste.
+        await wait(40);
+      }
+      // Then each picture as a paste of its path (claude shows it as [Image #1]),
+      // a moment apart so the agent has read one before the next comes.
+      const bracketed = terminals.get(id)?.modes.bracketedPasteMode ?? false;
+      for (const p of ready) {
+        send(id, asPaste(pictureReference(info, p.path!), bracketed));
+        await wait(350);
+      }
+      if (ready.length > 0) {
+        pictures.forEach((p) => URL.revokeObjectURL(p.url));
+        setPictures([]);
+      }
+      send(id, "\r");
+    } finally {
+      setSending(false);
+    }
   };
 
   const toggleFit = () => {
     localStorage.setItem(FIT_KEY, fitWidth ? "0" : "1");
     setFitWidth(!fitWidth);
+  };
+
+  const switchView = () => {
+    const next: PhoneView = chat ? "terminal" : "chat";
+    setView(next);
   };
 
   const fitToScreen = () => {
@@ -284,14 +369,18 @@ function SessionScreen({ id }: { id: SessionId }) {
     const ratio = cell / (t.options.fontSize ?? READABLE_FONT) || 0.6;
     const cols = Math.max(30, Math.floor((el.clientWidth - 8) / (READABLE_FONT * ratio)));
     const rows = Math.max(10, Math.floor(el.clientHeight / (READABLE_FONT * 1.15 * 1.02)));
-    request({ method: "resize", params: { session: id, cols, rows } }).catch((e) =>
-      useApp.setState({ toast: String(e) }),
-    );
+    request({ method: "resize", params: { session: id, cols, rows } }).catch((e) => toast(String(e)));
   };
 
   const menu = (e: React.MouseEvent) =>
     openContextMenu(e, [
-      { label: "Fit the session to this screen", hint: "the computer gets it back on focus", run: fitToScreen },
+      { label: "Files and changes", run: () => setLayer("files") },
+      ...(chat
+        ? []
+        : [
+            { label: "Select text", hint: "to copy it", run: () => setLayer("text") },
+            { label: "Fit the session to this screen", hint: "the computer gets it back on focus", run: fitToScreen },
+          ]),
       { label: "Activity", run: () => useApp.setState({ historyFor: id }) },
       exited
         ? { label: "Close", run: () => closeSession(id) }
@@ -310,14 +399,26 @@ function SessionScreen({ id }: { id: SessionId }) {
           </span>
           <span className={`m-head-state ${info.status}`}>{stateLine(info, now)}</span>
         </div>
-        <button
-          className="m-icon"
-          aria-label={fitWidth ? "Larger text" : "Whole width"}
-          title={fitWidth ? "Larger text (scrolls sideways)" : "Show the whole width"}
-          onClick={toggleFit}
-        >
-          {fitWidth ? <ZoomIn size={19} /> : <ZoomOut size={19} />}
-        </button>
+        {info.agent === "claude" && (
+          <button
+            className="m-icon"
+            aria-label={chat ? "Show the terminal" : "Show the conversation"}
+            title={chat ? "Show the terminal" : "Show the conversation"}
+            onClick={switchView}
+          >
+            {chat ? <SquareTerminal size={19} /> : <MessagesSquare size={19} />}
+          </button>
+        )}
+        {!chat && (
+          <button
+            className="m-icon"
+            aria-label={fitWidth ? "Larger text" : "Whole width"}
+            title={fitWidth ? "Larger text (scrolls sideways)" : "Show the whole width"}
+            onClick={toggleFit}
+          >
+            {fitWidth ? <ZoomIn size={19} /> : <ZoomOut size={19} />}
+          </button>
+        )}
         <button className="m-icon" aria-label="Menu" onClick={menu}>
           <MoreVertical size={20} />
         </button>
@@ -335,14 +436,17 @@ function SessionScreen({ id }: { id: SessionId }) {
         </div>
       )}
 
+      {chat && <MobileChat id={id} />}
       <MobileTerminal
         id={id}
         fitWidth={fitWidth}
+        hidden={chat}
         onScreen={(t) => setChoices(useApp.getState().sessions[id]?.status === "waiting" ? promptChoices(t) : [])}
       />
 
       {!exited && (
         <div className="m-controls">
+          {waiting && chat && info.detail && choices.length === 0 && <div className="m-waiting">{info.detail}</div>}
           {waiting && choices.length > 0 && (
             <div className="m-choices">
               {choices.map((c) => (
@@ -366,29 +470,126 @@ function SessionScreen({ id }: { id: SessionId }) {
               </button>
             ))}
           </div>
+          {pictures.length > 0 && (
+            <div className="m-pictures">
+              {pictures.map((p) => (
+                <div key={p.key} className={`m-picture ${p.status}`} title={p.error}>
+                  <img src={p.url} alt="" />
+                  {p.status === "sending" && <LoaderCircle size={18} className="spin" />}
+                  {p.status === "error" && <span className="m-picture-error">Not sent</span>}
+                  <button aria-label="Remove the picture" onClick={() => removePicture(p.key)}>
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <form
             className="m-input"
             onSubmit={(e) => {
               e.preventDefault();
-              submit();
+              void submit();
             }}
           >
+            <button
+              type="button"
+              className="m-attach"
+              aria-label="Add a picture"
+              title="Add a picture"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => picker.current?.click()}
+            >
+              <ImagePlus size={19} />
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => {
+                addPictures([...(e.target.files ?? [])]);
+                e.target.value = "";
+              }}
+            />
             <input
               ref={input}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onPaste={(e) => {
+                const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                if (files.length > 0) {
+                  e.preventDefault();
+                  addPictures(files);
+                }
+              }}
               placeholder={info.agent === "custom" ? "Command" : `Message ${AGENT_LABEL[info.agent]}`}
               enterKeyHint="send"
               autoCapitalize="off"
               autoComplete="off"
               spellCheck={false}
             />
-            <button className="primary" type="submit" aria-label="Send" onPointerDown={(e) => e.preventDefault()}>
+            <button
+              className="primary"
+              type="submit"
+              aria-label="Send"
+              disabled={uploading || sending}
+              title={uploading ? "Sending the pictures…" : undefined}
+              onPointerDown={(e) => e.preventDefault()}
+            >
               <SendHorizontal size={18} />
             </button>
           </form>
         </div>
       )}
+
+      {layer === "files" && (
+        <MobileFiles
+          info={info}
+          onClose={() => setLayer(null)}
+          onMention={(mention) => setText((t) => (t && !t.endsWith(" ") ? `${t} ` : t) + mention)}
+        />
+      )}
+      {layer === "text" && <SelectText id={id} onClose={() => setLayer(null)} />}
+    </div>
+  );
+}
+
+/** The terminal's text in a plain page, where the phone's own selection works. */
+function SelectText({ id, onClose }: { id: SessionId; onClose: () => void }) {
+  const close = useBackLayer("text", onClose);
+  const [text] = useState(() => {
+    const t = terminals.get(id);
+    return t ? terminalText(t) : "";
+  });
+  const page = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    const el = page.current?.parentElement;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, []);
+  const copyAll = () =>
+    copyText(text)
+      .then(() => useApp.setState({ toast: "Copied" }))
+      .catch((e) => useApp.setState({ toast: String(e) }));
+  return (
+    <div className="m-app m-layer">
+      <header className="m-header">
+        <button className="m-icon" aria-label="Back" onClick={close}>
+          <ChevronLeft size={22} />
+        </button>
+        <div className="m-head-text">
+          <span className="m-head-name">Select text</span>
+          <span className="m-head-state">Touch and hold to select</span>
+        </div>
+        <button className="m-icon" aria-label="Copy all" title="Copy all" onClick={copyAll}>
+          <Copy size={18} />
+        </button>
+      </header>
+      <main className="m-code-scroll">
+        <pre className="m-select-text" ref={page}>
+          {text}
+        </pre>
+      </main>
     </div>
   );
 }

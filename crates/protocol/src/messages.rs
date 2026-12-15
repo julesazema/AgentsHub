@@ -484,6 +484,77 @@ pub enum Request {
         #[serde(default)]
         subscription: Option<String>,
     },
+    /// Keep a picture sent from a device (a phone's photo), so an agent can read it.
+    /// `data` is base64; replies with where it was saved.
+    Upload {
+        #[serde(default)]
+        name: String,
+        data: String,
+    },
+    /// A file's text, for reading it on a phone (at most `FILE_READ_MAX` bytes).
+    ReadFile {
+        path: PathBuf,
+    },
+    /// The uncommitted changes of one file as a unified diff (against `HEAD`;
+    /// an untracked file shows whole).
+    GitDiff {
+        path: PathBuf,
+    },
+    /// A claude session's conversation, from claude's transcript. `from: None`
+    /// reads its latest part; `from: Some(next)` continues after an earlier reply.
+    Transcript {
+        session: SessionId,
+        #[serde(default)]
+        from: Option<u64>,
+    },
+}
+
+/// The most a `ReadFile` reply carries.
+pub const FILE_READ_MAX: u64 = 1024 * 1024;
+
+/// One entry of a conversation, as `Request::Transcript` sends it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatItem {
+    /// Stable across reads (claude's message id and the part's index).
+    pub id: String,
+    /// When it was written (RFC 3339), if the transcript says.
+    #[serde(default)]
+    pub at: Option<String>,
+    #[serde(flatten)]
+    pub body: ChatBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ChatBody {
+    /// What the user typed; `images` pictures came with it.
+    User {
+        text: String,
+        #[serde(default)]
+        images: u32,
+    },
+    /// The agent's answer (Markdown).
+    Assistant { text: String },
+    /// A tool the agent used. `summary`: `Bash: npm test`; `detail`: the command,
+    /// or the change as `-`/`+` lines when `diff` is set.
+    Tool {
+        tool_id: String,
+        name: String,
+        summary: String,
+        #[serde(default)]
+        detail: Option<String>,
+        #[serde(default)]
+        diff: bool,
+    },
+    /// What a tool returned (cut when long).
+    ToolResult {
+        tool_id: String,
+        text: String,
+        #[serde(default)]
+        error: bool,
+    },
+    /// Something that happened to the conversation (interrupted, compacted…).
+    Notice { text: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -597,6 +668,21 @@ pub enum Reply {
     Remote { remote: RemoteStatus },
     /// Base64url, uncompressed P-256 point.
     PushKey { key: String },
+    Uploaded { path: PathBuf },
+    /// `text: None`: not text (binary). `truncated`: only the first `FILE_READ_MAX` bytes.
+    File { text: Option<String>, size: u64, truncated: bool },
+    Diff { diff: String, truncated: bool },
+    /// `reset`: replace what you have (first read, or the transcript changed);
+    /// else `items` follow the earlier ones. `next`: pass it as `from` to continue.
+    /// `earlier`: older entries were left out. `conversation`: claude's id, `None`
+    /// until claude has written its transcript.
+    Transcript {
+        conversation: Option<String>,
+        items: Vec<ChatItem>,
+        next: u64,
+        reset: bool,
+        earlier: bool,
+    },
     Error { message: String },
 }
 

@@ -1,8 +1,19 @@
-import { AppWindow, Bell, Gauge, Palette, Plug, RefreshCw, Smartphone, SquareTerminal, type LucideIcon } from "lucide-react";
+import {
+  AppWindow,
+  Bell,
+  Gauge,
+  MessagesSquare,
+  Palette,
+  Plug,
+  RefreshCw,
+  Smartphone,
+  SquareTerminal,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { agyHooks, getSettings, setSettings, shellSetting, usage } from "../daemon";
 import { AGENT_LABEL, type AgentKind, type AppSettings, type ShellSetting } from "../protocol";
-import { IS_DESKTOP } from "../platform";
+import { IS_DESKTOP, phoneView, setPhoneView, type PhoneView } from "../platform";
 import { useApp } from "../store";
 import { checkForUpdate, offerUpdate } from "../updates";
 import { Modal } from "./Modal";
@@ -12,6 +23,7 @@ import { SelectionStylePicker, TabStylePicker, ThemePicker } from "./ThemePicker
 
 const ALL_SECTIONS = [
   { id: "appearance", name: "Appearance", icon: Palette },
+  { id: "phone", name: "Sessions", icon: MessagesSquare },
   { id: "notifications", name: "Notifications", icon: Bell },
   { id: "files", name: IS_DESKTOP ? "Files & shell" : "Shell", icon: SquareTerminal },
   { id: "window", name: "Window", icon: AppWindow },
@@ -22,10 +34,50 @@ const ALL_SECTIONS = [
 ] as const satisfies readonly { id: string; name: string; icon: LucideIcon }[];
 type SectionId = (typeof ALL_SECTIONS)[number]["id"];
 /** In a browser, only what applies there: the rest is about the desktop app. */
-const SECTIONS = ALL_SECTIONS.filter((x) => IS_DESKTOP || ["appearance", "files", "usage"].includes(x.id));
+const SECTIONS = ALL_SECTIONS.filter((x) =>
+  IS_DESKTOP ? x.id !== "phone" : ["appearance", "phone", "files", "usage"].includes(x.id),
+);
 
 // Reopening Settings shows the section last looked at.
 let lastSection: SectionId = "appearance";
+
+/** On this device (a phone or a browser): Claude sessions as a terminal or a conversation. */
+function PhoneViewPicker() {
+  const [view, setView] = useState<PhoneView>(phoneView);
+  const choose = (v: PhoneView) => {
+    setPhoneView(v);
+    setView(v);
+  };
+  return (
+    <Group
+      title="Claude sessions open as"
+      note="On this device only. A session's header switches between the two at any time; other agents always show their terminal."
+    >
+      <div className="settings-item stacked">
+        <div className="segmented" role="radiogroup" aria-label="Claude sessions open as">
+          {(
+            [
+              ["chat", "Conversation"],
+              ["terminal", "Terminal"],
+            ] as const
+          ).map(([v, label]) => (
+            <button key={v} type="button" role="radio" aria-checked={view === v} className={view === v ? "selected" : ""} onClick={() => choose(v)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <ItemText
+          label={view === "chat" ? "Conversation" : "Terminal"}
+          hint={
+            view === "chat"
+              ? "Your messages and Claude's answers, easy to read on a small screen; the tools it used open with a tap."
+              : "The session's own screen, exactly as on the computer."
+          }
+        />
+      </div>
+    </Group>
+  );
+}
 
 /** The shell of shell sessions, kept by the daemon (so `ahub new shell` uses it too). */
 function ShellPicker() {
@@ -203,6 +255,8 @@ export function Settings() {
             </div>
           </>
         );
+      case "phone":
+        return <PhoneViewPicker />;
       case "notifications":
         return (
           <Group note="Not shown for the tab you are looking at. Click a notification to open its session.">

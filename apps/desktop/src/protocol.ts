@@ -167,7 +167,21 @@ export type Request =
   | { method: "shell"; params: { set: string | null } }
   | { method: "remote"; params: RemoteAction }
   | { method: "push_key" }
-  | { method: "push_subscribe"; params: { subscription: string | null } };
+  | { method: "push_subscribe"; params: { subscription: string | null } }
+  | { method: "upload"; params: { name: string; data: string } }
+  | { method: "read_file"; params: { path: string } }
+  | { method: "git_diff"; params: { path: string } }
+  | { method: "transcript"; params: { session: SessionId; from?: number | null } };
+
+/** One entry of a conversation (see `Request::Transcript`). */
+export type ChatBody =
+  | { kind: "user"; text: string; images: number }
+  | { kind: "assistant"; text: string }
+  | { kind: "tool"; tool_id: string; name: string; summary: string; detail: string | null; diff: boolean }
+  | { kind: "tool_result"; tool_id: string; text: string; error: boolean }
+  | { kind: "notice"; text: string };
+
+export type ChatItem = { id: string; at: string | null } & ChatBody;
 
 /** Remote access (phone, other computers): a change, or just `status`. */
 export type RemoteAction =
@@ -228,6 +242,17 @@ export type Reply =
   | { kind: "shell"; chosen: string | null; login: string; available: string[] }
   | { kind: "remote"; remote: RemoteStatus }
   | { kind: "push_key"; key: string }
+  | { kind: "uploaded"; path: string }
+  | { kind: "file"; text: string | null; size: number; truncated: boolean }
+  | { kind: "diff"; diff: string; truncated: boolean }
+  | {
+      kind: "transcript";
+      conversation: string | null;
+      items: ChatItem[];
+      next: number;
+      reset: boolean;
+      earlier: boolean;
+    }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =

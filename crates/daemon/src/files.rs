@@ -1,11 +1,11 @@
-//! What the files panel shows: a folder's entries and the repository's uncommitted
-//! changes. Read-only.
+//! What the files panel shows: a folder's entries, the repository's uncommitted
+//! changes, a file's text and its diff. Read-only.
 
 use crate::worktrees::git;
-use agentshub_protocol::{DirEntry, FileChange};
+use agentshub_protocol::{DirEntry, FileChange, FILE_READ_MAX};
 use anyhow::{Context, Result};
 use std::{
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::Stdio,
 };
@@ -14,6 +14,8 @@ use std::{
 const MAX_ENTRIES: usize = 2000;
 /// Changes sent for one repository (a big untracked folder can list thousands).
 const MAX_CHANGES: usize = 3000;
+/// The longest diff sent.
+const MAX_DIFF: usize = 2 * 1024 * 1024;
 
 /// `path`'s entries without `.git`, folders first, then by name (case-insensitive).
 /// Returns whether the list was cut.
@@ -100,6 +102,60 @@ pub fn git_changes(path: &Path) -> Result<(Option<PathBuf>, Vec<FileChange>)> {
     Ok((Some(root), changes))
 }
 
+/// A file's text: `None` if it isn't text. Only the first `FILE_READ_MAX` bytes are
+/// read (`truncated` says so). Returns the size too.
+pub fn read_file(path: &Path) -> Result<(Option<String>, u64, bool)> {
+    let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let meta = file.metadata()?;
+    anyhow::ensure!(meta.is_file(), "{} is not a file", path.display());
+    let size = meta.len();
+    let mut bytes = Vec::new();
+    file.take(FILE_READ_MAX).read_to_end(&mut bytes)?;
+    let truncated = size > bytes.len() as u64;
+    if bytes[..bytes.len().min(8192)].contains(&0) {
+        return Ok((None, size, truncated));
+    }
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(e) => {
+            // Cut in the middle of a character, or not UTF-8 at all.
+            let valid = e.utf8_error().valid_up_to();
+            if !truncated || valid + 4 < e.as_bytes().len() {
+                return Ok((None, size, truncated));
+            }
+            let mut bytes = e.into_bytes();
+            bytes.truncate(valid);
+            String::from_utf8(bytes).expect("checked")
+        }
+    };
+    Ok((Some(text), size, truncated))
+}
+
+/// The uncommitted changes of `path` (a file) as a unified diff against `HEAD`,
+/// staged and not; an untracked file shows as all added. Empty when unchanged.
+pub fn file_diff(path: &Path) -> Result<(String, bool)> {
+    let dir = path.parent().context("no folder")?;
+    let name = path.file_name().context("no file name")?;
+    let tracked = git(dir).args(["ls-files", "--error-unmatch", "--"]).arg(name).stdout(Stdio::null()).stderr(Stdio::null()).status().context("running git")?.success();
+    let out = if tracked {
+        // Without any commit yet, against the empty tree.
+        let has_head = git(dir).args(["rev-parse", "--verify", "-q", "HEAD"]).stdout(Stdio::null()).status()?.success();
+        let base = if has_head { "HEAD" } else { "4b825dc642cb6eb9a060e54bf8d69288fbee4904" };
+        git(dir).args(["diff", "--no-color", "--no-ext-diff", base, "--"]).arg(name).output()
+    } else {
+        anyhow::ensure!(path.is_file(), "{} is not a file", path.display());
+        // `--no-index` exits with 1 when the files differ.
+        git(dir).args(["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null"]).arg(name).output()
+    }
+    .context("running git diff")?;
+    if !(out.status.success() || out.status.code() == Some(1) && !out.stdout.is_empty()) {
+        anyhow::bail!("git diff: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    let truncated = out.stdout.len() > MAX_DIFF;
+    let text = String::from_utf8_lossy(&out.stdout[..out.stdout.len().min(MAX_DIFF)]).into_owned();
+    Ok((text, truncated))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,5 +226,47 @@ mod tests {
                 ("??", root.join("sub/new/with space.txt")),
             ]
         );
+    }
+
+    #[test]
+    fn reads_text_and_spots_binary_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = dir.path().join("a.txt");
+        std::fs::write(&text, "héllo\n").unwrap();
+        assert_eq!(read_file(&text).unwrap(), (Some("héllo\n".into()), 7, false));
+        let bin = dir.path().join("b.bin");
+        std::fs::write(&bin, b"PK\x03\x04\x00\x00").unwrap();
+        assert_eq!(read_file(&bin).unwrap(), (None, 6, false));
+        // A big file is cut, even in the middle of a character.
+        let big = dir.path().join("big.txt");
+        let mut content = "a".repeat(FILE_READ_MAX as usize - 1);
+        content.push('é');
+        std::fs::write(&big, &content).unwrap();
+        let (got, size, truncated) = read_file(&big).unwrap();
+        assert_eq!((got.unwrap().len() as u64, size, truncated), (FILE_READ_MAX - 1, FILE_READ_MAX + 1, true));
+        assert!(read_file(dir.path()).is_err());
+    }
+
+    #[test]
+    fn diffs_changed_new_and_unchanged_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        sh(
+            &root,
+            "git init -q -b main && git config user.name T && git config user.email t@example.com \
+             && git config commit.gpgsign false && mkdir sub && printf 'one\\ntwo\\n' > sub/a.txt && echo same > b.txt \
+             && git add -A && git commit -qm init && printf 'one\\nthree\\n' > sub/a.txt && echo new > 'c d.txt'",
+        );
+        let (diff, truncated) = file_diff(&root.join("sub/a.txt")).unwrap();
+        assert!(!truncated);
+        assert!(diff.contains("-two\n+three\n"), "{diff}");
+        let (diff, _) = file_diff(&root.join("c d.txt")).unwrap();
+        assert!(diff.contains("new file mode") && diff.contains("+new\n"), "{diff}");
+        assert_eq!(file_diff(&root.join("b.txt")).unwrap().0, "");
+
+        // Before the first commit: everything staged shows as added.
+        let fresh = tempfile::tempdir().unwrap();
+        sh(fresh.path(), "git init -q -b main && echo x > f.txt && git add f.txt");
+        assert!(file_diff(&fresh.path().join("f.txt")).unwrap().0.contains("+x\n"));
     }
 }

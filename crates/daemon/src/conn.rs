@@ -1,9 +1,12 @@
 //! One task per connected client.
 
-use crate::{conversations, files, hub::Hub, integrations, profiles, recent, session::Session, shell, status, worktrees};
+use crate::{
+    conversations, files, hub::Hub, integrations, profiles, recent, session::Session, shell, status, transcript,
+    uploads, worktrees,
+};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
-    ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, SessionStatus, PROTOCOL_VERSION,
+    AgentKind, ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, SessionStatus, PROTOCOL_VERSION,
 };
 use anyhow::{bail, Context, Result};
 use bytes::{Bytes, BytesMut};
@@ -207,7 +210,11 @@ fn is_slow(request: &Request) -> bool {
         | Request::ListDir { .. }
         | Request::GitChanges { .. }
         | Request::Usage
-        | Request::Remote { .. } => true,
+        | Request::Remote { .. }
+        | Request::Upload { .. }
+        | Request::ReadFile { .. }
+        | Request::GitDiff { .. }
+        | Request::Transcript { .. } => true,
         _ => false,
     }
 }
@@ -292,6 +299,33 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
         Request::Remote { action } => Reply::Remote { remote: crate::remote::Remote::action(hub, action)? },
         Request::PushKey => Reply::PushKey { key: hub.remote.push_key()? },
         Request::PushSubscribe { .. } => anyhow::bail!("only from a paired device"),
+        Request::Upload { name, data } => Reply::Uploaded { path: uploads::save(&hub.cfg.state_dir, &name, &data)? },
+        Request::ReadFile { path } => {
+            let (text, size, truncated) = files::read_file(&path)?;
+            Reply::File { text, size, truncated }
+        }
+        Request::GitDiff { path } => {
+            let (diff, truncated) = files::file_diff(&path)?;
+            Reply::Diff { diff, truncated }
+        }
+        Request::Transcript { session, from } => {
+            let info = hub.get(session)?.info();
+            anyhow::ensure!(info.agent == AgentKind::Claude, "only claude sessions have a conversation view");
+            let found = info.agent_session_id.as_deref().and_then(|id| transcript::find(&hub.cfg, id));
+            match found {
+                None => Reply::Transcript { conversation: None, items: Vec::new(), next: 0, reset: true, earlier: false },
+                Some(path) => {
+                    let chunk = transcript::read(&path, from, info.cwd.to_str())?;
+                    Reply::Transcript {
+                        conversation: info.agent_session_id,
+                        items: chunk.items,
+                        next: chunk.next,
+                        reset: chunk.reset,
+                        earlier: chunk.earlier,
+                    }
+                }
+            }
+        }
         Request::Shutdown => {
             tracing::info!("shutdown requested by a client");
             // Leave time for the reply to go out.
