@@ -1518,11 +1518,35 @@ button svg {
   width: 1px;
   background: var(--border-strong);
 }
-.session-row.selected::before {
-  left: 5px;
+/* The accent at the session in view: one bar (Sidebar.tsx SelectionMark) sliding from row to row. */
+.sidebar-scroll {
+  position: relative;
+}
+.selection-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
   width: 3px;
   border-radius: 2px;
   background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.22s cubic-bezier(0.3, 0.7, 0.2, 1),
+    height 0.22s cubic-bezier(0.3, 0.7, 0.2, 1),
+    opacity 0.15s ease;
+}
+.selection-mark.shown {
+  opacity: 1;
+}
+.selection-mark.no-slide {
+  transition: opacity 0.15s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .selection-mark {
+    transition: none;
+  }
 }
 .session-row .status-dot {
   margin-top: 5px;

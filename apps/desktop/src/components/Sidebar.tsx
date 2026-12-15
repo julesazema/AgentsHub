@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ChevronRight,
   ExternalLink,
@@ -57,6 +57,7 @@ export function Sidebar() {
   const epoch = useApp((s) => s.epoch);
   const collapsed = useApp((s) => s.collapsedProjects);
   const [recent, setRecent] = useState<RecentDir[]>([]);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const projectOrder = useApp((s) => s.projectOrder);
   const groups = byProject(tabs, sessions, projectOrder);
   // Dragging a project: which one, and the one it would go before (null: the end).
@@ -113,7 +114,8 @@ export function Sidebar() {
         </button>
       </nav>
 
-      <div className="sidebar-scroll">
+      <div className="sidebar-scroll" ref={scrollRef}>
+        <SelectionMark container={scrollRef} />
         {groups.length > 0 && <div className="sidebar-section">Projects</div>}
         <div
           className={`project-list${marker === null ? " drop-end" : ""}`}
@@ -243,6 +245,45 @@ export function Sidebar() {
       </div>
     </aside>
   );
+}
+
+/**
+ * The accented mark of the session in view: one bar that slides to the session
+ * selected (along the tree guide), rather than one drawn on each row.
+ */
+function SelectionMark({ container }: { container: React.RefObject<HTMLDivElement | null> }) {
+  const mark = useRef<HTMLDivElement>(null);
+  // Rendered again when the session in view changes (the sidebar itself isn't).
+  useApp((s) => (s.home ? null : s.active));
+  useApp((s) => s.collapsedProjects);
+  // Re-placed after every render of the sidebar (sessions come, go, fold, change height).
+  useLayoutEffect(() => {
+    const box = container.current;
+    const el = mark.current;
+    if (!box || !el) return;
+    const place = () => {
+      const row = box.querySelector<HTMLElement>(".session-row.selected");
+      if (!row) {
+        el.classList.remove("shown");
+        return;
+      }
+      const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      const left = row.getBoundingClientRect().left - box.getBoundingClientRect().left + 5;
+      // Appearing (from Home, or a folded project): in place at once, then fading in.
+      const slide = el.classList.contains("shown");
+      el.classList.toggle("no-slide", !slide);
+      el.style.transform = `translate(${left}px, ${top}px)`;
+      el.style.height = `${row.offsetHeight}px`;
+      if (!slide) void el.offsetHeight; // apply the position before the transition comes back
+      el.classList.remove("no-slide");
+      el.classList.add("shown");
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    for (const child of box.children) observer.observe(child);
+    return () => observer.disconnect();
+  });
+  return <div ref={mark} className="selection-mark" aria-hidden />;
 }
 
 /** A folded project's sessions, as dots (so one that needs you still shows). */
