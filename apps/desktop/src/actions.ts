@@ -280,10 +280,57 @@ export function openContextMenu(e: { clientX: number; clientY: number; preventDe
   useApp.setState({ contextMenu: { x: e.clientX, y: e.clientY, items } });
 }
 
+/**
+ * Nothing is lost by closing it without asking: it has stopped, or an agent sits
+ * at its prompt (its conversation resumes). Shells always ask: a quiet one may
+ * still be running something.
+ */
+function closesQuietly(info: SessionInfo): boolean {
+  return info.status === "exited" || (info.status === "idle" && info.agent !== "custom");
+}
+
+/** Closing these would leave a worktree without sessions (which then asks what to do with it). */
+function orphansWorktree(infos: SessionInfo[]): boolean {
+  const ids = infos.map((i) => i.id);
+  return infos.some((i) => i.worktree && !worktreeStillUsed(i.worktree.path, ids));
+}
+
+/** Closes sessions without asking, with a moment to reopen them where they were. */
+function closeWithUndo(infos: SessionInfo[]) {
+  const s = useApp.getState();
+  const tab = findTab(s.tabs, infos[0].id);
+  const index = tab ? s.tabs.indexOf(tab) : undefined;
+  stopSessions(infos);
+  useApp.setState({
+    toast: {
+      text: infos.length === 1 ? `Closed “${infos[0].name}”` : `Closed ${infos.length} sessions`,
+      action: { label: "Reopen", run: () => void reopenSessions(infos, index) },
+    },
+  });
+}
+
+/** Starts closed sessions again (resuming their conversations), back in one tab at `index`. */
+async function reopenSessions(infos: SessionInfo[], index?: number) {
+  let first: SessionId | null = null;
+  for (const info of infos) {
+    const spec: LaunchSpec = { ...info.spec, name: info.name, resume: info.agent_session_id ?? null };
+    try {
+      const fresh = await launch(spec, first ? { kind: "split", target: first, side: "right" } : { kind: "tab", index });
+      first ??= fresh.id;
+    } catch (e) {
+      showToast(`Could not reopen “${info.name}”: ${String(e).replace(/^Error: /, "")}`);
+    }
+  }
+}
+
 export function closeSession(id: SessionId | null = activeId()) {
   if (!id) return;
   const info = useApp.getState().sessions[id];
   if (!info) return;
+  if (closesQuietly(info) && !orphansWorktree([info])) {
+    closeWithUndo([info]);
+    return;
+  }
   if (info.status === "exited") {
     stopSessions([info]);
     return;
@@ -306,6 +353,10 @@ export function closeTab(tabId: string) {
   const infos = leaves(tab.root).flatMap((id) => (s.sessions[id] ? [s.sessions[id]] : []));
   if (infos.length === 1) {
     closeSession(infos[0].id);
+    return;
+  }
+  if (infos.every(closesQuietly) && !orphansWorktree(infos)) {
+    closeWithUndo(infos);
     return;
   }
   const running = infos.filter((i) => i.status !== "exited");
@@ -404,12 +455,9 @@ export async function resumeConversation(c: Conversation): Promise<void> {
   useApp.setState({ conversationsOpen: false });
 }
 
-let toastTimer: number | undefined;
 /** A short message at the bottom of the window. */
 export function showToast(message: string) {
   useApp.setState({ toast: message });
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => useApp.setState({ toast: null }), 4000);
 }
 
 /** Shows a folder (by default the focused session's) in the file manager. */

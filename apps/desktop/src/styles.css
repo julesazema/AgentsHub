@@ -2040,6 +2040,24 @@ button svg {
   background: var(--panel-2);
   box-shadow: 0 6px 24px var(--shadow);
 }
+.toast.with-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 6px 6px 14px;
+}
+.toast-action {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.toast-action:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
 .statusbar .session-meta button.link {
   display: inline-flex;
   align-items: center;

@@ -50,6 +50,9 @@ export interface ConfirmRequest {
 }
 
 /** How the launcher opens: folder, profile, and where the new session goes. */
+/** A message, or one with a button (to undo what just happened). */
+export type Toast = string | { text: string; action: { label: string; run: () => void } };
+
 export interface LauncherPreset {
   cwd?: string;
   profile?: string | null;
@@ -72,8 +75,8 @@ interface AppState {
   /** Why usage could not be read (e.g. a daemon from before usage existed). */
   usageError: string | null;
   connectionError: string | null;
-  /** A short message shown at the bottom for a few seconds. */
-  toast: string | null;
+  /** A short message shown at the bottom for a few seconds (components/Toast.tsx). */
+  toast: Toast | null;
   /** Bumped on every (re)connection: terminals re-attach when it changes. */
   epoch: number;
   sessions: Record<SessionId, SessionInfo>;

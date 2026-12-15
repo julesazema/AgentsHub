@@ -10,6 +10,7 @@ import { useShortcuts } from "./shortcuts";
 import { overlayOpen, useApp } from "./store";
 import { focusTerminal } from "./terminals";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { Toast } from "./components/Toast";
 import { ContextMenu } from "./components/ContextMenu";
 import { Launcher } from "./components/Launcher";
 import { Palette } from "./components/Palette";
@@ -46,7 +47,6 @@ function Hub() {
   const conversationsOpen = useApp((s) => s.conversationsOpen);
   const shortcutsOpen = useApp((s) => s.shortcutsOpen);
   const historyFor = useApp((s) => s.historyFor);
-  const toast = useApp((s) => s.toast);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const showHome = useApp((s) => s.home || s.tabs.length === 0);
   const showFiles = useApp((s) => s.filesOpen && !s.home && s.tabs.length > 0 && s.active !== null);
@@ -84,7 +84,7 @@ function Hub() {
       {conversationsOpen && <Conversations />}
       {shortcutsOpen && <ShortcutsHelp />}
       {historyFor && <HistoryDialog session={historyFor} />}
-      {toast && <div className="toast">{toast}</div>}
+      <Toast />
       <ContextMenu />
       <ConfirmDialog />
     </div>

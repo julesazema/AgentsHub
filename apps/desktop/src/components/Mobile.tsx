@@ -32,6 +32,7 @@ import { terminals } from "../terminals";
 import { asPaste, pictureReference, preparePicture } from "../web/pictures";
 import { disablePush, enablePush, pushState, type PushState } from "../web/push";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { Toast } from "./Toast";
 import { ContextMenu } from "./ContextMenu";
 import { Conversations } from "./Conversations";
 import { HistoryDialog } from "./HistoryDialog";
@@ -52,7 +53,6 @@ export function MobileApp() {
   const settingsOpen = useApp((s) => s.settingsOpen);
   const conversationsOpen = useApp((s) => s.conversationsOpen);
   const historyFor = useApp((s) => s.historyFor);
-  const toast = useApp((s) => s.toast);
   const [starting, setStarting] = useState(false);
 
   // Opens on the list, whatever the desktop layout last showed in this browser.
@@ -77,7 +77,7 @@ export function MobileApp() {
       {settingsOpen && <Settings />}
       {conversationsOpen && <Conversations />}
       {historyFor && <HistoryDialog session={historyFor} />}
-      {toast && <div className="toast">{toast}</div>}
+      <Toast />
       <ContextMenu />
       <ConfirmDialog />
     </>
