@@ -570,45 +570,90 @@ button.link {
   color: var(--accent);
   font-size: 12px;
 }
-.field-label-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  color: var(--muted);
-  font-size: 12px;
-}
 .field-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
-.profile-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+/* New session: the agents, as one row of buttons. */
+.profile-pills {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
-.profile-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 8px 10px;
-  text-align: left;
+.profile-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
   background: var(--bg);
 }
-.profile-card.selected {
+.profile-pill.selected {
   border-color: var(--accent);
   background: var(--panel-2);
+  color: var(--text);
+}
+.agent-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--idle);
+}
+.agent-dot.claude {
+  background: #e07b4f;
+}
+.agent-dot.agy {
+  background: var(--accent);
+}
+.toggle-hint.inline {
+  display: inline;
+  margin-left: 4px;
+}
+/* New session: the settings most people leave alone, folded. */
+.advanced {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.advanced-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+.advanced-head:hover {
+  color: var(--text);
+}
+.advanced-head svg {
+  transition: transform 0.12s ease;
+}
+.advanced.open .advanced-head svg {
+  transform: rotate(90deg);
+}
+.advanced-changed {
+  margin-left: auto;
+  color: var(--accent);
+}
+.advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+.advanced-profiles {
+  align-self: flex-start;
+  font-size: 12px;
 }
 .profile-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
-}
-.profile-model {
-  color: var(--muted);
-  font-size: 11px;
 }
 .agent-badge {
   font-size: 10px;
@@ -991,17 +1036,6 @@ button.danger-link:disabled {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
-}
-.launcher-worktree {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.launcher-worktree .field-row select {
-  max-width: 40%;
 }
 
 /* Split panes */
