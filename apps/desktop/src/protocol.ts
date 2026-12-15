@@ -86,6 +86,8 @@ export interface SessionInfo {
   interrupted?: boolean;
   /** Files the agent wrote (from its hooks), most recent first. */
   touched_files?: string[];
+  /** The exited session this one restarted: shown in its place. */
+  restarted_from?: SessionId | null;
 }
 
 /** One entry of a folder listing. */
@@ -149,6 +151,7 @@ export type Request =
   | { method: "detach"; params: { session: SessionId } }
   | { method: "resize"; params: { session: SessionId; cols: number; rows: number } }
   | { method: "kill"; params: { session: SessionId } }
+  | { method: "restart"; params: { session: SessionId } }
   | { method: "remove"; params: { session: SessionId } }
   | { method: "rename"; params: { session: SessionId; name: string } }
   | { method: "ack"; params: { session: SessionId } }

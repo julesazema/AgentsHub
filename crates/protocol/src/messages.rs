@@ -243,6 +243,10 @@ pub struct SessionInfo {
     /// Files the agent wrote (from its hooks), most recent first, at most `TOUCHED_MAX`.
     #[serde(default)]
     pub touched_files: Vec<PathBuf>,
+    /// The exited session this one restarted (`Request::Restart`): clients show it
+    /// in that session's place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarted_from: Option<SessionId>,
 }
 
 /// Files kept in `SessionInfo::touched_files`.
@@ -391,6 +395,12 @@ pub enum Request {
         rows: u16,
     },
     Kill {
+        session: SessionId,
+    },
+    /// Start an exited session again (resuming its agent's conversation) and
+    /// forget it; the new session has `restarted_from` set. Done once: when several
+    /// clients ask, the others get an error.
+    Restart {
         session: SessionId,
     },
     /// Forget an exited session.

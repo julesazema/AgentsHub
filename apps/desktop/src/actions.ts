@@ -334,13 +334,35 @@ export function restartSession(id: SessionId) {
   const info = useApp.getState().sessions[id];
   if (!info || restarting.has(id)) return;
   restarting.add(id);
-  const spec: LaunchSpec = { ...info.spec, name: info.name, resume: info.agent_session_id ?? null };
-  launch(spec, { kind: "replace", target: id })
-    .then(() => request({ method: "remove", params: { session: id } }))
-    .catch((e) => {
-      console.error(e);
-      showToast(`Could not restart “${info.name}”: ${String(e).replace(/^Error: /, "")}`);
+  const failed = (e: unknown) => {
+    console.error(e);
+    showToast(`Could not restart “${info.name}”: ${String(e).replace(/^Error: /, "")}`);
+  };
+  // The daemon restarts it once, however many clients ask (each resumes the
+  // interrupted sessions it shows); every client then shows the new one in its place.
+  request({ method: "restart", params: { session: id } })
+    .then((reply) => {
+      if (reply.kind === "session") {
+        const fresh = reply.session;
+        const s = useApp.getState();
+        const wasActive = s.active === id;
+        useApp.setState((st) => ({ sessions: { ...st.sessions, [fresh.id]: st.sessions[fresh.id] ?? fresh } }));
+        // Placed here unless its event came first.
+        if (!findTab(useApp.getState().tabs, fresh.id)) useApp.getState().place(fresh.id, { kind: "replace", target: id });
+        if (wasActive || useApp.getState().active === fresh.id) useApp.getState().activate(fresh.id);
+        return;
+      }
+      const message = reply.kind === "error" ? reply.message : `unexpected reply ${reply.kind}`;
+      // Another client restarted it first: its new session shows up here too.
+      if (message.includes("already")) return;
+      if (!message.includes("does not support")) throw new Error(message);
+      // An older daemon: start it again from here.
+      const spec: LaunchSpec = { ...info.spec, name: info.name, resume: info.agent_session_id ?? null };
+      return launch(spec, { kind: "replace", target: id }).then(() =>
+        request({ method: "remove", params: { session: id } }),
+      );
     })
+    .catch(failed)
     .finally(() => restarting.delete(id));
 }
 const restarting = new Set<SessionId>();

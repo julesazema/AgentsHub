@@ -250,6 +250,37 @@ async fn remove_only_after_exit_and_errors_are_reported() {
 }
 
 #[tokio::test]
+async fn a_session_is_restarted_once_whoever_asks() {
+    let d = TestDaemon::start().await;
+    let (desktop, mut w) = d.connect().await;
+    let (phone, _) = d.connect().await;
+    let (browser, _) = d.connect().await;
+    let mut spec = shell(d.dir.path(), "echo run; sleep 30");
+    spec.name = Some("my shell".into());
+    let old = desktop.create(spec).await.unwrap();
+    desktop.request(Request::Kill { session: old.id }).await.unwrap();
+    w.until_info("exit", old.id, |i| i.status == SessionStatus::Exited).await;
+
+    // Three clients resume it at the same time: one new session, the others are told.
+    let restart = || Request::Restart { session: old.id };
+    let (a, b, c) = tokio::join!(desktop.request(restart()), phone.request(restart()), browser.request(restart()));
+    let replies: Vec<_> = [a, b, c].into_iter().collect();
+    let new: Vec<_> = replies.iter().filter_map(|r| match r {
+        Ok(Reply::Session { session }) => Some(session.clone()),
+        _ => None,
+    }).collect();
+    assert_eq!(new.len(), 1, "{replies:?}");
+    for err in replies.iter().filter_map(|r| r.as_ref().err()) {
+        assert!(err.to_string().contains("already"), "{err}");
+    }
+    let new = &new[0];
+    assert_eq!((new.restarted_from, new.name.as_str()), (Some(old.id), "my shell"));
+    let ids: Vec<_> = desktop.list().await.unwrap().into_iter().map(|s| s.id).collect();
+    assert_eq!(ids, [new.id], "the old one is gone, one new one runs");
+    d.stop().await;
+}
+
+#[tokio::test]
 async fn only_one_daemon_per_socket() {
     let d = TestDaemon::start().await;
     let cfg = agentshubd::Config::in_dir(d.dir.path(), "ahub".into());

@@ -4,7 +4,8 @@ use crate::{
     worktrees, Config,
 };
 use agentshub_protocol::{
-    AgentKind, Event, LaunchSpec, SessionId, SessionInfo, SessionWorktree, WorktreeAction, WorktreeInfo,
+    AgentKind, Event, LaunchSpec, SessionId, SessionInfo, SessionStatus, SessionWorktree, WorktreeAction,
+    WorktreeInfo,
 };
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use std::{
@@ -32,6 +33,8 @@ pub struct Hub {
     pub usage: Mutex<crate::usage::Tracker>,
     /// Remote access: its settings, paired devices and server.
     pub remote: crate::remote::Remote,
+    /// Sessions being restarted, so each is restarted once.
+    restarting: Mutex<std::collections::HashSet<SessionId>>,
 }
 
 impl Hub {
@@ -54,6 +57,7 @@ impl Hub {
             shutdown: tokio::sync::Notify::new(),
             usage: Default::default(),
             remote: crate::remote::Remote::load(&cfg),
+            restarting: Default::default(),
             cfg,
         })
     }
@@ -84,6 +88,29 @@ impl Hub {
     }
 
     pub fn create(&self, spec: LaunchSpec) -> Result<SessionInfo> {
+        self.create_from(spec, None)
+    }
+
+    /// Starts an exited session again in a new one, resuming its agent's
+    /// conversation, then forgets it. Several clients may ask at once (each resumes
+    /// interrupted sessions it shows): only the first one restarts it.
+    pub fn restart(&self, id: SessionId) -> Result<SessionInfo> {
+        if !self.restarting.lock().unwrap().insert(id) {
+            bail!("this session is already being restarted");
+        }
+        let result = (|| {
+            let old = self.get(id).map_err(|_| anyhow!("this session was already restarted"))?.info();
+            ensure!(old.status == SessionStatus::Exited, "this session is still running");
+            let spec = LaunchSpec { name: Some(old.name.clone()), resume: old.agent_session_id.clone(), ..old.spec.clone() };
+            let info = self.create_from(spec, Some(id))?;
+            self.remove(id)?;
+            Ok(info)
+        })();
+        self.restarting.lock().unwrap().remove(&id);
+        result
+    }
+
+    fn create_from(&self, spec: LaunchSpec, restarted_from: Option<SessionId>) -> Result<SessionInfo> {
         ensure!(spec.cols > 0 && spec.rows > 0, "terminal size must be positive");
         let cwd = spec
             .cwd
@@ -136,6 +163,7 @@ impl Hub {
                     spec: LaunchSpec { cwd: cwd.clone(), worktree: None, ..spec.clone() },
                     worktree,
                     project: Some(project),
+                    restarted_from,
                 },
                 self.events.clone(),
             )

@@ -40,6 +40,7 @@ pub struct SpawnArgs {
     pub spec: LaunchSpec,
     pub worktree: Option<agentshub_protocol::SessionWorktree>,
     pub project: Option<PathBuf>,
+    pub restarted_from: Option<SessionId>,
 }
 
 /// Timing data for heuristic status detection.
@@ -121,6 +122,7 @@ impl Session {
             last_turn_ms: None,
             interrupted: false,
             touched_files: Vec::new(),
+            restarted_from: a.restarted_from,
         };
         let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
         let (in_tx, in_rx) = std_mpsc::channel::<Bytes>();

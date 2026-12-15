@@ -238,6 +238,7 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             hub.get(session)?.kill();
             Reply::Ok
         }
+        Request::Restart { session } => Reply::Session { session: hub.restart(session)? },
         Request::Remove { session } => {
             hub.remove(session)?;
             Reply::Ok

@@ -285,11 +285,23 @@ export const useApp = create<AppState>((set, get) => ({
         break;
       case "session_updated": {
         const info = e.session;
-        set((s) => ({
-          sessions: { ...s.sessions, [info.id]: info },
-          tabs: findTab(s.tabs, info.id) ? s.tabs : [...s.tabs, newTab(info.id)],
-          active: s.active ?? info.id,
-        }));
+        set((s) => {
+          if (findTab(s.tabs, info.id)) return { sessions: { ...s.sessions, [info.id]: info } };
+          // A restart (from any client): in the old session's place.
+          const from = info.restarted_from;
+          if (from && findTab(s.tabs, from)) {
+            return {
+              sessions: { ...s.sessions, [info.id]: info },
+              tabs: placeSession(s.tabs, info.id, { kind: "replace", target: from }),
+              active: s.active === from ? info.id : s.active,
+            };
+          }
+          return {
+            sessions: { ...s.sessions, [info.id]: info },
+            tabs: [...s.tabs, newTab(info.id)],
+            active: s.active ?? info.id,
+          };
+        });
         if (info.status === "exited" && get().closing.includes(info.id)) {
           request({ method: "remove", params: { session: info.id } }).catch(() => {});
         }

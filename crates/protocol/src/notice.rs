@@ -57,6 +57,7 @@ mod tests {
 
     fn info(status: SessionStatus, attention: bool) -> SessionInfo {
         SessionInfo {
+            restarted_from: None,
             id: Uuid::nil(),
             name: "claude · x".into(),
             agent: AgentKind::Claude,
