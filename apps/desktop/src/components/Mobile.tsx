@@ -1,5 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import {
+  Bell,
   ChevronLeft,
   Copy,
   FolderGit2,
@@ -30,7 +31,7 @@ import { byProject, needsYou, stateLine } from "../sessionText";
 import { useApp, type MenuItem } from "../store";
 import { terminals } from "../terminals";
 import { asPaste, pictureReference, preparePicture } from "../web/pictures";
-import { disablePush, enablePush, pushState, type PushState } from "../web/push";
+import { disablePush, enablePush, pushState, testPush, type PushState } from "../web/push";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Toast } from "./Toast";
 import { ContextMenu } from "./ContextMenu";
@@ -84,59 +85,34 @@ export function MobileApp() {
   );
 }
 
-/** A field that brings up the on-screen keyboard. */
-function isTextField(el: Element | null): boolean {
-  if (!el) return false;
-  if (el instanceof HTMLTextAreaElement) return true;
-  if (el instanceof HTMLInputElement) return !["button", "checkbox", "radio", "file", "range", "submit"].includes(el.type);
-  return (el as HTMLElement).isContentEditable;
-}
-
 /**
- * While the keyboard is open, keeps the app over the part of the screen still
- * visible: iOS shrinks it and shifts it down the page to bring the field into
- * view, and the app follows both (`html.m-keyboard`, `--m-vtop`, `--m-vh`), else
- * its input bar would end up at the top of the screen. The rest of the time the
- * app fills the screen: in an iPhone Home Screen app, iOS reports a visible
- * height short of the screen.
+ * Keeps the app over the part of the screen that is visible. When the keyboard
+ * opens, iOS shrinks the visible area and also shifts it down the page to bring
+ * the field into view (again as you type): the app follows both (`--m-vtop`,
+ * `--m-vh`), else it would end up above the visible area, its input bar off the
+ * top of the screen. The status bar is opaque (index.html), so without the
+ * keyboard the visible area is the whole screen.
  */
 function useViewportHeight() {
   useEffect(() => {
     const vv = window.visualViewport;
     const root = document.documentElement;
     const set = () => {
-      const height = vv?.height ?? window.innerHeight;
-      const top = Math.max(0, vv?.offsetTop ?? 0);
-      const keyboard = isTextField(document.activeElement) && (root.clientHeight - height > 100 || top > 0);
-      root.classList.toggle("m-keyboard", keyboard);
-      if (keyboard) {
-        root.style.setProperty("--m-vh", `${Math.round(height)}px`);
-        root.style.setProperty("--m-vtop", `${Math.round(top)}px`);
-      } else {
-        root.style.removeProperty("--m-vh");
-        root.style.removeProperty("--m-vtop");
-        // Nothing should stay scrolled once the keyboard is gone.
-        if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
-      }
-    };
-    // Focus changes come before the keyboard has moved: look again once it has.
-    const soon = () => {
-      set();
-      window.setTimeout(set, 300);
+      root.style.setProperty("--m-vh", `${Math.round(vv?.height ?? window.innerHeight)}px`);
+      root.style.setProperty("--m-vtop", `${Math.max(0, Math.round(vv?.offsetTop ?? 0))}px`);
+      // Keyboard closed: nothing should stay scrolled.
+      if ((vv?.offsetTop ?? 0) <= 0 && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0);
     };
     set();
     vv?.addEventListener("resize", set);
     vv?.addEventListener("scroll", set);
     window.addEventListener("resize", set);
-    window.addEventListener("focusin", soon);
-    window.addEventListener("focusout", soon);
+    window.addEventListener("focusout", set);
     return () => {
       vv?.removeEventListener("resize", set);
       vv?.removeEventListener("scroll", set);
       window.removeEventListener("resize", set);
-      window.removeEventListener("focusin", soon);
-      window.removeEventListener("focusout", soon);
-      root.classList.remove("m-keyboard");
+      window.removeEventListener("focusout", set);
       root.style.removeProperty("--m-vh");
       root.style.removeProperty("--m-vtop");
     };
@@ -156,16 +132,24 @@ function ConnectionDot() {
 }
 
 /** Notifications on this device: where they stand, and the menu entry that changes it. */
-function useNotificationsItem(): MenuItem | null {
+const NUDGE_KEY = "agentshub.notificationsNudge";
+
+/** Notifications on this device: their state, and what turning them on or off does. */
+function usePush() {
   const [state, setState] = useState<PushState | null>(null);
   useEffect(() => {
     pushState()
       .then(setState)
       .catch(() => setState("unsupported"));
   }, []);
-  if (state === null || state === "unsupported") return null;
-  const toast = (text: string) => useApp.setState({ toast: text });
-  const run = () => {
+  // Long enough to read an error from the push service.
+  const toast = (text: string) => useApp.setState({ toast: { text, action: { label: "OK", run: () => {} } } });
+  const failed = (e: unknown) => toast(String(e).replace(/^Error: /, ""));
+  const test = () =>
+    testPush()
+      .then(() => useApp.setState({ toast: "Test notification sent: it should show up in a few seconds" }))
+      .catch(failed);
+  const turnOn = () => {
     if (state === "install-first") {
       useApp.setState({
         confirm: {
@@ -176,25 +160,72 @@ function useNotificationsItem(): MenuItem | null {
         },
       });
     } else if (state === "denied") {
-      toast("Notifications are blocked for this site: allow them in the browser's settings.");
-    } else if (state === "on") {
-      disablePush()
-        .then(() => (setState("off"), toast("Notifications off on this device")))
-        .catch((e) => toast(String(e).replace(/^Error: /, "")));
+      toast(
+        IOS
+          ? "Notifications are off for AgentsHub: turn them on in the iPhone's Settings → Notifications → AgentsHub."
+          : "Notifications are blocked for this site: allow them in the browser's settings.",
+      );
     } else {
       enablePush()
-        .then(() => (setState("on"), toast("Notifications on: you'll hear when a session needs you")))
+        .then(() => {
+          setState("on");
+          localStorage.setItem(NUDGE_KEY, "done");
+          return test();
+        })
         .catch((e) => {
-          toast(String(e).replace(/^Error: /, ""));
+          failed(e);
           pushState().then(setState).catch(() => {});
         });
     }
   };
-  return { label: state === "on" ? "Turn off notifications" : "Turn on notifications", run };
+  const turnOff = () =>
+    disablePush()
+      .then(() => (setState("off"), useApp.setState({ toast: "Notifications off on this device" })))
+      .catch(failed);
+  return { state, turnOn, turnOff, test };
+}
+
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+
+function notificationItems(push: ReturnType<typeof usePush>): MenuItem[] {
+  if (push.state === null || push.state === "unsupported") return [];
+  if (push.state !== "on") return [{ label: "Turn on notifications", run: push.turnOn }];
+  return [
+    { label: "Send a test notification", run: push.test },
+    { label: "Turn off notifications", run: push.turnOff },
+  ];
+}
+
+/** On the list, until notifications are on (or the user says no): what they bring, and the button. */
+function NotificationsNudge({ push }: { push: ReturnType<typeof usePush> }) {
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(NUDGE_KEY) !== null);
+  if (dismissed || push.state === null || push.state === "on" || push.state === "unsupported") return null;
+  return (
+    <div className="m-nudge">
+      <Bell size={18} />
+      <span className="m-nudge-text">
+        <span className="strong">Get notified</span>
+        <span className="muted small">when a session needs you, even with the app closed</span>
+      </span>
+      <button className="primary" onClick={push.turnOn}>
+        Turn on
+      </button>
+      <button
+        className="m-icon"
+        aria-label="Not now"
+        onClick={() => {
+          localStorage.setItem(NUDGE_KEY, "dismissed");
+          setDismissed(true);
+        }}
+      >
+        <X size={16} />
+      </button>
+    </div>
+  );
 }
 
 function ListScreen({ onNew }: { onNew: () => void }) {
-  const notifications = useNotificationsItem();
+  const push = usePush();
   const sessions = useApp((s) => s.sessions);
   const tabs = useApp((s) => s.tabs);
   const connection = useApp((s) => s.connection);
@@ -209,7 +240,7 @@ function ListScreen({ onNew }: { onNew: () => void }) {
 
   const menu = (e: React.MouseEvent) =>
     openContextMenu(e, [
-      ...(notifications ? [notifications] : []),
+      ...notificationItems(push),
       { label: "Open a conversation…", run: () => useApp.setState({ conversationsOpen: true }) },
       { label: "Settings", run: () => useApp.setState({ settingsOpen: true }) },
       { label: "Desktop layout", run: () => setLayout("desktop") },
@@ -226,6 +257,7 @@ function ListScreen({ onNew }: { onNew: () => void }) {
         </button>
       </header>
       <main className="m-list">
+        <NotificationsNudge push={push} />
         {connection !== "connected" && all.length === 0 && <p className="m-empty">Connecting to your computer…</p>}
         {connection === "connected" && all.length === 0 && (
           <p className="m-empty">No sessions running. Start one with the button below.</p>

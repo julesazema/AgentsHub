@@ -1,9 +1,12 @@
 /* The phone layout (components/Mobile.tsx). */
 
 .m-app {
-  /* The whole screen; above the keyboard while it is open (useViewportHeight). */
+  /* Over the visible part of the screen, whatever the keyboard does (useViewportHeight). */
   position: fixed;
-  inset: 0;
+  top: var(--m-vtop, 0px);
+  left: 0;
+  right: 0;
+  height: var(--m-vh, 100dvh);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -82,6 +85,31 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+/* Until notifications are on: what they bring, and the button. */
+.m-nudge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+  padding: 10px 6px 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.m-nudge > svg {
+  flex: none;
+  color: var(--accent);
+}
+.m-nudge-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.m-nudge .primary {
+  flex: none;
+  padding: 7px 14px;
 }
 .m-empty {
   margin: 40px 16px;
@@ -822,15 +850,12 @@
 }
 
 /* New session sheet */
-html.m-keyboard .m-app,
-html.m-keyboard .m-sheet-backdrop {
-  top: var(--m-vtop, 0px);
-  bottom: auto;
-  height: var(--m-vh, 100%);
-}
 .m-sheet-backdrop {
   position: fixed;
-  inset: 0;
+  top: var(--m-vtop, 0px);
+  left: 0;
+  right: 0;
+  height: var(--m-vh, 100dvh);
   z-index: 50;
   display: flex;
   align-items: flex-end;
@@ -902,11 +927,10 @@ html.m-keyboard .m-sheet-backdrop {
     padding-top: 0;
     align-items: flex-end;
   }
-  /* Above the keyboard while it is open. */
-  html.m-keyboard .modal-backdrop.modal-backdrop {
-    top: var(--m-vtop, 0px);
-    bottom: auto;
-    height: var(--m-vh, 100%);
+  /* Over the visible part of the screen, above the keyboard. */
+  .modal-backdrop.modal-backdrop {
+    inset: var(--m-vtop, 0px) 0 auto 0;
+    height: var(--m-vh, 100dvh);
   }
   /* Doubled classes: over styles.css, whichever loads last. */
   .modal-backdrop .modal {
