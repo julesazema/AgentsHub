@@ -15,6 +15,9 @@ use web_push_native::{
 const SUBJECT: &str = "https://github.com/julesazema/AgentsHub";
 /// A notification older than this is no longer worth showing.
 const TTL: Duration = Duration::from_secs(60 * 60);
+/// How long a VAPID signature is valid: Apple's push service turns long ones
+/// down (the library's default is 12 hours; one hour suits every service).
+const SIGNATURE_VALID: Duration = Duration::from_secs(60 * 60);
 
 /// A new private VAPID key, base64url.
 pub fn new_key() -> String {
@@ -43,7 +46,7 @@ pub struct Message {
     pub title: String,
     pub body: String,
     pub session: String,
-    /// waiting, finished or crashed.
+    /// waiting, finished, crashed or test.
     pub kind: &'static str,
 }
 
@@ -69,6 +72,7 @@ pub enum Sent {
 pub async fn send(http: &reqwest::Client, private: &str, subscription: &str, message: &Message) -> Result<Sent, String> {
     let key = key_pair(private)?;
     let builder: WebPushBuilder = serde_json::from_str(subscription).map_err(|e| e.to_string())?;
+    let builder = builder.with_valid_duration(SIGNATURE_VALID);
     let body = serde_json::to_vec(message).map_err(|e| e.to_string())?;
     let mut request = builder.with_vapid(&key, SUBJECT).build(body).map_err(|e| e.to_string())?;
     let headers = request.headers_mut();

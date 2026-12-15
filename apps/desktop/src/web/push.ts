@@ -58,13 +58,24 @@ function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** The service worker once active: Safari subscribes only with an active one. */
+async function activeWorker(): Promise<ServiceWorkerRegistration> {
+  const reg = await registerServiceWorker();
+  if (!reg) throw new Error("This browser cannot receive notifications.");
+  if (reg.active) return reg;
+  const ready = navigator.serviceWorker.ready;
+  const late = new Promise<never>((_, reject) =>
+    window.setTimeout(() => reject(new Error("The notification service did not start: reopen the app and try again.")), 10_000),
+  );
+  return Promise.race([ready, late]);
+}
+
 /** Asks for permission, subscribes, and gives the daemon the subscription. */
 export async function enablePush(): Promise<void> {
   // First, while the tap still counts as one (Safari asks only then).
   const permission = Notification.requestPermission();
-  const reg = await registerServiceWorker();
-  if (!reg) throw new Error("This browser cannot receive notifications.");
   if ((await permission) !== "granted") throw new Error("Notifications were not allowed.");
+  const reg = await activeWorker();
   const reply = await request({ method: "push_key" });
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "push_key") throw new Error("unexpected reply");
@@ -79,6 +90,18 @@ export async function enablePush(): Promise<void> {
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   const done = await request({ method: "push_subscribe", params: { subscription: JSON.stringify(sub.toJSON()) } });
   if (done.kind === "error") throw new Error(done.message);
+}
+
+/** Has the daemon send this device a notification now; the push service's error if it fails. */
+export async function testPush(): Promise<void> {
+  const reply = await request({ method: "push_test" });
+  if (reply.kind === "error") {
+    throw new Error(
+      reply.message.includes("does not support")
+        ? "Update AgentsHub on the computer to send a test notification."
+        : `The notification could not be sent: ${reply.message}`,
+    );
+  }
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {

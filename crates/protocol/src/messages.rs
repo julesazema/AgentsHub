@@ -499,6 +499,9 @@ pub enum Request {
         #[serde(default)]
         subscription: Option<String>,
     },
+    /// From a paired device: send it a test notification now. Answers once the
+    /// push service took it, or with the push service's error.
+    PushTest,
     /// Keep a picture sent from a device (a phone's photo), so an agent can read it.
     /// `data` is base64; replies with where it was saved.
     Upload {

@@ -153,6 +153,7 @@ export type Request =
   | { method: "kill"; params: { session: SessionId } }
   | { method: "restart"; params: { session: SessionId } }
   | { method: "running"; params: { session: SessionId } }
+  | { method: "push_test" }
   | { method: "remove"; params: { session: SessionId } }
   | { method: "rename"; params: { session: SessionId; name: string } }
   | { method: "ack"; params: { session: SessionId } }

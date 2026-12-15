@@ -177,6 +177,39 @@ impl Remote {
         (!targets.is_empty()).then_some((key, targets))
     }
 
+    /// Sends `device` a test notification, to show the user that notifications work
+    /// (or why not: the push service's answer).
+    pub async fn test_push(&self, device: &str) -> Result<()> {
+        let (key, subscription) = {
+            let inner = self.inner.lock().unwrap();
+            let Some(d) = inner.saved.devices.iter().find(|d| d.id == device) else { bail!("unknown device") };
+            let Some(subscription) = d.push.clone() else { bail!("notifications are off on this device") };
+            let Some(key) = inner.saved.push_key.clone() else { bail!("no push key: turn remote access off and on") };
+            (key, subscription)
+        };
+        let message = push::Message {
+            title: "AgentsHub".into(),
+            body: "Notifications work: you'll hear when a session needs you.".into(),
+            session: String::new(),
+            kind: "test",
+        };
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default();
+        match push::send(&http, &key, &subscription, &message).await {
+            Ok(push::Sent::Delivered) => {
+                info!(device, "test notification sent");
+                Ok(())
+            }
+            Ok(push::Sent::Gone) => {
+                self.drop_push(device, &subscription);
+                bail!("the push service no longer knows this device: turn notifications on again")
+            }
+            Err(e) => {
+                warn!(device, "test notification failed: {e}");
+                bail!("{e}")
+            }
+        }
+    }
+
     /// Forgets a subscription the push service no longer knows, unless it was replaced meanwhile.
     fn drop_push(&self, device: &str, subscription: &str) {
         let mut inner = self.inner.lock().unwrap();

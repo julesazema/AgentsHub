@@ -119,6 +119,20 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream
                         }
                     };
                     // Only this connection knows which device it is.
+                    if let Request::PushTest = request {
+                        let (hub, out, peer) = (hub.clone(), out.clone(), peer.clone());
+                        tokio::spawn(async move {
+                            let result = match &peer {
+                                Peer::Remote { id: device, .. } => match hub.remote.test_push(device).await {
+                                    Ok(()) => Reply::Ok,
+                                    Err(e) => Reply::Error { message: format!("{e:#}") },
+                                },
+                                Peer::Local => Reply::Error { message: "only from a paired device".into() },
+                            };
+                            let _ = out.send(Frame::json(&ServerMsg::Response { id, result })).await;
+                        });
+                        continue;
+                    }
                     if let Request::PushSubscribe { subscription } = request {
                         let result = match &peer {
                             Peer::Remote { id: device, .. } => match hub.remote.set_push(device, subscription) {
@@ -304,7 +318,7 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
         }
         Request::Remote { action } => Reply::Remote { remote: crate::remote::Remote::action(hub, action)? },
         Request::PushKey => Reply::PushKey { key: hub.remote.push_key()? },
-        Request::PushSubscribe { .. } => anyhow::bail!("only from a paired device"),
+        Request::PushSubscribe { .. } | Request::PushTest => anyhow::bail!("only from a paired device"),
         Request::Upload { name, data } => Reply::Uploaded { path: uploads::save(&hub.cfg.state_dir, &name, &data)? },
         Request::ReadFile { path } => {
             let (text, size, truncated) = files::read_file(&path)?;

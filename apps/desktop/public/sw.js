@@ -14,12 +14,17 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     (async () => {
-      // Already looking at AgentsHub: the page shows it.
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (windows.some((w) => w.visibilityState === "visible" && w.focused)) return;
+      // Already looking at AgentsHub: the page shows it. Except a test, which
+      // is asked for from the page, and on iOS, where a push without a
+      // notification counts against the app (too many, and Safari unsubscribes it).
+      const ios = /iPhone|iPad|iPod/.test(self.navigator.userAgent);
+      if (message.kind !== "test" && !ios) {
+        const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        if (windows.some((w) => w.visibilityState === "visible" && w.focused)) return;
+      }
       await self.registration.showNotification(message.title, {
         body: message.body,
-        tag: message.session, // one per session: the latest replaces the last
+        tag: message.session || "test", // one per session: the latest replaces the last
         renotify: true,
         icon: "/icons/icon-192.png",
         badge: "/icons/badge-96.png",
