@@ -495,6 +495,11 @@ pub enum Request {
     ReadFile {
         path: PathBuf,
     },
+    /// A picture file (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, SVG), to show it on a
+    /// phone: at most `PICTURE_READ_MAX` bytes.
+    ReadPicture {
+        path: PathBuf,
+    },
     /// The uncommitted changes of one file as a unified diff (against `HEAD`;
     /// an untracked file shows whole).
     GitDiff {
@@ -511,6 +516,8 @@ pub enum Request {
 
 /// The most a `ReadFile` reply carries.
 pub const FILE_READ_MAX: u64 = 1024 * 1024;
+/// The largest picture `ReadPicture` sends (its base64 fits in one frame).
+pub const PICTURE_READ_MAX: u64 = 10 * 1024 * 1024;
 
 /// One entry of a conversation, as `Request::Transcript` sends it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -672,6 +679,8 @@ pub enum Reply {
     /// `text: None`: not text (binary). `truncated`: only the first `FILE_READ_MAX` bytes.
     File { text: Option<String>, size: u64, truncated: bool },
     Diff { diff: String, truncated: bool },
+    /// `data`: the file's bytes in base64; `mime`: `image/png`…
+    Picture { mime: String, data: String, size: u64 },
     /// `reset`: replace what you have (first read, or the transcript changed);
     /// else `items` follow the earlier ones. `next`: pass it as `from` to continue.
     /// `earlier`: older entries were left out. `conversation`: claude's id, `None`

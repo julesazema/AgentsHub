@@ -74,7 +74,7 @@ On a phone the page is laid out for it: what needs you, then each session full s
 
 - **Pictures**: the picture button in the input bar (or pasting one) sends a photo or screenshot to the computer, shrunk on the phone first; it goes into the prompt with your message (claude shows it as `[Image #1]`). Pictures are kept a week in `~/.local/state/agentshub/uploads/`.
 - **Conversation view** for claude sessions: your messages and claude's answers, formatted, with the tools it used (a tap shows the command, the edit or the result). Switch from a session's header; Settings → Sessions chooses which one opens first.
-- **Files and changes** (session menu): the uncommitted changes, the agent's first, each as a diff, and the session's folder to read any file; **@** puts a file in your message.
+- **Files and changes** (session menu): the uncommitted changes, the agent's first, each as a diff, and the session's folder to read any file or see a picture; **@** puts a file in your message.
 - The terminal scrolls through its history with a finger; **Select text** in the session menu shows it as plain text to copy.
 
 Add it to the Home Screen to use it as an app; then **Turn on notifications** in its menu to hear when a session waits for you, finishes or fails (on iPhone, iOS 16.4 or later, from the Home Screen app only).

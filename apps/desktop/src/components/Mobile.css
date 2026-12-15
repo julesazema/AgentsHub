@@ -578,6 +578,28 @@
   flex: 1;
   min-width: 0;
 }
+.m-picture-view {
+  padding: 12px;
+}
+.m-picture-view img {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  /* A checkerboard behind transparent pictures. */
+  background: repeating-conic-gradient(#8883 0% 25%, transparent 0% 50%) 0 0 / 16px 16px;
+  cursor: zoom-in;
+}
+.m-picture-view.zoomed img {
+  max-width: none;
+  margin: 0;
+  cursor: zoom-out;
+}
+.m-picture-info {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
 .m-select-text {
   margin: 0;
   padding: 10px 12px 24px;

@@ -288,6 +288,15 @@ export async function readFile(path: string): Promise<{ text: string | null; siz
   return { text: reply.text, size: reply.size, truncated: reply.truncated };
 }
 
+/** A picture file, as a blob (to show with an object URL). */
+export async function readPicture(path: string): Promise<{ blob: Blob; size: number }> {
+  const reply = await request({ method: "read_picture", params: { path } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "picture") throw new Error("unexpected reply to read_picture");
+  const bytes = Uint8Array.from(atob(reply.data), (c) => c.charCodeAt(0));
+  return { blob: new Blob([bytes], { type: reply.mime }), size: reply.size };
+}
+
 /** A file's uncommitted changes, as a unified diff ("" when unchanged). */
 export async function gitDiff(path: string): Promise<{ diff: string; truncated: boolean }> {
   const reply = await request({ method: "git_diff", params: { path } });

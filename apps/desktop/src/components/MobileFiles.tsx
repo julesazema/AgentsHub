@@ -1,9 +1,18 @@
 // A session's files on the phone: the changes (the agent's first), the folder,
 // and one file at a time, as its diff or its text. Read-only.
 
-import { AtSign, ChevronLeft, ChevronRight, CornerLeftUp, File, Folder, RefreshCw } from "lucide-react";
+import {
+  AtSign,
+  ChevronLeft,
+  ChevronRight,
+  CornerLeftUp,
+  File,
+  FileImage,
+  Folder,
+  RefreshCw,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { gitChanges, gitDiff, listDir, readFile } from "../daemon";
+import { gitChanges, gitDiff, listDir, readFile, readPicture } from "../daemon";
 import { baseName } from "../format";
 import type { DirEntry, SessionInfo } from "../protocol";
 import { mentionFor, relativeTo } from "../terminals";
@@ -15,6 +24,15 @@ function errorText(e: unknown): string {
 
 function parent(path: string): string {
   return path.slice(0, path.lastIndexOf("/")) || "/";
+}
+
+/** Files shown as pictures (by name; the daemon checks the content). */
+export function isPicture(path: string): boolean {
+  return /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i.test(path);
+}
+
+function FileIcon({ path }: { path: string }) {
+  return isPicture(path) ? <FileImage size={15} className="muted" /> : <File size={15} className="muted" />;
 }
 
 function join(dir: string, name: string): string {
@@ -94,7 +112,7 @@ export function MobileFiles({ info, onClose, onMention }: Props) {
     const b = badge(changes?.get(path));
     return (
       <button key={path} className="m-file" onClick={() => setOpen(path)}>
-        <File size={15} className="muted" />
+        <FileIcon path={path} />
         <span className="m-file-text">
           <span className={`m-file-name${b?.kind === "deleted" ? " deleted" : ""}`}>{baseName(path)}</span>
           {where(path) && <span className="m-file-dir">{where(path)}</span>}
@@ -171,7 +189,7 @@ export function MobileFiles({ info, onClose, onMention }: Props) {
                     className={`m-file${e.ignored ? " ignored" : ""}`}
                     onClick={() => (e.dir ? setDir(path) : setOpen(path))}
                   >
-                    {e.dir ? <Folder size={15} className="m-folder-icon" /> : <File size={15} className="muted" />}
+                    {e.dir ? <Folder size={15} className="m-folder-icon" /> : <FileIcon path={path} />}
                     <span className="m-file-text">
                       <span className="m-file-name">{e.name}</span>
                     </span>
@@ -221,7 +239,9 @@ function FileView({
   onMention?: (text: string) => void;
 }) {
   const close = useBackLayer("file", onClose);
-  const [mode, setMode] = useState<"diff" | "text">(changed ? "diff" : "text");
+  const picture = isPicture(path);
+  // A picture's diff says only that its bytes changed: the picture comes first.
+  const [mode, setMode] = useState<"diff" | "text">(changed && !picture ? "diff" : "text");
   const [diff, setDiff] = useState<{ diff: string; truncated: boolean } | { error: string } | null>(null);
   const [file, setFile] = useState<{ text: string | null; size: number; truncated: boolean } | { error: string } | null>(
     null,
@@ -233,12 +253,12 @@ function FileView({
         .then(setDiff)
         .catch((e) => setDiff({ error: errorText(e) }));
     }
-    if (mode === "text" && file === null) {
+    if (mode === "text" && file === null && !picture) {
       readFile(path)
         .then(setFile)
         .catch((e) => setFile({ error: errorText(e) }));
     }
-  }, [mode, path, diff, file]);
+  }, [mode, path, diff, file, picture]);
 
   const rel = relativeTo(info.cwd, path) ?? path;
 
@@ -263,12 +283,12 @@ function FileView({
           Changes
         </button>
         <button role="tab" aria-selected={mode === "text"} className={mode === "text" ? "on" : ""} onClick={() => setMode("text")}>
-          File
+          {picture ? "Picture" : "File"}
         </button>
       </div>
       <main className="m-code-scroll">
         {mode === "diff" && <DiffBody diff={diff} />}
-        {mode === "text" && <TextBody file={file} />}
+        {mode === "text" && (picture ? <PictureBody path={path} /> : <TextBody file={file} />)}
       </main>
     </div>
   );
@@ -278,6 +298,9 @@ function DiffBody({ diff }: { diff: { diff: string; truncated: boolean } | { err
   if (diff === null) return <p className="m-empty">Reading the changes…</p>;
   if ("error" in diff) return <p className="m-empty">{diff.error}</p>;
   if (!diff.diff) return <p className="m-empty">No uncommitted changes in this file.</p>;
+  if (!diff.diff.includes("\n@@") && /^Binary files /m.test(diff.diff)) {
+    return <p className="m-empty">Not a text file: it changed, but its changes can't be shown line by line.</p>;
+  }
   return (
     <>
       <DiffLines text={diff.diff} />
@@ -333,5 +356,47 @@ function TextBody({ file }: { file: { text: string | null; size: number; truncat
         <p className="m-empty">The file is long: only its beginning is shown.</p>
       )}
     </>
+  );
+}
+
+/** A picture, fitted to the screen; a tap shows it at its own size (scrolling). */
+function PictureBody({ path }: { path: string }) {
+  const [state, setState] = useState<{ url: string; size: number } | { error: string } | null>(null);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [zoomed, setZoomed] = useState(false);
+
+  useEffect(() => {
+    let url: string | null = null;
+    let stopped = false;
+    readPicture(path)
+      .then(({ blob, size }) => {
+        if (stopped) return;
+        url = URL.createObjectURL(blob);
+        setState({ url, size });
+      })
+      .catch((e) => !stopped && setState({ error: errorText(e) }));
+    return () => {
+      stopped = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path]);
+
+  if (state === null) return <p className="m-empty">Reading the picture…</p>;
+  if ("error" in state) return <p className="m-empty">{state.error}</p>;
+  return (
+    <div className={`m-picture-view${zoomed ? " zoomed" : ""}`}>
+      <img
+        src={state.url}
+        alt={baseName(path)}
+        onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+        onClick={() => setZoomed(!zoomed)}
+      />
+      <p className="m-picture-info">
+        {natural && `${natural.w} × ${natural.h} · `}
+        {state.size < 1024 * 1024 ? `${Math.ceil(state.size / 1024)} KB` : `${(state.size / 1024 / 1024).toFixed(1)} MB`}
+        {" · "}
+        {zoomed ? "tap to fit" : "tap for full size"}
+      </p>
+    </div>
   );
 }

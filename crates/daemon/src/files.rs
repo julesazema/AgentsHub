@@ -2,7 +2,7 @@
 //! changes, a file's text and its diff. Read-only.
 
 use crate::worktrees::git;
-use agentshub_protocol::{DirEntry, FileChange, FILE_READ_MAX};
+use agentshub_protocol::{DirEntry, FileChange, FILE_READ_MAX, PICTURE_READ_MAX};
 use anyhow::{Context, Result};
 use std::{
     io::{Read, Write},
@@ -129,6 +129,49 @@ pub fn read_file(path: &Path) -> Result<(Option<String>, u64, bool)> {
         }
     };
     Ok((Some(text), size, truncated))
+}
+
+/// The MIME type of a picture, from its first bytes.
+pub fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
+    let at = |i: usize, sig: &[u8]| bytes.len() >= i + sig.len() && &bytes[i..i + sig.len()] == sig;
+    if at(0, b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if at(0, b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        Some("image/gif")
+    } else if at(0, b"RIFF") && at(8, b"WEBP") {
+        Some("image/webp")
+    } else if at(4, b"ftypavif") || at(4, b"ftypavis") {
+        Some("image/avif")
+    } else if at(0, b"BM") && bytes.len() > 26 {
+        Some("image/bmp")
+    } else if at(0, b"\x00\x00\x01\x00") {
+        Some("image/x-icon")
+    } else {
+        None
+    }
+}
+
+/// A picture file as its MIME type and bytes. SVG is sent as an image too (an
+/// `<img>` never runs its scripts).
+pub fn read_picture(path: &Path) -> Result<(&'static str, Vec<u8>)> {
+    let meta = std::fs::metadata(path).with_context(|| format!("opening {}", path.display()))?;
+    anyhow::ensure!(meta.is_file(), "{} is not a file", path.display());
+    anyhow::ensure!(
+        meta.len() <= PICTURE_READ_MAX,
+        "this picture is too big to show here ({} MB, {} MB at most)",
+        meta.len().div_ceil(1024 * 1024),
+        PICTURE_READ_MAX / (1024 * 1024)
+    );
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    if let Some(mime) = picture_mime(&bytes) {
+        return Ok((mime, bytes));
+    }
+    let svg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        && std::str::from_utf8(&bytes[..bytes.len().min(4096)]).is_ok_and(|t| t.contains("<svg"));
+    anyhow::ensure!(svg, "not a picture this view can show");
+    Ok(("image/svg+xml", bytes))
 }
 
 /// The uncommitted changes of `path` (a file) as a unified diff against `HEAD`,
@@ -268,5 +311,20 @@ mod tests {
         let fresh = tempfile::tempdir().unwrap();
         sh(fresh.path(), "git init -q -b main && echo x > f.txt && git add f.txt");
         assert!(file_diff(&fresh.path().join("f.txt")).unwrap().0.contains("+x\n"));
+    }
+
+    #[test]
+    fn reads_pictures_by_their_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("named.txt");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nrest").unwrap();
+        assert_eq!(read_picture(&png).unwrap().0, "image/png", "the content counts, not the name");
+        let svg = dir.path().join("logo.svg");
+        std::fs::write(&svg, "<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>").unwrap();
+        assert_eq!(read_picture(&svg).unwrap().0, "image/svg+xml");
+        let text = dir.path().join("a.svg");
+        std::fs::write(&text, "just text").unwrap();
+        assert!(read_picture(&text).unwrap_err().to_string().contains("not a picture"));
+        assert!(read_picture(dir.path()).is_err());
     }
 }
