@@ -164,7 +164,7 @@ export const TAB_STYLES = [
 export type TabStyle = (typeof TAB_STYLES)[number]["id"];
 function loadTabStyle(): TabStyle {
   const v = localStorage.getItem(TAB_STYLE_KEY);
-  return TAB_STYLES.find((t) => t.id === v)?.id ?? "wide";
+  return TAB_STYLES.find((t) => t.id === v)?.id ?? "underline";
 }
 
 // The sidebar's selection style was a setting while being tried out: forget it.
