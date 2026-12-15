@@ -1334,6 +1334,55 @@ button svg {
 .project-head .icon-button {
   visibility: hidden;
 }
+/* The chevron that folds a project: points down when its sessions show. */
+.project-fold {
+  display: inline-flex;
+  flex: none;
+  margin: 0 -4px 0 -6px;
+  padding: 2px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.project-fold:hover {
+  background: var(--panel-3, var(--border));
+  color: var(--text);
+}
+.project-fold svg {
+  transform: rotate(90deg);
+  transition: transform 0.12s ease;
+}
+.project.folded .project-fold svg {
+  transform: none;
+}
+/* A folded project: its sessions as dots after its name. */
+.project-summary {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding-right: 4px;
+}
+.project.folded .project-head:not(:hover) .icon-button {
+  display: none;
+}
+.project-head .project-summary + .icon-button {
+  margin-left: auto;
+}
+.project-summary .nav-badge {
+  margin-left: 2px;
+}
+.project-more {
+  color: var(--muted);
+  font-size: 11px;
+}
+/* The buttons take the place of the dots while the mouse is over the head. */
+.project-head:hover .project-summary {
+  display: none;
+}
 /* Only the first button takes the free space: both sit together at the right. */
 .project-head .project-name + .icon-button {
   margin-left: auto;

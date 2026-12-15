@@ -1,6 +1,25 @@
 import { useEffect, useState } from "react";
-import { ExternalLink, FolderGit2, FolderOpen, Gauge, GitBranch, History, Home, PanelLeftClose, Plus, Settings } from "lucide-react";
-import { closeSession, openContextMenu, revealFolder, selectProject, showToast, startRename } from "../actions";
+import {
+  ChevronRight,
+  ExternalLink,
+  FolderGit2,
+  FolderOpen,
+  Gauge,
+  GitBranch,
+  History,
+  Home,
+  PanelLeftClose,
+  Plus,
+  Settings,
+} from "lucide-react";
+import {
+  closeSession,
+  openContextMenu,
+  revealFolder,
+  selectProject,
+  showToast,
+  startRename,
+} from "../actions";
 import { openUrl, recentDirs, repoInfo } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
@@ -15,6 +34,22 @@ function newSessionIn(cwd: string) {
   useApp.setState({ launcherOpen: true, launcherPreset: { cwd } });
 }
 
+function toggleProject(path: string) {
+  useApp.setState((s) => ({
+    collapsedProjects: s.collapsedProjects.includes(path)
+      ? s.collapsedProjects.filter((p) => p !== path)
+      : [...s.collapsedProjects, path],
+  }));
+}
+
+/** Folds (or unfolds) every project shown; folded projects not shown stay folded. */
+function setAllProjects(paths: string[], collapsed: boolean) {
+  useApp.setState((s) => {
+    const others = s.collapsedProjects.filter((p) => !paths.includes(p));
+    return { collapsedProjects: collapsed ? [...others, ...paths] : others };
+  });
+}
+
 export function Sidebar() {
   const sessions = useApp((s) => s.sessions);
   const tabs = useApp((s) => s.tabs);
@@ -22,6 +57,7 @@ export function Sidebar() {
   const current = useApp(currentProject);
   const selectionStyle = useApp((s) => s.selectionStyle);
   const epoch = useApp((s) => s.epoch);
+  const collapsed = useApp((s) => s.collapsedProjects);
   const [recent, setRecent] = useState<RecentDir[]>([]);
   const groups = byProject(tabs, sessions);
   const count = Object.keys(sessions).length;
@@ -36,7 +72,11 @@ export function Sidebar() {
 
   const shown = new Set(groups.map((g) => g.path));
   const idleProjects = recent
-    .filter((d) => !shown.has(d.path) && ![...shown].some((p) => d.path.startsWith(p + "/")))
+    .filter(
+      (d) =>
+        !shown.has(d.path) &&
+        ![...shown].some((p) => d.path.startsWith(p + "/")),
+    )
     .slice(0, 6);
 
   return (
@@ -53,15 +93,24 @@ export function Sidebar() {
       </div>
 
       <nav className="sidebar-nav">
-        <button className={`nav-item${home ? " selected" : ""}`} onClick={() => useApp.setState({ home: true })}>
+        <button
+          className={`nav-item${home ? " selected" : ""}`}
+          onClick={() => useApp.setState({ home: true })}
+        >
           <Home size={15} /> Home
           {waiting > 0 && <span className="nav-badge">{waiting}</span>}
         </button>
-        <button className="nav-item" onClick={() => useApp.setState({ launcherOpen: true })}>
+        <button
+          className="nav-item"
+          onClick={() => useApp.setState({ launcherOpen: true })}
+        >
           <Plus size={15} /> New session
           <kbd>Ctrl+Shift+T</kbd>
         </button>
-        <button className="nav-item" onClick={() => useApp.setState({ conversationsOpen: true })}>
+        <button
+          className="nav-item"
+          onClick={() => useApp.setState({ conversationsOpen: true })}
+        >
           <History size={15} /> Open conversation
           <kbd>Ctrl+Shift+R</kbd>
         </button>
@@ -69,49 +118,92 @@ export function Sidebar() {
 
       <div className="sidebar-scroll">
         {groups.length > 0 && <div className="sidebar-section">Projects</div>}
-        {groups.map((g) => (
-          <div className={`project${g.path === current ? " current" : ""}`} key={g.path}>
+        {groups.map((g) => {
+          const folded = collapsed.includes(g.path);
+          const paths = groups.map((x) => x.path);
+          return (
             <div
-              className="project-head"
-              title={`${g.path}\nShow this project's tabs`}
-              role="button"
-              onClick={() => selectProject(g.path)}
+              className={`project${g.path === current ? " current" : ""}${folded ? " folded" : ""}`}
+              key={g.path}
             >
-              <FolderGit2 size={14} />
-              <span className="project-name">{baseName(g.path)}</span>
-              {IS_DESKTOP && (
+              <div
+                className="project-head"
+                title={`${g.path}\nShow this project's tabs`}
+                role="button"
+                onClick={() => selectProject(g.path)}
+                onContextMenu={(e) =>
+                  openContextMenu(e, [
+                    {
+                      label: folded ? "Expand" : "Collapse",
+                      run: () => toggleProject(g.path),
+                    },
+                    {
+                      label: "Collapse all projects",
+                      run: () => setAllProjects(paths, true),
+                    },
+                    {
+                      label: "Expand all projects",
+                      run: () => setAllProjects(paths, false),
+                    },
+                  ])
+                }
+              >
                 <button
-                  className="icon-button small"
-                  title="Open folder in file manager"
+                  className="project-fold"
+                  title={folded ? "Show its sessions" : "Hide its sessions"}
+                  aria-expanded={!folded}
                   onClick={(e) => {
                     e.stopPropagation();
-                    revealFolder(g.path);
+                    toggleProject(g.path);
                   }}
                 >
-                  <FolderOpen size={13} />
+                  <ChevronRight size={13} />
                 </button>
-              )}
-              <RepoPageButton path={g.path} />
-              <button
-                className="icon-button small"
-                title="New session in this project"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  newSessionIn(g.path);
-                }}
-              >
-                <Plus size={13} />
-              </button>
+                <FolderGit2 size={14} />
+                <span className="project-name">{baseName(g.path)}</span>
+                {folded && <FoldedSummary sessions={g.sessions} />}
+                {IS_DESKTOP && (
+                  <button
+                    className="icon-button small"
+                    title="Open folder in file manager"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      revealFolder(g.path);
+                    }}
+                  >
+                    <FolderOpen size={13} />
+                  </button>
+                )}
+                <RepoPageButton path={g.path} />
+                <button
+                  className="icon-button small"
+                  title="New session in this project"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    newSessionIn(g.path);
+                  }}
+                >
+                  <Plus size={13} />
+                </button>
+              </div>
+              {!folded &&
+                g.sessions.map((info) => (
+                  <SessionRow key={info.id} info={info} />
+                ))}
             </div>
-            {g.sessions.map((info) => (
-              <SessionRow key={info.id} info={info} />
-            ))}
-          </div>
-        ))}
+          );
+        })}
 
-        {idleProjects.length > 0 && <div className="sidebar-section">Recent folders</div>}
+        {idleProjects.length > 0 && (
+          <div className="sidebar-section">Recent folders</div>
+        )}
         {idleProjects.map((d) => (
-          <button key={d.path} className="recent-row" title={`New session in ${d.path}`} onClick={() => newSessionIn(d.path)}>
+          <button
+            key={d.path}
+            className="recent-row"
+            title={`New session in ${d.path}`}
+            onClick={() => newSessionIn(d.path)}
+          >
             <FolderOpen size={14} />
             <span className="project-name">{baseName(d.path)}</span>
             <span className="muted small recent-path">{tildePath(d.path)}</span>
@@ -122,11 +214,18 @@ export function Sidebar() {
       <UsagePanel />
 
       <div className="sidebar-foot">
-        <button className="nav-item" onClick={() => useApp.setState({ worktreesOpen: true })}>
+        <button
+          className="nav-item"
+          onClick={() => useApp.setState({ worktreesOpen: true })}
+        >
           <GitBranch size={15} /> Worktrees
         </button>
         <UsageButton />
-        <button className="icon-button" title="Settings" onClick={() => useApp.setState({ settingsOpen: true })}>
+        <button
+          className="icon-button"
+          title="Settings"
+          onClick={() => useApp.setState({ settingsOpen: true })}
+        >
           <Settings size={16} />
         </button>
       </div>
@@ -134,11 +233,37 @@ export function Sidebar() {
   );
 }
 
+/** A folded project's sessions, as dots (so one that needs you still shows). */
+function FoldedSummary({ sessions }: { sessions: SessionInfo[] }) {
+  const waiting = sessions.filter(needsYou).length;
+  const title = sessions
+    .map((s) => `${s.name}: ${stateLine(s, Date.now())}`)
+    .join("\n");
+  return (
+    <span className="project-summary" title={title}>
+      {sessions.slice(0, 6).map((s) => (
+        <StatusDot key={s.id} status={s.status} attention={s.attention} />
+      ))}
+      {sessions.length > 6 && (
+        <span className="project-more">+{sessions.length - 6}</span>
+      )}
+      {waiting > 0 && <span className="nav-badge">{waiting}</span>}
+    </span>
+  );
+}
+
 function SessionRow({ info }: { info: SessionInfo }) {
   const now = useNow(1000);
   const active = useApp((s) => s.active === info.id && !s.home);
-  const renaming = useApp((s) => s.renaming?.id === info.id && s.renaming.in === "sidebar");
-  const classes = ["session-row", active && "selected", needsYou(info) && "needs-you", info.status === "exited" && "exited"]
+  const renaming = useApp(
+    (s) => s.renaming?.id === info.id && s.renaming.in === "sidebar",
+  );
+  const classes = [
+    "session-row",
+    active && "selected",
+    needsYou(info) && "needs-you",
+    info.status === "exited" && "exited",
+  ]
     .filter(Boolean)
     .join(" ");
   const open = () => useApp.getState().activate(info.id);
@@ -151,7 +276,10 @@ function SessionRow({ info }: { info: SessionInfo }) {
       title={info.cwd}
       onClick={open}
       onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+        if (
+          e.target === e.currentTarget &&
+          (e.key === "Enter" || e.key === " ")
+        ) {
           e.preventDefault();
           open();
         }
@@ -167,8 +295,14 @@ function SessionRow({ info }: { info: SessionInfo }) {
       <StatusDot status={info.status} attention={info.attention} />
       <span className="session-row-text">
         <span className="session-row-name">
-          {renaming ? <RenameInput info={info} className="session-rename" /> : info.name}
-          {info.worktree && !renaming && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
+          {renaming ? (
+            <RenameInput info={info} className="session-rename" />
+          ) : (
+            info.name
+          )}
+          {info.worktree && !renaming && (
+            <span className="branch-chip">⎇ {info.worktree.branch}</span>
+          )}
         </span>
         <span className="session-row-state">{stateLine(info, now)}</span>
       </span>
@@ -197,7 +331,9 @@ function RepoPageButton({ path }: { path: string }) {
       title={`Open ${url.replace(/^https?:\/\//, "")} in the browser`}
       onClick={(e) => {
         e.stopPropagation();
-        openUrl(url).catch((err) => showToast(String(err).replace(/^Error: /, "")));
+        openUrl(url).catch((err) =>
+          showToast(String(err).replace(/^Error: /, "")),
+        );
       }}
     >
       <ExternalLink size={13} />

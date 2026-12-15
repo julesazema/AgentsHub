@@ -111,6 +111,8 @@ interface AppState {
   /** Home (overview) instead of the terminals. */
   home: boolean;
   sidebarOpen: boolean;
+  /** Projects folded in the sidebar (their folders). */
+  collapsedProjects: string[];
   /** Color theme id (themes.ts). */
   theme: string;
   tabStyle: TabStyle;
@@ -132,6 +134,16 @@ interface AppState {
 
 const LAYOUT_KEY = "agentshub.layout";
 const SIDEBAR_KEY = "agentshub.sidebar";
+const COLLAPSED_KEY = "agentshub.collapsedProjects";
+
+function loadCollapsed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((p) => typeof p === "string") : [];
+  } catch {
+    return [];
+  }
+}
 const USAGE_OPEN_KEY = "agentshub.usageOpen";
 const FILES_KEY = "agentshub.files";
 const FILES_WIDTH_KEY = "agentshub.filesWidth";
@@ -255,6 +267,7 @@ export const useApp = create<AppState>((set, get) => ({
   filesWidth: Math.min(FILES_WIDTH.max, Math.max(FILES_WIDTH.min, Number(localStorage.getItem(FILES_WIDTH_KEY)) || FILES_WIDTH.initial)),
   home: saved.active === null,
   sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
+  collapsedProjects: loadCollapsed(),
   theme: themeById(localStorage.getItem(THEME_KEY)).id,
   tabStyle: loadTabStyle(),
   selectionStyle: loadSelectionStyle(),
@@ -378,6 +391,9 @@ useApp.subscribe((s, prev) => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tabs: s.tabs, active: s.active }));
   }
   if (s.sidebarOpen !== prev.sidebarOpen) localStorage.setItem(SIDEBAR_KEY, s.sidebarOpen ? "1" : "0");
+  if (s.collapsedProjects !== prev.collapsedProjects) {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(s.collapsedProjects));
+  }
   if (s.usageOpen !== prev.usageOpen) localStorage.setItem(USAGE_OPEN_KEY, s.usageOpen ? "1" : "0");
   if (s.filesOpen !== prev.filesOpen) localStorage.setItem(FILES_KEY, s.filesOpen ? "1" : "0");
   if (s.filesWidth !== prev.filesWidth) localStorage.setItem(FILES_WIDTH_KEY, String(Math.round(s.filesWidth)));
