@@ -5,7 +5,7 @@ import { duration, tildePath, useNow } from "../format";
 import { AGENT_LABEL, type SessionInfo } from "../protocol";
 import { stateLine } from "../sessionText";
 import { useApp } from "../store";
-import { IS_DESKTOP } from "../platform";
+import { IS_DESKTOP, setLayout } from "../platform";
 import { offerUpdate } from "../updates";
 
 function confirmRestart() {
@@ -87,6 +87,11 @@ export function StatusBar() {
       {waiting > 0 && (
         <button className="attention-count" title="Ctrl+Shift+J jumps to the next one" onClick={nextAttention}>
           {waiting} need{waiting === 1 ? "s" : ""} you
+        </button>
+      )}
+      {!IS_DESKTOP && (
+        <button className="link muted" onClick={() => setLayout(null)}>
+          Phone layout
         </button>
       )}
       <button className="link muted" onClick={() => useApp.setState({ shortcutsOpen: true })}>

@@ -1,8 +1,10 @@
 import { useUpdateChecks } from "./updates";
 import { useEffect, useState, type CSSProperties } from "react";
-import { connectBridge, onBridgeEvent, request, setUnpairedHandler } from "./daemon";
+import { setUnpairedHandler } from "./daemon";
+import { useDaemon } from "./useDaemon";
 import { Pairing } from "./components/Pairing";
-import { IS_DESKTOP } from "./platform";
+import { IS_DESKTOP, useMobileLayout } from "./platform";
+import { MobileApp } from "./components/Mobile";
 import { remoteToken } from "./web/remote";
 import { useShortcuts } from "./shortcuts";
 import { overlayOpen, useApp } from "./store";
@@ -24,34 +26,13 @@ import { TabBar } from "./components/TabBar";
 import { Workspace } from "./components/Workspace";
 import { FilesPanel } from "./components/FilesPanel";
 
-/** Clears the attention flag of the session the user is looking at. */
-function useAttentionAck() {
-  // Under the home page no session is in view.
-  const active = useApp((s) => (s.home ? null : s.active));
-  const attention = useApp((s) => (s.active && !s.home ? (s.sessions[s.active]?.attention ?? false) : false));
-  const [focused, setFocused] = useState(() => document.hasFocus());
-  useEffect(() => {
-    const on = () => setFocused(true);
-    const off = () => setFocused(false);
-    window.addEventListener("focus", on);
-    window.addEventListener("blur", off);
-    return () => {
-      window.removeEventListener("focus", on);
-      window.removeEventListener("blur", off);
-    };
-  }, []);
-  useEffect(() => {
-    if (active && attention && focused) {
-      request({ method: "ack", params: { session: active } }).catch(() => {});
-    }
-  }, [active, attention, focused]);
-}
-
 /** In a browser, pairing comes first; then the app, as on the desktop. */
 export function App() {
   const [paired, setPaired] = useState(() => IS_DESKTOP || remoteToken() !== null);
   useEffect(() => setUnpairedHandler(() => setPaired(false)), []);
-  return paired ? <Hub /> : <Pairing onPaired={() => setPaired(true)} />;
+  const mobile = useMobileLayout();
+  if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
+  return mobile ? <MobileApp /> : <Hub />;
 }
 
 function Hub() {
@@ -72,13 +53,8 @@ function Hub() {
   const filesWidth = useApp((s) => s.filesWidth);
   const overlay = useApp(overlayOpen);
 
-  useEffect(() => {
-    const off = onBridgeEvent((e) => useApp.getState().handleEvent(e));
-    connectBridge().catch((e) => useApp.setState({ connection: "disconnected", connectionError: String(e) }));
-    return off;
-  }, []);
+  useDaemon();
   useShortcuts();
-  useAttentionAck();
   useUpdateChecks();
 
   // Give the keyboard back to the terminal when overlays close.

@@ -401,10 +401,18 @@ if (params.get("tabs")) localStorage.setItem("agentshub.tabStyle", params.get("t
 if (params.get("sel")) localStorage.setItem("agentshub.selectionStyle", params.get("sel")!);
 if (params.get("sidebar") === "0") localStorage.setItem("agentshub.sidebar", "0");
 if (params.get("files")) localStorage.setItem("agentshub.files", "1");
+// ?mobile=1: the phone layout (&open=N shows the Nth session).
+if (params.get("mobile")) localStorage.setItem("agentshub.uiLayout", "mobile");
+if (params.get("fit") === "0") localStorage.setItem("agentshub.mobileFit", "0");
 // ?usage=0: the sidebar's usage block closed (its gauge button off).
 localStorage.setItem("agentshub.usageOpen", params.get("usage") === "0" ? "0" : "1");
 
 await import("../main");
+
+if (params.get("open")) {
+  const { useApp } = await import("../store");
+  setTimeout(() => useApp.getState().activate(sessions[Number(params.get("open"))].id), 300);
+}
 
 const dialog = params.get("dialog");
 if (dialog) {

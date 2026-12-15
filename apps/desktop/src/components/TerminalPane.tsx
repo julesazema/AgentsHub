@@ -149,12 +149,21 @@ export function TerminalPane({ id, visible }: Props) {
     const observer = new ResizeObserver(refit);
     observer.observe(el);
     refit();
+    // A phone may have fitted the session to its screen: take it back on focus.
+    const reclaim = () => {
+      const info = useApp.getState().sessions[id];
+      if (info && (info.cols !== t.cols || info.rows !== t.rows)) {
+        request({ method: "resize", params: { session: id, cols: t.cols, rows: t.rows } }).catch(() => {});
+      }
+    };
+    window.addEventListener("focus", reclaim);
     // Make sure the PTY matches this view even if another client resized it.
     request({ method: "resize", params: { session: id, cols: t.cols, rows: t.rows } }).catch(() => {});
     // Several panes become visible together: only the focused one takes the keyboard.
     if (useApp.getState().active === id) t.focus();
     return () => {
       observer.disconnect();
+      window.removeEventListener("focus", reclaim);
       window.clearTimeout(timer);
     };
   }, [id, visible]);
