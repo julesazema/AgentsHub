@@ -21,8 +21,9 @@ import { baseName, duration, tildePath, useNow } from "../format";
 import { setLayout } from "../platform";
 import { AGENT_LABEL, profileSpec, type RecentDir, type SessionId, type SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
-import { useApp } from "../store";
+import { useApp, type MenuItem } from "../store";
 import { terminals } from "../terminals";
+import { disablePush, enablePush, pushState, type PushState } from "../web/push";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ContextMenu } from "./ContextMenu";
 import { Conversations } from "./Conversations";
@@ -100,7 +101,46 @@ function ConnectionDot() {
   return <span className={`m-conn ${connection}`} title={label} aria-label={label} />;
 }
 
+/** Notifications on this device: where they stand, and the menu entry that changes it. */
+function useNotificationsItem(): MenuItem | null {
+  const [state, setState] = useState<PushState | null>(null);
+  useEffect(() => {
+    pushState()
+      .then(setState)
+      .catch(() => setState("unsupported"));
+  }, []);
+  if (state === null || state === "unsupported") return null;
+  const toast = (text: string) => useApp.setState({ toast: text });
+  const run = () => {
+    if (state === "install-first") {
+      useApp.setState({
+        confirm: {
+          title: "Add AgentsHub to your Home Screen",
+          body: "On iPhone, only apps on the Home Screen get notifications.\nTap Share, then “Add to Home Screen”, open AgentsHub from there and turn notifications on.",
+          confirmLabel: "OK",
+          onConfirm: () => {},
+        },
+      });
+    } else if (state === "denied") {
+      toast("Notifications are blocked for this site: allow them in the browser's settings.");
+    } else if (state === "on") {
+      disablePush()
+        .then(() => (setState("off"), toast("Notifications off on this device")))
+        .catch((e) => toast(String(e).replace(/^Error: /, "")));
+    } else {
+      enablePush()
+        .then(() => (setState("on"), toast("Notifications on: you'll hear when a session needs you")))
+        .catch((e) => {
+          toast(String(e).replace(/^Error: /, ""));
+          pushState().then(setState).catch(() => {});
+        });
+    }
+  };
+  return { label: state === "on" ? "Turn off notifications" : "Turn on notifications", run };
+}
+
 function ListScreen({ onNew }: { onNew: () => void }) {
+  const notifications = useNotificationsItem();
   const sessions = useApp((s) => s.sessions);
   const tabs = useApp((s) => s.tabs);
   const connection = useApp((s) => s.connection);
@@ -114,6 +154,7 @@ function ListScreen({ onNew }: { onNew: () => void }) {
 
   const menu = (e: React.MouseEvent) =>
     openContextMenu(e, [
+      ...(notifications ? [notifications] : []),
       { label: "Open a conversation…", run: () => useApp.setState({ conversationsOpen: true }) },
       { label: "Settings", run: () => useApp.setState({ settingsOpen: true }) },
       { label: "Desktop layout", run: () => setLayout("desktop") },

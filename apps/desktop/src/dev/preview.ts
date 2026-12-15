@@ -284,8 +284,8 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
           devices:
             r === "published"
               ? [
-                  { id: "a1", name: "iPhone · Safari", paired_ms: now - 3 * 86400_000, last_seen_ms: now, connections: 1 },
-                  { id: "b2", name: "Linux · Firefox", paired_ms: now - 9 * 86400_000, last_seen_ms: now - 5 * 3600_000, connections: 0 },
+                  { id: "a1", name: "iPhone · Safari", paired_ms: now - 3 * 86400_000, last_seen_ms: now, connections: 1, push: true },
+                  { id: "b2", name: "Linux · Firefox", paired_ms: now - 9 * 86400_000, last_seen_ms: now - 5 * 3600_000, connections: 0, push: false },
                 ]
               : [],
           tailscale: {

@@ -165,7 +165,9 @@ export type Request =
   | { method: "git_changes"; params: { path: string } }
   | { method: "usage" }
   | { method: "shell"; params: { set: string | null } }
-  | { method: "remote"; params: RemoteAction };
+  | { method: "remote"; params: RemoteAction }
+  | { method: "push_key" }
+  | { method: "push_subscribe"; params: { subscription: string | null } };
 
 /** Remote access (phone, other computers): a change, or just `status`. */
 export type RemoteAction =
@@ -184,6 +186,8 @@ export interface RemoteDevice {
   last_seen_ms: number | null;
   /** Connections open right now. */
   connections: number;
+  /** It gets notifications. */
+  push: boolean;
 }
 
 export interface TailscaleInfo {
@@ -223,6 +227,7 @@ export type Reply =
   | { kind: "usage"; agents: AgentUsage[] }
   | { kind: "shell"; chosen: string | null; login: string; available: string[] }
   | { kind: "remote"; remote: RemoteStatus }
+  | { kind: "push_key"; key: string }
   | { kind: "error"; message: string };
 
 export type DaemonEvent =

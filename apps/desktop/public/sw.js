@@ -1,0 +1,47 @@
+// AgentsHub's service worker, for remote access: makes the page installable and
+// shows the notifications the daemon pushes (crates/daemon/src/push.rs).
+// No offline cache: without the computer there is nothing to show.
+
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+self.addEventListener("push", (event) => {
+  let message;
+  try {
+    message = event.data.json();
+  } catch {
+    return;
+  }
+  event.waitUntil(
+    (async () => {
+      // Already looking at AgentsHub: the page shows it.
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (windows.some((w) => w.visibilityState === "visible" && w.focused)) return;
+      await self.registration.showNotification(message.title, {
+        body: message.body,
+        tag: message.session, // one per session: the latest replaces the last
+        renotify: true,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/badge-96.png",
+        data: { session: message.session },
+      });
+    })(),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const session = event.notification.data && event.notification.data.session;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = windows[0];
+      if (open) {
+        await open.focus();
+        if (session) open.postMessage({ openSession: session });
+        return;
+      }
+      await self.clients.openWindow(session ? `/#session=${session}` : "/");
+    })(),
+  );
+});

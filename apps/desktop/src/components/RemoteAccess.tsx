@@ -229,11 +229,16 @@ function Devices({ status, now, busy, run }: RowProps & { now: number }) {
               </>
             }
             hint={
-              d.connections > 0
-                ? "Connected now"
-                : d.last_seen_ms
-                  ? `Last seen ${ago(d.last_seen_ms, now)}`
-                  : `Paired ${ago(d.paired_ms, now)}, not used yet`
+              [
+                d.connections > 0
+                  ? "Connected now"
+                  : d.last_seen_ms
+                    ? `Last seen ${ago(d.last_seen_ms, now)}`
+                    : `Paired ${ago(d.paired_ms, now)}, not used yet`,
+                d.push && "notifications on",
+              ]
+                .filter(Boolean)
+                .join(" · ")
             }
           />
           <button className="small-button" title="Revoke its access" onClick={() => revoke(d.id, d.name)}>

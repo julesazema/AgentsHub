@@ -476,6 +476,14 @@ pub enum Request {
         #[serde(flatten)]
         action: RemoteAction,
     },
+    /// The daemon's web push key (VAPID, public), for `PushManager.subscribe`.
+    PushKey,
+    /// From a paired device: where to send its notifications (a browser
+    /// `PushSubscription` as JSON), or none to stop them.
+    PushSubscribe {
+        #[serde(default)]
+        subscription: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -545,6 +553,9 @@ pub struct RemoteDevice {
     /// Connections open right now.
     #[serde(default)]
     pub connections: u32,
+    /// It gets notifications (web push).
+    #[serde(default)]
+    pub push: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -584,6 +595,8 @@ pub enum Reply {
     /// `available`: the shells installed here (`/etc/shells`).
     Shell { chosen: Option<String>, login: String, available: Vec<String> },
     Remote { remote: RemoteStatus },
+    /// Base64url, uncompressed P-256 point.
+    PushKey { key: String },
     Error { message: String },
 }
 

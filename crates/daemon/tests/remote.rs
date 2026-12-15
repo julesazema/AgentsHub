@@ -23,18 +23,32 @@ struct TestDaemon {
 
 impl TestDaemon {
     async fn start_in(dir: tempfile::TempDir) -> Self {
-        let cfg = agentshubd::Config::in_dir(dir.path(), "/nonexistent/ahub".into());
-        let socket = cfg.socket.clone();
-        let (stop, stopped) = oneshot::channel::<()>();
-        let task = tokio::spawn(agentshubd::run(cfg, async {
-            let _ = stopped.await;
-        }));
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !socket.exists() {
-            assert!(Instant::now() < deadline, "daemon did not start");
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        'start: loop {
+            let cfg = agentshubd::Config::in_dir(dir.path(), "/nonexistent/ahub".into());
+            let socket = cfg.socket.clone();
+            let (stop, stopped) = oneshot::channel::<()>();
+            let mut task = tokio::spawn(agentshubd::run(cfg, async {
+                let _ = stopped.await;
+            }));
+            while !socket.exists() {
+                if task.is_finished() {
+                    let result = (&mut task).await;
+                    // Tests share one process: a session another test is starting holds a
+                    // copy of the lock between fork and exec. Not a thing between real daemons.
+                    if matches!(&result, Ok(Err(e)) if e.to_string().contains("already running"))
+                        && Instant::now() < deadline
+                    {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue 'start;
+                    }
+                    panic!("daemon did not start: {result:?}");
+                }
+                assert!(Instant::now() < deadline, "daemon did not start");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            return Self { dir, socket, stop: Some(stop), task };
         }
-        Self { dir, socket, stop: Some(stop), task }
     }
 
     async fn local(&self) -> Client {
@@ -227,5 +241,80 @@ async fn remote_access_survives_a_restart_and_turns_off() {
     assert!(status.enabled);
     assert!(status.error.as_deref().is_some_and(|e| e.contains(&busy.to_string())), "{status:?}");
 
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn notifications_reach_subscribed_devices() {
+    use base64ct::{Base64UrlUnpadded, Encoding as _};
+    use web_push_native::p256::{elliptic_curve::Generate as _, SecretKey};
+
+    // A push service of our own: it hands over what it gets.
+    let (got_tx, mut got) = tokio::sync::mpsc::unbounded_channel::<(axum::http::HeaderMap, Vec<u8>)>();
+    let app = axum::Router::new().route(
+        "/push/{id}",
+        axum::routing::post(move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+            let got_tx = got_tx.clone();
+            async move {
+                let _ = got_tx.send((headers, body.to_vec()));
+                axum::http::StatusCode::CREATED
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let push_port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let daemon = TestDaemon::start_in(tempfile::tempdir().unwrap()).await;
+    let local = daemon.local().await;
+    let port = remote(&local, RemoteAction::Enable { port: Some(0) }).await.port;
+    let code = remote(&local, RemoteAction::Pair).await.pairing.unwrap().code;
+    let token = pair(port, &code).await.unwrap();
+    let (mut ws, _) = ws_with(port, &token).await;
+    send(&mut ws, &ClientMsg::Hello { protocol: PROTOCOL_VERSION, client: "phone".into() }).await;
+    assert!(matches!(recv(&mut ws).await, ServerMsg::Welcome { .. }));
+
+    // The browser side: the daemon's key, then a subscription with keys of our own.
+    let Reply::PushKey { key } = request(&mut ws, 1, Request::PushKey).await else { panic!("no push key") };
+    assert_eq!(Base64UrlUnpadded::decode_vec(&key).unwrap().len(), 65);
+    let ua = SecretKey::generate();
+    let auth = [9u8; 16];
+    let subscription = json!({
+        "endpoint": format!("http://127.0.0.1:{push_port}/push/phone"),
+        "expirationTime": null,
+        "keys": {
+            "p256dh": Base64UrlUnpadded::encode_string(&ua.public_key().to_sec1_bytes()),
+            "auth": Base64UrlUnpadded::encode_string(&auth),
+        },
+    })
+    .to_string();
+    let bad = request(&mut ws, 2, Request::PushSubscribe { subscription: Some("{}".into()) }).await;
+    assert!(matches!(bad, Reply::Error { .. }), "{bad:?}");
+    let ok = request(&mut ws, 3, Request::PushSubscribe { subscription: Some(subscription) }).await;
+    assert!(matches!(ok, Reply::Ok), "{ok:?}");
+    assert!(remote(&local, RemoteAction::Status).await.devices[0].push);
+    // This computer's own clients have no subscription to give.
+    let from_local = local.request(Request::PushSubscribe { subscription: None }).await;
+    assert!(matches!(from_local, Err(_) | Ok(Reply::Error { .. })), "{from_local:?}");
+
+    // A session that fails is worth a notification.
+    let mut spec = agentshub_protocol::LaunchSpec::new(agentshub_protocol::AgentKind::Custom, daemon.dir.path());
+    spec.command = vec!["sh".into(), "-c".into(), "sleep 0.3; exit 3".into()];
+    spec.name = Some("failing job".into());
+    local.request(Request::Create { spec }).await.unwrap();
+
+    let (headers, body) = tokio::time::timeout(Duration::from_secs(10), got.recv()).await.expect("no push").unwrap();
+    assert!(headers["authorization"].to_str().unwrap().starts_with("vapid t="));
+    assert!(headers["authorization"].to_str().unwrap().contains(&format!("k={key}")));
+    assert_eq!(headers["urgency"], "high");
+    let plain = web_push_native::decrypt(body, &ua, &auth).unwrap();
+    let message: Value = serde_json::from_slice(&plain).unwrap();
+    assert_eq!(message["title"], "failing job");
+    assert_eq!(message["kind"], "crashed");
+    assert_eq!(message["body"], "Exited with code 3");
+
+    // Turned off: nothing more is sent.
+    assert!(matches!(request(&mut ws, 4, Request::PushSubscribe { subscription: None }).await, Reply::Ok));
+    assert!(!remote(&local, RemoteAction::Status).await.devices[0].push);
     daemon.stop().await;
 }

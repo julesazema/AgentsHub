@@ -13,10 +13,10 @@
 //! Tokens are only stored hashed (SHA-256), in `remote.json` (0600). A revoked
 //! device's connections close at once.
 
-use crate::{conn, fsutil::write_atomic, hub::Hub, now_ms, tailscale, Config};
+use crate::{conn, fsutil::write_atomic, hub::Hub, now_ms, push, tailscale, Config};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
-    Frame, PairingCode, RemoteAction, RemoteDevice, RemoteStatus,
+    Event, Frame, PairingCode, RemoteAction, RemoteDevice, RemoteStatus,
 };
 use anyhow::{bail, Context, Result};
 use axum::{
@@ -69,6 +69,9 @@ struct Saved {
     /// Published on the tailnet by us (`tailscale serve`), to undo when turned off.
     #[serde(default)]
     published: bool,
+    /// Private VAPID key for web push (base64url), made when a device first asks.
+    #[serde(default)]
+    push_key: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -80,6 +83,9 @@ struct SavedDevice {
     paired_ms: u64,
     #[serde(default)]
     last_seen_ms: Option<u64>,
+    /// Its browser's push subscription (JSON), when it wants notifications.
+    #[serde(default)]
+    push: Option<String>,
 }
 
 #[derive(Default)]
@@ -121,11 +127,62 @@ impl Remote {
         }
     }
 
-    /// At daemon start: listens again if remote access was on.
+    /// At daemon start: listens again if remote access was on, and watches
+    /// sessions for the notifications of paired devices.
     pub fn start(hub: &Arc<Hub>) {
         let mut inner = hub.remote.inner.lock().unwrap();
         if inner.saved.enabled {
             listen(hub, &mut inner);
+        }
+        tokio::spawn(notify_devices(Arc::downgrade(hub)));
+    }
+
+    /// The public web push key, made on first use.
+    pub fn push_key(&self) -> Result<String> {
+        let mut inner = self.inner.lock().unwrap();
+        let private = match &inner.saved.push_key {
+            Some(key) => key.clone(),
+            None => {
+                let key = push::new_key();
+                inner.saved.push_key = Some(key.clone());
+                self.save(&inner.saved);
+                key
+            }
+        };
+        push::public_key(&private).map_err(anyhow::Error::msg)
+    }
+
+    /// A paired device turns its notifications on (with its subscription) or off.
+    pub fn set_push(&self, device: &str, subscription: Option<String>) -> Result<()> {
+        if let Some(s) = &subscription {
+            push::check_subscription(s).map_err(anyhow::Error::msg)?;
+        }
+        let mut inner = self.inner.lock().unwrap();
+        let Some(d) = inner.saved.devices.iter_mut().find(|d| d.id == device) else { bail!("unknown device") };
+        info!(device = %d.name, on = subscription.is_some(), "remote device notifications");
+        d.push = subscription;
+        self.save(&inner.saved);
+        Ok(())
+    }
+
+    /// Who to notify now: (device id, subscription), with the private key.
+    fn push_targets(&self) -> Option<(String, Vec<(String, String)>)> {
+        let inner = self.inner.lock().unwrap();
+        if !inner.saved.enabled {
+            return None;
+        }
+        let key = inner.saved.push_key.clone()?;
+        let targets: Vec<_> =
+            inner.saved.devices.iter().filter_map(|d| Some((d.id.clone(), d.push.clone()?))).collect();
+        (!targets.is_empty()).then_some((key, targets))
+    }
+
+    /// Forgets a subscription the push service no longer knows, unless it was replaced meanwhile.
+    fn drop_push(&self, device: &str, subscription: &str) {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(d) = inner.saved.devices.iter_mut().find(|d| d.id == device && d.push.as_deref() == Some(subscription)) {
+            d.push = None;
+            self.save(&inner.saved);
         }
     }
 
@@ -276,6 +333,7 @@ impl Remote {
             token_sha256: sha256_hex(&token),
             paired_ms: now_ms(),
             last_seen_ms: None,
+            push: None,
         });
         self.save(&inner.saved);
         info!(device = %id, "remote device paired");
@@ -302,6 +360,60 @@ impl Remote {
     }
 }
 
+/// Follows the sessions and sends their notices to the devices that want them.
+/// Holds the hub weakly: it ends with the daemon (its event channel then closes).
+async fn notify_devices(hub: std::sync::Weak<Hub>) {
+    use agentshub_protocol::{notice::notice_for, SessionId, SessionInfo};
+    use tokio::sync::broadcast::error::RecvError;
+
+    let (mut events, mut last) = {
+        let Some(hub) = hub.upgrade() else { return };
+        let last: HashMap<SessionId, SessionInfo> = hub.list().into_iter().map(|s| (s.id, s)).collect();
+        (hub.events.subscribe(), last)
+    };
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default();
+    loop {
+        let event = events.recv().await;
+        let Some(hub) = hub.upgrade() else { return };
+        let session = match event {
+            Ok(Event::SessionUpdated { session }) => session,
+            Ok(Event::SessionRemoved { id }) => {
+                last.remove(&id);
+                continue;
+            }
+            Ok(Event::Sessions { sessions }) => {
+                last = sessions.into_iter().map(|s| (s.id, s)).collect();
+                continue;
+            }
+            Ok(_) => continue,
+            // Fell behind: start over from the current state, without notices.
+            Err(RecvError::Lagged(_)) => {
+                last = hub.list().into_iter().map(|s| (s.id, s)).collect();
+                continue;
+            }
+            Err(RecvError::Closed) => return,
+        };
+        let notice = notice_for(last.get(&session.id), &session);
+        last.insert(session.id, session.clone());
+        let Some(notice) = notice else { continue };
+        let Some((key, targets)) = hub.remote.push_targets() else { continue };
+        let message = Arc::new(push::Message::new(&notice, &session));
+        for (device, subscription) in targets {
+            let (hub, http, key, message) = (hub.clone(), http.clone(), key.clone(), message.clone());
+            tokio::spawn(async move {
+                match push::send(&http, &key, &subscription, &message).await {
+                    Ok(push::Sent::Delivered) => {}
+                    Ok(push::Sent::Gone) => {
+                        info!(%device, "push subscription gone: notifications off for this device");
+                        hub.remote.drop_push(&device, &subscription);
+                    }
+                    Err(e) => warn!(%device, "push failed: {e}"),
+                }
+            });
+        }
+    }
+}
+
 fn status(inner: &Inner) -> RemoteStatus {
     RemoteStatus {
         enabled: inner.saved.enabled,
@@ -317,6 +429,7 @@ fn status(inner: &Inner) -> RemoteStatus {
                 paired_ms: d.paired_ms,
                 last_seen_ms: d.last_seen_ms,
                 connections: inner.connections.get(&d.id).copied().unwrap_or(0),
+                push: d.push.is_some(),
             })
             .collect(),
         pairing: inner
@@ -453,7 +566,7 @@ async fn serve_socket(hub: Arc<Hub>, mut socket: WebSocket) {
     // The protocol handler speaks length-prefixed frames on a stream: give it one end of a pipe.
     let (ours, theirs) = tokio::io::duplex(1 << 20);
     hub.remote.connected(&device, 1);
-    let handler = tokio::spawn(conn::serve_remote(hub.clone(), theirs, name));
+    let handler = tokio::spawn(conn::serve_remote(hub.clone(), theirs, device.clone(), name));
     let (mut from_handler, mut to_handler) = tokio::io::split(ours);
     let (mut ws_tx, mut ws_rx) = socket.split();
 

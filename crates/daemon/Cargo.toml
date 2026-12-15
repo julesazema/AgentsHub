@@ -8,11 +8,13 @@ license.workspace = true
 agentshub-protocol = { version = "0.1.0", path = "../protocol" }
 anyhow = "1.0.105"
 axum = { version = "0.8.9", features = ["ws"] }
+base64ct = { version = "1.8", features = ["alloc"] }
 bytes = "1.12.2"
 futures-util = "0.3.34"
 libc = "0.2.191"
 memchr = "2.8.4"
 portable-pty = "0.9.0"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -24,6 +26,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 ureq = { version = "3.6.0", features = ["json"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
+web-push-native = "0.6"
 
 [dev-dependencies]
 futures-util = "0.3.34"

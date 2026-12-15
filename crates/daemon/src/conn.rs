@@ -31,7 +31,7 @@ enum Peer {
     /// This computer (the Unix socket is the user's alone).
     Local,
     /// A paired device, over remote access.
-    Remote { device: String },
+    Remote { id: String, name: String },
 }
 
 pub async fn handle(hub: Arc<Hub>, stream: UnixStream) {
@@ -41,8 +41,13 @@ pub async fn handle(hub: Arc<Hub>, stream: UnixStream) {
 }
 
 /// A remote device's connection (see `remote`), relayed as a byte stream.
-pub async fn serve_remote<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream: S, device: String) {
-    if let Err(e) = serve(hub, stream, Peer::Remote { device }).await {
+pub async fn serve_remote<S: AsyncRead + AsyncWrite + Send + 'static>(
+    hub: Arc<Hub>,
+    stream: S,
+    id: String,
+    name: String,
+) {
+    if let Err(e) = serve(hub, stream, Peer::Remote { id, name }).await {
         debug!("remote connection ended: {e:#}");
     }
 }
@@ -70,7 +75,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream
     write_frame(&mut wr, &Frame::json(&welcome)).await?;
     let client = match &peer {
         Peer::Local => client,
-        Peer::Remote { device } => format!("{client} (remote: {device})"),
+        Peer::Remote { name, .. } => format!("{client} (remote: {name})"),
     };
     debug!(%client, "client connected");
 
@@ -110,6 +115,18 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream
                             continue;
                         }
                     };
+                    // Only this connection knows which device it is.
+                    if let Request::PushSubscribe { subscription } = request {
+                        let result = match &peer {
+                            Peer::Remote { id: device, .. } => match hub.remote.set_push(device, subscription) {
+                                Ok(()) => Reply::Ok,
+                                Err(e) => Reply::Error { message: format!("{e:#}") },
+                            },
+                            Peer::Local => Reply::Error { message: "only from a paired device".into() },
+                        };
+                        out.send(Frame::json(&ServerMsg::Response { id, result })).await?;
+                        continue;
+                    }
                     if let Err(message) = allowed(&peer, &request) {
                         out.send(Frame::json(&ServerMsg::Response { id, result: Reply::Error { message } })).await?;
                         continue;
@@ -273,6 +290,8 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             Reply::Shell { chosen: shell::chosen(&hub.cfg)?, login: shell::login(), available: shell::available() }
         }
         Request::Remote { action } => Reply::Remote { remote: crate::remote::Remote::action(hub, action)? },
+        Request::PushKey => Reply::PushKey { key: hub.remote.push_key()? },
+        Request::PushSubscribe { .. } => anyhow::bail!("only from a paired device"),
         Request::Shutdown => {
             tracing::info!("shutdown requested by a client");
             // Leave time for the reply to go out.

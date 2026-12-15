@@ -62,6 +62,18 @@ npm test                              # UI logic tests (split-pane layout), from
 
 Closing the window keeps AgentsHub in the tray (configurable in Settings); quitting from the tray menu leaves the sessions running in the daemon, and the next launch reattaches to them. Desktop notifications tell you when an agent finishes or waits for you; click one to open the session. If the window stays blank on Wayland, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 npx tauri dev`.
 
+## Remote access (phone, other computers)
+
+Your sessions in a browser on your phone or another computer, through [Tailscale](https://tailscale.com): nothing is exposed to the internet, and only devices you pair get in.
+
+1. Install Tailscale on the computer and on the phone, signed in to the same account. On the computer, once: `sudo tailscale up` and `sudo tailscale set --operator=$USER` (so AgentsHub can run `tailscale serve`); turn on HTTPS certificates in the admin console (DNS page).
+2. In AgentsHub, Settings → Remote access: allow access, then **Publish** (an `https://<computer>.<tailnet>.ts.net` address).
+3. **Pair a device** and scan the QR code with the phone (or open the address and type the code). Revoke devices from the same page.
+
+On a phone the page is laid out for it: what needs you, then each session full screen with its terminal (at the computer's size, scaled to fit; "Fit the session to this screen" when you want), an input bar, the keys a phone keyboard lacks, and one-tap answers to permission prompts. Add it to the Home Screen to use it as an app; then **Turn on notifications** in its menu to hear when a session waits for you, finishes or fails (on iPhone, iOS 16.4 or later, from the Home Screen app only).
+
+The same from the command line: `ahub remote on|off|status|pair|publish|unpublish|revoke <device>`. The daemon listens on 127.0.0.1 only (port 7458); devices and their hashed tokens are in `~/.local/state/agentshub/remote.json`.
+
 ## CLI (`ahub`)
 
 The daemon starts automatically on first use (log: `~/.local/state/agentshub/daemon.log`).
