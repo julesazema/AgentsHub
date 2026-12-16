@@ -1596,6 +1596,23 @@ button svg {
   font-size: 11px;
   color: var(--muted);
 }
+/* A port the session listens on: opens it in the browser. */
+.port-chip {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  cursor: pointer;
+}
+.port-chip:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
 
 /* Home */
 .home {

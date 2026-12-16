@@ -280,6 +280,15 @@ export async function uploadPicture(name: string, data: string): Promise<string>
   return reply.path;
 }
 
+/** Where to open what a session serves on `port`: localhost here; from a phone, a
+ *  private address on the tailnet, valid once. */
+export async function previewUrl(port: number): Promise<string> {
+  const reply = await request({ method: "preview", params: { port } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "preview") throw new Error("unexpected reply to preview");
+  return reply.url;
+}
+
 /** A file's text (null when it isn't text). */
 export async function readFile(path: string): Promise<{ text: string | null; size: number; truncated: boolean }> {
   const reply = await request({ method: "read_file", params: { path } });

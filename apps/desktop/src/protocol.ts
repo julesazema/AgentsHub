@@ -88,6 +88,8 @@ export interface SessionInfo {
   touched_files?: string[];
   /** The exited session this one restarted: shown in its place. */
   restarted_from?: SessionId | null;
+  /** TCP ports its programs listen on (a dev server…), to open them. */
+  ports?: number[];
 }
 
 /** One entry of a folder listing. */
@@ -154,6 +156,7 @@ export type Request =
   | { method: "restart"; params: { session: SessionId } }
   | { method: "running"; params: { session: SessionId } }
   | { method: "push_test" }
+  | { method: "preview"; params: { port: number } }
   | { method: "remove"; params: { session: SessionId } }
   | { method: "rename"; params: { session: SessionId; name: string } }
   | { method: "ack"; params: { session: SessionId } }
@@ -250,6 +253,7 @@ export type Reply =
   | { kind: "push_key"; key: string }
   | { kind: "uploaded"; path: string }
   | { kind: "running"; program: string | null; cwd: string | null }
+  | { kind: "preview"; url: string }
   | { kind: "file"; text: string | null; size: number; truncated: boolean }
   | { kind: "diff"; diff: string; truncated: boolean }
   | { kind: "picture"; mime: string; data: string; size: number }

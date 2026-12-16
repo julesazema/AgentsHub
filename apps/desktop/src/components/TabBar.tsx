@@ -7,6 +7,7 @@ import {
   endDrag,
   newSession,
   openContextMenu,
+  portItems,
   startDrag,
   startRename,
   toggleFiles,
@@ -201,6 +202,7 @@ function Tab({ tab, index, active, dropBefore }: { tab: TabModel; index: number;
               startRename(info.id);
             },
           },
+          ...infos.flatMap(portItems),
           {
             label: infos.length > 1 ? "Close all panes" : "Close",
             hint: active && infos.length === 1 ? "Ctrl+Shift+W" : undefined,

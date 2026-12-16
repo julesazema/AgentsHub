@@ -67,6 +67,7 @@ fn revive(cfg: &Config, mut info: SessionInfo) -> SessionInfo {
     info.activity = None;
     info.turn_started_ms = None;
     info.restarted_from = None;
+    info.ports.clear();
     // A claude conversation that never got a message can't be resumed.
     if info.agent == AgentKind::Claude
         && info.agent_session_id.as_deref().is_some_and(|id| !conversations::claude_has(cfg, id))

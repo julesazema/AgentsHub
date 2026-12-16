@@ -1,6 +1,7 @@
 // User-level operations shared by shortcuts, the palette and the UI.
 
-import { createSession, recentDirs, request, openFolder } from "./daemon";
+import { createSession, openFolder, openUrl, previewUrl, recentDirs, request } from "./daemon";
+import { IS_DESKTOP } from "./platform";
 import { findTab, leaves, mergeTab, moveTab, neighbor, sessionToTab, type Placement, type Side } from "./layout";
 import {
   profileSpec,
@@ -498,6 +499,32 @@ export async function resumeConversation(c: Conversation): Promise<void> {
   spec.name = c.title.length > 40 ? c.title.slice(0, 39) + "…" : c.title;
   await launch(spec);
   useApp.setState({ conversationsOpen: false });
+}
+
+/** Opens what a session serves on `port` in a browser (from a phone, through the tailnet). */
+export async function openPort(port: number) {
+  const failed = (e: unknown) => {
+    const why = String(e).replace(/^Error: /, "");
+    const old = why.includes("does not support");
+    const text = old ? "Update AgentsHub on the computer to open ports from here" : `Cannot open port ${port}: ${why}`;
+    useApp.setState({ toast: { text, action: { label: "OK", run: () => {} } } });
+  };
+  try {
+    const url = await previewUrl(port);
+    if (IS_DESKTOP) return await openUrl(url);
+    // Safari opens windows only right after a tap: if the answer came too late, one more tap.
+    if (!window.open(url, "_blank")) {
+      useApp.setState({ toast: { text: `Port ${port} is ready`, action: { label: "Open", run: () => window.open(url, "_blank") } } });
+    }
+  } catch (e) {
+    failed(e);
+  }
+}
+
+/** Menu entries that open a session's ports. */
+export function portItems(info: SessionInfo): MenuItem[] {
+  if (info.status === "exited") return [];
+  return (info.ports ?? []).map((port) => ({ label: `Open localhost:${port}`, hint: "in the browser", run: () => void openPort(port) }));
 }
 
 /** A short message at the bottom of the window. */

@@ -67,6 +67,7 @@ const sessions: SessionInfo[] = [
     last_turn_ms: 3 * min + 12_000,
     last_prompt: "Make the pricing section responsive",
     created_at_ms: now - 3 * 60 * min,
+    ports: [5173],
   }),
   session({
     id: "44444444-4444-4444-8444-444444444444",

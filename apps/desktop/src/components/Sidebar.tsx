@@ -12,7 +12,7 @@ import {
   Plus,
   Settings,
 } from "lucide-react";
-import { closeSession, openContextMenu, revealFolder, selectProject, showToast, startRename } from "../actions";
+import { closeSession, openContextMenu, openPort, portItems, revealFolder, selectProject, showToast, startRename } from "../actions";
 import { openUrl, recentDirs, repoInfo } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
@@ -327,6 +327,7 @@ function SessionRow({ info }: { info: SessionInfo }) {
       onContextMenu={(e) =>
         openContextMenu(e, [
           { label: "Rename", run: () => startRename(info.id, "sidebar") },
+          ...portItems(info),
           { label: "Close", run: () => closeSession(info.id) },
         ])
       }
@@ -336,6 +337,19 @@ function SessionRow({ info }: { info: SessionInfo }) {
         <span className="session-row-name">
           {renaming ? <RenameInput info={info} className="session-rename" /> : info.name}
           {info.worktree && !renaming && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
+          {!renaming &&
+            info.status !== "exited" &&
+            info.ports?.map((port) => (
+              <button
+                key={port}
+                className="port-chip"
+                title={`Open localhost:${port} in the browser`}
+                onClick={(e) => (e.stopPropagation(), void openPort(port))}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                :{port}
+              </button>
+            ))}
         </span>
         <span className="session-row-state">{stateLine(info, now)}</span>
       </span>

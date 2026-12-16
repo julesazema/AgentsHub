@@ -12,8 +12,11 @@
 //!
 //! Tokens are only stored hashed (SHA-256), in `remote.json` (0600). A revoked
 //! device's connections close at once.
+//!
+//! Previews (`preview`): a port a session listens on, opened from a device
+//! through a gateway that Tailscale publishes too, while the port stays open.
 
-use crate::{conn, fsutil::write_atomic, hub::Hub, now_ms, push, tailscale, Config};
+use crate::{conn, fsutil::write_atomic, hub::Hub, now_ms, preview, push, tailscale, Config};
 use agentshub_protocol::{
     frame::{read_frame, write_frame},
     Event, Frame, PairingCode, RemoteAction, RemoteDevice, RemoteStatus,
@@ -35,6 +38,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     io::Read,
+    net::{IpAddr, SocketAddr},
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -57,6 +61,9 @@ const CLOSE_UNAUTHORIZED: u16 = 4401;
 const CLOSE_REVOKED: u16 = 4403;
 /// Sent on `closing` when remote access is turned off: every connection closes.
 const EVERYONE: &str = "*";
+/// How long the address of a preview opens it, and how many such addresses wait.
+const PREVIEW_TICKET_TTL_MS: u64 = 2 * 60 * 1000;
+const PREVIEW_TICKETS: usize = 20;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
@@ -72,8 +79,25 @@ struct Saved {
     /// Private VAPID key for web push (base64url), made when a device first asks.
     #[serde(default)]
     push_key: Option<String>,
+    /// Preview gateways published on the tailnet, to undo after a crash.
+    #[serde(default)]
+    previews: Vec<SavedPreview>,
 }
 
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct SavedPreview {
+    /// The tailnet's HTTPS port.
+    https: u16,
+    /// The gateway's port on 127.0.0.1.
+    gateway: u16,
+}
+
+/// A port opened for devices: its gateway serves while the port stays open.
+struct OpenPreview {
+    url: String,
+    gateway: u16,
+    task: JoinHandle<()>,
+}
 #[derive(Clone, Serialize, Deserialize)]
 struct SavedDevice {
     id: String,
@@ -86,6 +110,9 @@ struct SavedDevice {
     /// Its browser's push subscription (JSON), when it wants notifications.
     #[serde(default)]
     push: Option<String>,
+    /// SHA-256 of the preview cookie it was last given.
+    #[serde(default)]
+    preview_sha256: Option<String>,
 }
 
 #[derive(Default)]
@@ -100,6 +127,12 @@ struct Inner {
     connections: HashMap<String, u32>,
     /// Why publishing on Tailscale failed, the last time.
     tailscale_error: Option<String>,
+    /// Ports the sessions listen on, and the address to reach each.
+    listening: HashMap<u16, IpAddr>,
+    /// Open previews, by port.
+    previews: HashMap<u16, OpenPreview>,
+    /// One-time preview tickets: (ticket, device, expiry).
+    preview_tickets: Vec<(String, String, u64)>,
 }
 
 pub struct Remote {
@@ -107,13 +140,20 @@ pub struct Remote {
     inner: Mutex<Inner>,
     /// Device ids whose connections must close (`EVERYONE` for all).
     closing: broadcast::Sender<String>,
+    /// Serializes opening previews (each port gets one gateway).
+    opening: Mutex<()>,
 }
 
 impl Remote {
     pub fn load(cfg: &Config) -> Self {
         let file = cfg.state_dir.join("remote.json");
         let saved = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Self { file, inner: Mutex::new(Inner { saved, ..Default::default() }), closing: broadcast::channel(16).0 }
+        Self {
+            file,
+            inner: Mutex::new(Inner { saved, ..Default::default() }),
+            closing: broadcast::channel(16).0,
+            opening: Mutex::new(()),
+        }
     }
 
     fn save(&self, saved: &Saved) {
@@ -133,6 +173,11 @@ impl Remote {
         let mut inner = hub.remote.inner.lock().unwrap();
         if inner.saved.enabled {
             listen(hub, &mut inner);
+        }
+        let stale = inner.saved.previews.clone();
+        if !stale.is_empty() {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || hub.remote.forget_previews(&stale));
         }
         tokio::spawn(notify_devices(Arc::downgrade(hub)));
     }
@@ -220,12 +265,131 @@ impl Remote {
     }
 
     pub fn stop(&self) {
+        self.close_previews();
         let mut inner = self.inner.lock().unwrap();
         if let Some(server) = inner.server.take() {
             server.abort();
         }
         inner.bound = None;
         let _ = self.closing.send(EVERYONE.into());
+    }
+
+    /// The ports sessions listen on now: the previews of ports gone are closed.
+    pub fn ports_changed(&self, listening: HashMap<u16, IpAddr>) {
+        let gone: Vec<OpenPreview> = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.listening = listening;
+            let ports: Vec<u16> = inner.previews.keys().filter(|p| !inner.listening.contains_key(p)).copied().collect();
+            ports.iter().filter_map(|p| inner.previews.remove(p)).collect()
+        };
+        for preview in gone {
+            self.close_preview(preview);
+        }
+    }
+
+    /// An address where `device` opens what a session serves on `port`: the port's
+    /// gateway on the tailnet, with a one-time ticket. Blocks (tailscale CLI).
+    pub fn preview(hub: &Arc<Hub>, device: &str, port: u16) -> Result<String> {
+        let remote = &hub.remote;
+        let _opening = remote.opening.lock().unwrap();
+        let (open, ip) = {
+            let inner = remote.inner.lock().unwrap();
+            if !inner.saved.enabled {
+                bail!("Remote access is off.");
+            }
+            let Some(&ip) = inner.listening.get(&port) else { bail!("Nothing listens on port {port} any more.") };
+            (inner.previews.get(&port).map(|p| p.url.clone()), ip)
+        };
+        let url = match open {
+            Some(url) => url,
+            None => remote.open_preview(hub, port, ip)?,
+        };
+        let ticket = random_hex(24)?;
+        let now = now_ms();
+        let mut inner = remote.inner.lock().unwrap();
+        inner.preview_tickets.retain(|(_, _, expires)| *expires > now);
+        if inner.preview_tickets.len() >= PREVIEW_TICKETS {
+            inner.preview_tickets.remove(0);
+        }
+        inner.preview_tickets.push((ticket.clone(), device.to_string(), now + PREVIEW_TICKET_TTL_MS));
+        Ok(format!("{url}{}?ticket={ticket}", preview::OPEN_PATH))
+    }
+
+    /// Starts a gateway to `ip`:`port` and publishes it on the tailnet.
+    fn open_preview(&self, hub: &Arc<Hub>, port: u16, ip: IpAddr) -> Result<String> {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        listener.set_nonblocking(true)?;
+        let gateway = listener.local_addr()?.port();
+        let keys: Arc<dyn preview::Keys> = hub.clone();
+        let task = preview::serve(tokio::net::TcpListener::from_std(listener)?, keys, SocketAddr::new(ip, port));
+        match tailscale::publish_preview(port, gateway) {
+            Ok(url) => {
+                info!(port, %url, "preview published on the tailnet");
+                let mut inner = self.inner.lock().unwrap();
+                inner.saved.previews.push(SavedPreview { https: tailscale::https_port(&url), gateway });
+                self.save(&inner.saved);
+                inner.previews.insert(port, OpenPreview { url: url.clone(), gateway, task });
+                Ok(url)
+            }
+            Err(e) => {
+                task.abort();
+                warn!(port, "cannot publish the preview: {e}");
+                bail!("{e}")
+            }
+        }
+    }
+
+    fn close_preview(&self, preview: OpenPreview) {
+        preview.task.abort();
+        let saved = SavedPreview { https: tailscale::https_port(&preview.url), gateway: preview.gateway };
+        self.forget_previews(&[saved]);
+        info!(url = %preview.url, "preview closed");
+    }
+
+    fn close_previews(&self) {
+        let open: Vec<OpenPreview> = self.inner.lock().unwrap().previews.drain().map(|(_, p)| p).collect();
+        for preview in open {
+            self.close_preview(preview);
+        }
+    }
+
+    /// Unpublishes these gateways from the tailnet (those it refuses stay listed).
+    fn forget_previews(&self, previews: &[SavedPreview]) {
+        let done: Vec<&SavedPreview> = previews
+            .iter()
+            .filter(|p| match tailscale::unpublish_preview(p.https, p.gateway) {
+                Ok(()) => true,
+                Err(e) => {
+                    warn!(https = p.https, "cannot unpublish a preview: {e}");
+                    false
+                }
+            })
+            .collect();
+        let mut inner = self.inner.lock().unwrap();
+        inner.saved.previews.retain(|p| !done.contains(&p));
+        self.save(&inner.saved);
+    }
+
+    /// Trades a preview ticket for a new cookie secret of its device.
+    fn redeem_preview(&self, ticket: &str) -> Option<String> {
+        let mut inner = self.inner.lock().unwrap();
+        let now = now_ms();
+        let at = inner.preview_tickets.iter().position(|(t, _, expires)| t == ticket && *expires > now)?;
+        let (_, device, _) = inner.preview_tickets.remove(at);
+        if !inner.saved.enabled {
+            return None;
+        }
+        let secret = random_hex(32).ok()?;
+        let d = inner.saved.devices.iter_mut().find(|d| d.id == device)?;
+        d.preview_sha256 = Some(sha256_hex(&secret));
+        self.save(&inner.saved);
+        Some(secret)
+    }
+
+    fn preview_allowed(&self, secret: &str) -> bool {
+        let hash = sha256_hex(secret);
+        let inner = self.inner.lock().unwrap();
+        inner.saved.enabled && inner.saved.devices.iter().any(|d| d.preview_sha256.as_deref() == Some(hash.as_str()))
     }
 
     /// Runs `action`, then reports the state. Blocks (it may call the tailscale CLI).
@@ -235,6 +399,7 @@ impl Remote {
             RemoteAction::Publish => remote.publish()?,
             RemoteAction::Unpublish => remote.unpublish(),
             RemoteAction::Disable => {
+                remote.close_previews();
                 remote.unpublish();
                 Self::change(hub, RemoteAction::Disable)?;
                 remote.inner.lock().unwrap().tailscale_error = None;
@@ -367,6 +532,7 @@ impl Remote {
             paired_ms: now_ms(),
             last_seen_ms: None,
             push: None,
+            preview_sha256: None,
         });
         self.save(&inner.saved);
         info!(device = %id, "remote device paired");
@@ -444,6 +610,15 @@ async fn notify_devices(hub: std::sync::Weak<Hub>) {
                 }
             });
         }
+    }
+}
+
+impl preview::Keys for Hub {
+    fn redeem(&self, ticket: &str) -> Option<String> {
+        self.remote.redeem_preview(ticket)
+    }
+    fn allowed(&self, secret: &str) -> bool {
+        self.remote.preview_allowed(secret)
     }
 }
 
@@ -691,5 +866,41 @@ mod tests {
         assert_eq!(token.len(), 64);
         assert_ne!(token, random_hex(32).unwrap());
         assert_eq!(sha256_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn a_preview_ticket_gives_its_device_a_cookie_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("state")).unwrap();
+        let remote = Remote::load(&Config::in_dir(dir.path(), "ahub".into()));
+        let device = {
+            let mut inner = remote.inner.lock().unwrap();
+            inner.saved.enabled = true;
+            inner.pairing = Some(("ABCDEFGH".into(), now_ms() + 60_000));
+            drop(inner);
+            remote.pair("ABCD-EFGH", "phone").unwrap().1
+        };
+        let ticket = |remote: &Remote, expires: u64| {
+            let t = random_hex(24).unwrap();
+            remote.inner.lock().unwrap().preview_tickets.push((t.clone(), device.clone(), expires));
+            t
+        };
+
+        let t = ticket(&remote, now_ms() + 60_000);
+        let secret = remote.redeem_preview(&t).expect("a fresh ticket");
+        assert!(remote.preview_allowed(&secret));
+        assert!(!remote.preview_allowed("guess"));
+        assert_eq!(remote.redeem_preview(&t), None, "once");
+        assert_eq!(remote.redeem_preview(&ticket(&remote, now_ms() - 1)), None, "expired");
+
+        // Saved hashed, so it holds across restarts.
+        let saved = std::fs::read_to_string(dir.path().join("state/remote.json")).unwrap();
+        assert!(!saved.contains(&secret) && saved.contains(&sha256_hex(&secret)));
+
+        // A new cookie replaces the old one; revoking the device ends both.
+        let newer = remote.redeem_preview(&ticket(&remote, now_ms() + 60_000)).unwrap();
+        assert!(remote.preview_allowed(&newer) && !remote.preview_allowed(&secret));
+        remote.inner.lock().unwrap().saved.devices.clear();
+        assert!(!remote.preview_allowed(&newer));
     }
 }

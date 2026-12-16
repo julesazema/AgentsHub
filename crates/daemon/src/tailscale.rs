@@ -79,7 +79,7 @@ fn served_url(serve: &Value, port: u16) -> Option<String> {
 /// The HTTPS port to publish on: one already ours, else the first free one.
 fn free_https_port(serve: &Value, port: u16) -> Option<u16> {
     if let Some(url) = served_url(serve, port) {
-        return Some(url.rsplit_once(':').and_then(|(_, p)| p.parse().ok()).unwrap_or(443));
+        return Some(https_port(&url));
     }
     let used: Vec<u16> = serve["TCP"].as_object().map(|tcp| tcp.keys().filter_map(|k| k.parse().ok()).collect()).unwrap_or_default();
     HTTPS_PORTS.into_iter().find(|p| !used.contains(p))
@@ -98,11 +98,42 @@ pub fn publish(port: u16) -> Result<String, String> {
     served_url(&serve, port).ok_or_else(|| "tailscale serve did not take the setting.".to_string())
 }
 
+/// Publishes a preview gateway (on 127.0.0.1:`gateway`) on the tailnet, on the
+/// HTTPS port `wanted` (the dev server's own) or the next free one; returns its address.
+pub fn publish_preview(wanted: u16, gateway: u16) -> Result<String, String> {
+    let serve = json(&["serve", "status", "--json"]).ok_or("Tailscale isn't running.")?;
+    if let Some(url) = served_url(&serve, gateway) {
+        return Ok(url);
+    }
+    let used: Vec<u16> = serve["TCP"].as_object().map(|tcp| tcp.keys().filter_map(|k| k.parse().ok()).collect()).unwrap_or_default();
+    let https = (wanted..=wanted.saturating_add(20))
+        .find(|p| !used.contains(p))
+        .ok_or_else(|| format!("Tailscale already serves other things on ports {wanted} to {}.", wanted.saturating_add(20)))?;
+    run(&["serve", "--bg", &format!("--https={https}"), &format!("http://127.0.0.1:{gateway}")]).map_err(explain)?;
+    let serve = json(&["serve", "status", "--json"]).unwrap_or(Value::Null);
+    served_url(&serve, gateway).ok_or_else(|| "tailscale serve did not take the setting.".to_string())
+}
+
+/// Stops publishing a preview gateway, if `https` still leads to it.
+pub fn unpublish_preview(https: u16, gateway: u16) -> Result<(), String> {
+    let Some(serve) = json(&["serve", "status", "--json"]) else { return Ok(()) };
+    let Some(url) = served_url(&serve, gateway) else { return Ok(()) };
+    if https_port(&url) != https {
+        return Ok(());
+    }
+    run(&["serve", &format!("--https={https}"), "off"]).map(drop).map_err(explain)
+}
+
+/// The port of an address `served_url` made.
+pub fn https_port(url: &str) -> u16 {
+    url.trim_start_matches("https://").rsplit_once(':').and_then(|(_, p)| p.parse().ok()).unwrap_or(443)
+}
+
 /// Stops publishing our port (other `tailscale serve` settings are left alone).
 pub fn unpublish(port: u16) -> Result<(), String> {
     let Some(serve) = json(&["serve", "status", "--json"]) else { return Ok(()) };
     let Some(url) = served_url(&serve, port) else { return Ok(()) };
-    let https = url.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(443);
+    let https = https_port(&url);
     run(&["serve", &format!("--https={https}"), "off"]).map(drop).map_err(explain)
 }
 
@@ -154,6 +185,8 @@ mod tests {
         assert_eq!(free_https_port(&serve, 9999), Some(10000), "443 and 8443 are taken");
         assert_eq!(free_https_port(&json!({}), 7458), Some(443));
         assert_eq!(served_url(&json!({}), 7458), None);
+        assert_eq!(https_port("https://laptop.tail1234.ts.net:5173"), 5173);
+        assert_eq!(https_port("https://laptop.tail1234.ts.net"), 443);
     }
 
     #[test]

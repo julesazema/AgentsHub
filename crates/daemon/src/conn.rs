@@ -133,6 +133,20 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream
                         });
                         continue;
                     }
+                    if let (Request::Preview { port }, Peer::Remote { id: device, .. }) = (&request, &peer) {
+                        let (hub, out, device, port) = (hub.clone(), out.clone(), device.clone(), *port);
+                        tokio::spawn(async move {
+                            let result = tokio::task::spawn_blocking(move || crate::remote::Remote::preview(&hub, &device, port))
+                                .await
+                                .unwrap_or_else(|e| Err(anyhow::anyhow!("request failed: {e}")));
+                            let result = match result {
+                                Ok(url) => Reply::Preview { url },
+                                Err(e) => Reply::Error { message: format!("{e:#}") },
+                            };
+                            let _ = out.send(Frame::json(&ServerMsg::Response { id, result })).await;
+                        });
+                        continue;
+                    }
                     if let Request::PushSubscribe { subscription } = request {
                         let result = match &peer {
                             Peer::Remote { id: device, .. } => match hub.remote.set_push(device, subscription) {
@@ -256,6 +270,7 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             let (program, cwd) = hub.get(session)?.running();
             Reply::Running { program, cwd }
         }
+        Request::Preview { port } => Reply::Preview { url: format!("http://localhost:{port}") },
         Request::Restart { session } => Reply::Session { session: hub.restart(session)? },
         Request::Remove { session } => {
             hub.remove(session)?;

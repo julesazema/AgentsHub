@@ -328,6 +328,24 @@ async fn tells_whether_a_shell_runs_something() {
 }
 
 #[tokio::test]
+async fn lists_the_ports_a_session_listens_on() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let script = format!("python3 -c 'import socket,time; s=socket.socket(); s.bind((\"127.0.0.1\", {port})); s.listen(); time.sleep(30)'");
+    let s = client.create(shell(d.dir.path(), &script)).await.unwrap();
+    w.until_info("the port", s.id, |i| i.ports == [port]).await;
+    // Here: the daemon answers with this computer's address.
+    match client.request(Request::Preview { port }).await.unwrap() {
+        Reply::Preview { url } => assert_eq!(url, format!("http://localhost:{port}")),
+        other => panic!("{other:?}"),
+    }
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    w.until_info("no port once it exits", s.id, |i| i.ports.is_empty()).await;
+    d.stop().await;
+}
+
+#[tokio::test]
 async fn only_one_daemon_per_socket() {
     let d = TestDaemon::start().await;
     let cfg = agentshubd::Config::in_dir(d.dir.path(), "ahub".into());

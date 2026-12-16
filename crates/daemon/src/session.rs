@@ -123,6 +123,7 @@ impl Session {
             interrupted: false,
             touched_files: Vec::new(),
             restarted_from: a.restarted_from,
+            ports: Vec::new(),
         };
         let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
         let (in_tx, in_rx) = std_mpsc::channel::<Bytes>();
@@ -389,7 +390,7 @@ impl Session {
 }
 
 /// The processes started by `pid` (Linux: `/proc/<pid>/task/*/children`).
-fn child_processes(pid: libc::pid_t) -> Vec<libc::pid_t> {
+pub(crate) fn child_processes(pid: libc::pid_t) -> Vec<libc::pid_t> {
     let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else { return Vec::new() };
     tasks
         .flatten()

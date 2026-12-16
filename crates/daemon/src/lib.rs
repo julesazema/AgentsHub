@@ -8,6 +8,8 @@ mod fsutil;
 pub mod hub;
 pub mod integrations;
 mod persist;
+mod ports;
+pub mod preview;
 pub mod profiles;
 pub mod recent;
 pub mod remote;
@@ -135,6 +137,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     remote::Remote::start(&hub);
     let ticker = tokio::spawn(status::run_ticker(hub.clone()));
     let saver = tokio::spawn(persist::run(hub.clone()));
+    let ports = tokio::spawn(ports::run(hub.clone()));
     // Count tokens now (the first pass reads every recent transcript), so the
     // app's first usage request is answered at once.
     let warm = hub.clone();
@@ -155,6 +158,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     info!("shutting down");
     ticker.abort();
     saver.abort();
+    ports.abort();
     hub.remote.stop();
     hub.shutdown();
     let _ = std::fs::remove_file(&cfg.socket);

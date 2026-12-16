@@ -6,6 +6,7 @@ import {
   dropOnPane,
   endDrag,
   openContextMenu,
+  portItems,
   revealFolder,
   sideAt,
   startDrag,
@@ -140,6 +141,7 @@ function Pane({
           onContextMenu={(e) =>
             openContextMenu(e, [
               { label: "Rename", hint: "F2", run: () => startRename(info.id) },
+              ...portItems(info),
               { label: "Close", run: () => closeSession(info.id) },
             ])
           }

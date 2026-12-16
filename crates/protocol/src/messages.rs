@@ -247,6 +247,9 @@ pub struct SessionInfo {
     /// in that session's place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restarted_from: Option<SessionId>,
+    /// TCP ports the session's programs listen on (a dev server…), to preview them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
 }
 
 /// Files kept in `SessionInfo::touched_files`.
@@ -502,6 +505,12 @@ pub enum Request {
     /// From a paired device: send it a test notification now. Answers once the
     /// push service took it, or with the push service's error.
     PushTest,
+    /// An address where this client can open what a session serves on `port`
+    /// (listed in `SessionInfo::ports`): `localhost` here, a private HTTPS
+    /// address on the tailnet from a paired device.
+    Preview {
+        port: u16,
+    },
     /// Keep a picture sent from a device (a phone's photo), so an agent can read it.
     /// `data` is base64; replies with where it was saved.
     Upload {
@@ -696,6 +705,8 @@ pub enum Reply {
     Uploaded { path: PathBuf },
     /// `program`: the name of what runs besides the session's own process, if anything.
     Running { program: Option<String>, cwd: Option<PathBuf> },
+    /// Open `url` in a browser (from a device: valid once, for a couple of minutes).
+    Preview { url: String },
     /// `text: None`: not text (binary). `truncated`: only the first `FILE_READ_MAX` bytes.
     File { text: Option<String>, size: u64, truncated: bool },
     Diff { diff: String, truncated: bool },

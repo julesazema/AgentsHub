@@ -4,8 +4,10 @@ import {
   ChevronLeft,
   Keyboard,
   Copy,
+  ExternalLink,
   FolderGit2,
   FolderOpen,
+  Globe,
   History,
   ImagePlus,
   LoaderCircle,
@@ -21,7 +23,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { closeSession, launch, openContextMenu, restartSession } from "../actions";
+import { closeSession, launch, openContextMenu, openPort, restartSession } from "../actions";
 import { useDaemon } from "../useDaemon";
 import { copyText } from "../clipboard";
 import { recentDirs, request, sendInput, uploadPicture } from "../daemon";
@@ -307,6 +309,7 @@ function SessionRow({ info, now, showProject = false }: { info: SessionInfo; now
           <span className={`agent-badge ${info.agent}`}>{AGENT_LABEL[info.agent]}</span>
           {showProject && <span>{baseName(info.project ?? info.cwd)}</span>}
           {info.worktree && <span>⎇ {info.worktree.branch}</span>}
+          {info.status !== "exited" && info.ports?.map((port) => <span key={port}>:{port}</span>)}
         </span>
       </span>
     </button>
@@ -356,6 +359,7 @@ function SessionScreen({ id }: { id: SessionId }) {
   // The keys row, in the conversation view: folded unless asked for (more room for messages).
   const [chatKeys, setChatKeys] = useState(() => localStorage.getItem(CHAT_KEYS_KEY) === "1");
   const [sending, setSending] = useState(false);
+  const [opening, setOpening] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const waiting = info?.status === "waiting";
@@ -513,6 +517,23 @@ function SessionScreen({ id }: { id: SessionId }) {
           <button onClick={() => closeSession(id)}>
             <X size={14} /> Close
           </button>
+        </div>
+      )}
+
+      {!exited && (info.ports ?? []).length > 0 && (
+        <div className="m-ports">
+          <Globe size={14} />
+          {(info.ports ?? []).map((port) => (
+            <button
+              key={port}
+              title={`Open localhost:${port} in the browser`}
+              disabled={opening === port}
+              onClick={() => (setOpening(port), void openPort(port).finally(() => setOpening(null)))}
+            >
+              localhost:{port}
+              {opening === port ? <LoaderCircle size={12} className="spin" /> : <ExternalLink size={12} />}
+            </button>
+          ))}
         </div>
       )}
 

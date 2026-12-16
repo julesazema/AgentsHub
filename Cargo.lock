@@ -94,6 +94,8 @@ dependencies = [
  "base64ct",
  "bytes",
  "futures-util",
+ "hyper",
+ "hyper-util",
  "libc",
  "memchr",
  "portable-pty",
