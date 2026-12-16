@@ -225,7 +225,14 @@ export function MobileFiles({ info, onClose, onMention }: Props) {
   );
 }
 
-function FileView({
+/** A file named in a conversation (`src/a.ts:42`, relative to `cwd`), as a path to open. */
+export function resolveFile(cwd: string, named: string): string {
+  const path = named.replace(/:\d+(?::\d+)?$/, "").replace(/^\.\//, "");
+  if (path.startsWith("/")) return path;
+  return join(cwd, path);
+}
+
+export function FileView({
   info,
   path,
   changed,

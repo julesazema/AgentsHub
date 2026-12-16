@@ -2,6 +2,7 @@ import type { Terminal } from "@xterm/xterm";
 import {
   Bell,
   ChevronLeft,
+  Keyboard,
   Copy,
   FolderGit2,
   FolderOpen,
@@ -38,7 +39,7 @@ import { ContextMenu } from "./ContextMenu";
 import { Conversations } from "./Conversations";
 import { HistoryDialog } from "./HistoryDialog";
 import { MobileChat } from "./MobileChat";
-import { MobileFiles, useBackLayer } from "./MobileFiles";
+import { FileView, MobileFiles, resolveFile, useBackLayer } from "./MobileFiles";
 import { MobileTerminal, READABLE_FONT, promptChoices, terminalText } from "./MobileTerminal";
 import { Settings } from "./Settings";
 import { StatusDot } from "./StatusDot";
@@ -313,6 +314,8 @@ function SessionRow({ info, now, showProject = false }: { info: SessionInfo; now
 }
 
 /** Keys a phone keyboard lacks, as the terminal sends them. */
+const CHAT_KEYS_KEY = "agentshub.chatKeys";
+
 const KEYS: { label: string; title: string; data: string | ((t?: Terminal) => string) }[] = [
   { label: "Esc", title: "Escape", data: "\x1b" },
   { label: "Tab", title: "Tab", data: "\t" },
@@ -349,7 +352,9 @@ function SessionScreen({ id }: { id: SessionId }) {
   const [view, setView] = useState<PhoneView>(() => (info?.agent === "claude" ? phoneView() : "terminal"));
   const [choices, setChoices] = useState<{ key: string; label: string }[]>([]);
   const [pictures, setPictures] = useState<Picture[]>([]);
-  const [layer, setLayer] = useState<"files" | "text" | null>(null);
+  const [layer, setLayer] = useState<"files" | "text" | { file: string } | null>(null);
+  // The keys row, in the conversation view: folded unless asked for (more room for messages).
+  const [chatKeys, setChatKeys] = useState(() => localStorage.getItem(CHAT_KEYS_KEY) === "1");
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -511,7 +516,7 @@ function SessionScreen({ id }: { id: SessionId }) {
         </div>
       )}
 
-      {chat && <MobileChat id={id} />}
+      {chat && <MobileChat id={id} onOpenFile={(path) => setLayer({ file: resolveFile(info.cwd, path) })} />}
       <MobileTerminal
         id={id}
         fitWidth={fitWidth}
@@ -531,6 +536,7 @@ function SessionScreen({ id }: { id: SessionId }) {
               ))}
             </div>
           )}
+          {(!chat || chatKeys) && (
           <div className="m-keys">
             {KEYS.map((k) => (
               <button
@@ -545,6 +551,7 @@ function SessionScreen({ id }: { id: SessionId }) {
               </button>
             ))}
           </div>
+          )}
           {pictures.length > 0 && (
             <div className="m-pictures">
               {pictures.map((p) => (
@@ -576,6 +583,21 @@ function SessionScreen({ id }: { id: SessionId }) {
             >
               <ImagePlus size={19} />
             </button>
+            {chat && (
+              <button
+                type="button"
+                className={`m-attach${chatKeys ? " on" : ""}`}
+                aria-label={chatKeys ? "Hide the keys" : "Show the keys (Esc, Tab, arrows…)"}
+                aria-pressed={chatKeys}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  localStorage.setItem(CHAT_KEYS_KEY, chatKeys ? "0" : "1");
+                  setChatKeys(!chatKeys);
+                }}
+              >
+                <Keyboard size={19} />
+              </button>
+            )}
             <input
               ref={picker}
               type="file"
@@ -626,6 +648,14 @@ function SessionScreen({ id }: { id: SessionId }) {
         />
       )}
       {layer === "text" && <SelectText id={id} onClose={() => setLayer(null)} />}
+      {typeof layer === "object" && layer !== null && (
+        <FileView
+          info={info}
+          path={layer.file}
+          changed={(info.touched_files ?? []).includes(layer.file)}
+          onClose={() => setLayer(null)}
+        />
+      )}
     </div>
   );
 }

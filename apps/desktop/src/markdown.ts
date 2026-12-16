@@ -85,3 +85,20 @@ export function parseBlocks(src: string): Block[] {
   }
   return blocks;
 }
+
+const FILE_EXTENSIONS =
+  "ts|tsx|js|jsx|mjs|cjs|json|jsonl|rs|toml|md|mdx|css|scss|html|py|go|java|kt|swift|c|h|cc|cpp|hpp|cs|rb|php|sh|bash|zsh|fish|yml|yaml|lock|txt|sql|vue|svelte|xml|svg|png|jpe?g|gif|webp|ini|cfg|conf|env|gradle|proto|graphql|dart|lua|zig|ex|exs|nix";
+const NAMED_FILE = new RegExp(`^[\\w@-][\\w@.-]*\\.(?:${FILE_EXTENSIONS})$`, "i");
+
+/**
+ * Whether `text` (inline code, a link) names a file: a path with a folder
+ * (`src/app.ts`, `./run`, `~/notes/a`), or a name with a known extension
+ * (`Cargo.toml`), maybe followed by `:line`. Not `useApp.getState`, `v0.1.5`,
+ * a folder (`src/`) or a URL.
+ */
+export function looksLikeFile(text: string): boolean {
+  const path = text.replace(/:\d+(?::\d+)?$/, "");
+  if (!path || path.length > 200 || /^[a-z][a-z0-9+.-]*:/i.test(path)) return false;
+  if (path.includes("/")) return /^[~\w@.\/-]+$/.test(path) && !path.endsWith("/") && /[\w@-]$/.test(path);
+  return NAMED_FILE.test(path);
+}

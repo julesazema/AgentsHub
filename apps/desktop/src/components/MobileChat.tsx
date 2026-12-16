@@ -1,25 +1,43 @@
 // A claude session as a conversation, on the phone: what you asked, what claude
-// answered, and the tools it used (opened with a tap). Read from claude's
-// transcript; the input bar below still types into the session.
+// answered, and the tools it used (opened with a tap). Each turn starts with
+// when you asked and ends with what it took. Read from claude's transcript; the
+// input bar below still types into the session.
 
 import { ArrowDown, Check, ChevronDown, ChevronRight, Image as ImageIcon, LoaderCircle, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { transcript } from "../daemon";
 import type { ChatItem, SessionId } from "../protocol";
 import { useApp } from "../store";
-import { Markdown } from "./Markdown";
+import { relativeTo } from "../terminals";
+import { Markdown, MarkdownFiles } from "./Markdown";
 import { DiffLines } from "./MobileFiles";
 
 type Tool = Extract<ChatItem, { kind: "tool" }>;
 type Result = Extract<ChatItem, { kind: "tool_result" }>;
 
-/** What the view shows: tools run in a row are grouped. */
-type Row = { kind: "item"; item: ChatItem } | { kind: "tools"; id: string; tools: Tool[] };
+/** What a turn took: steps, the files it changed, how long. */
+interface TurnSummary {
+  steps: number;
+  files: string[];
+  ms: number | null;
+}
+
+/**
+ * What the view shows: tools run in a row are grouped; a turn (your message and
+ * what follows) starts with when you sent it and ends with what it took.
+ */
+type Row =
+  | { kind: "item"; item: ChatItem }
+  | { kind: "tools"; id: string; tools: Tool[] }
+  | { kind: "turn"; id: string; at: string | null }
+  | { kind: "summary"; id: string; summary: TurnSummary };
 
 /** Consecutive tools of the same turn, shown as one row past this many. */
 const GROUP_FROM = 3;
+/** Tools that change a file; their summary is `Edit: <path>`. */
+const WRITES = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 
-function rows(items: ChatItem[]): Row[] {
+function rows(items: ChatItem[], results: Map<string, Result>, ongoing: boolean): Row[] {
   const out: Row[] = [];
   let run: Tool[] = [];
   const flush = () => {
@@ -27,17 +45,63 @@ function rows(items: ChatItem[]): Row[] {
     else for (const t of run) out.push({ kind: "item", item: t });
     run = [];
   };
+  // The turn being read: from its first item to its last.
+  let turn: { first: string | null; last: string | null; steps: number; files: string[]; answered: boolean } | null =
+    null;
+  const endTurn = (id: string) => {
+    flush();
+    if (turn && turn.steps > 0 && turn.answered) {
+      const ms = turn.first && turn.last ? Date.parse(turn.last) - Date.parse(turn.first) : NaN;
+      out.push({ kind: "summary", id: `end-${id}`, summary: { steps: turn.steps, files: turn.files, ms: ms >= 0 ? ms : null } });
+    }
+    turn = null;
+  };
   for (const item of items) {
     if (item.kind === "tool_result") continue;
+    if (item.kind === "user") {
+      endTurn(item.id);
+      out.push({ kind: "turn", id: `turn-${item.id}`, at: item.at ?? null });
+    }
+    turn ??= { first: item.at ?? null, last: null, steps: 0, files: [], answered: false };
+    turn.last = item.at ?? turn.last;
     if (item.kind === "tool") {
+      turn.steps++;
+      const path = item.summary.slice(item.name.length + 2);
+      if (WRITES.has(item.name) && path && !results.get(item.tool_id)?.error && !turn.files.includes(path)) {
+        turn.files.push(path);
+      }
       run.push(item);
       continue;
     }
+    if (item.kind === "assistant") turn.answered = true;
     flush();
     out.push({ kind: "item", item });
   }
-  flush();
+  // The last turn is over once the agent stops.
+  if (ongoing) flush();
+  else endTurn("last");
   return out;
+}
+
+/** `14:32`, `Yesterday 14:32`, `Mon 14:32` or `3 Dec 14:32`. */
+function when(at: string): string | null {
+  const t = new Date(at);
+  if (Number.isNaN(t.getTime())) return null;
+  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(t)) / 86_400_000);
+  if (days === 0) return time;
+  if (days === 1) return `Yesterday ${time}`;
+  if (days < 7) return `${t.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return `${t.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+}
+
+/** `45 s`, `4 min`, `1 h 12`. */
+function took(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const min = Math.round(s / 60);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;
 }
 
 /** Follows the conversation: all of it on open, then what claude adds. */
@@ -105,7 +169,13 @@ function useTranscript(id: SessionId) {
   return { items, earlier, loaded, error };
 }
 
-export function MobileChat({ id }: { id: SessionId }) {
+interface Props {
+  id: SessionId;
+  /** Opens a file named in the conversation (relative to the session's folder, maybe with `:line`). */
+  onOpenFile: (path: string) => void;
+}
+
+export function MobileChat({ id, onOpenFile }: Props) {
   const info = useApp((s) => s.sessions[id]);
   const { items, earlier, loaded, error } = useTranscript(id);
   const scroller = useRef<HTMLDivElement>(null);
@@ -117,7 +187,8 @@ export function MobileChat({ id }: { id: SessionId }) {
     for (const i of items) if (i.kind === "tool_result") map.set(i.tool_id, i);
     return map;
   }, [items]);
-  const list = useMemo(() => rows(items), [items]);
+  const working = info?.status === "working" || info?.status === "starting";
+  const list = useMemo(() => rows(items, results, working), [items, results, working]);
 
   // Stay at the bottom while it is followed; leave it where it is when read higher up.
   useLayoutEffect(() => {
@@ -132,9 +203,8 @@ export function MobileChat({ id }: { id: SessionId }) {
     setShowDown(!atBottom.current);
   };
 
-  const working = info?.status === "working" || info?.status === "starting";
-
   return (
+    <MarkdownFiles.Provider value={onOpenFile}>
     <div className="m-chat-wrap">
       <div className="m-chat" ref={scroller} onScroll={onScroll}>
         {earlier && <p className="m-chat-notice">Earlier messages are not shown here.</p>}
@@ -143,13 +213,24 @@ export function MobileChat({ id }: { id: SessionId }) {
         {loaded && items.length === 0 && !error && (
           <p className="m-empty">No messages yet. Write to Claude below.</p>
         )}
-        {list.map((row) =>
-          row.kind === "tools" ? (
-            <ToolGroup key={row.id} tools={row.tools} results={results} />
-          ) : (
-            <Entry key={row.item.id} item={row.item} results={results} />
-          ),
-        )}
+        {list.map((row) => {
+          switch (row.kind) {
+            case "tools":
+              return <ToolGroup key={row.id} tools={row.tools} results={results} />;
+            case "turn": {
+              const time = row.at && when(row.at);
+              return (
+                <div key={row.id} className="m-turn">
+                  {time && <span>{time}</span>}
+                </div>
+              );
+            }
+            case "summary":
+              return <Summary key={row.id} summary={row.summary} cwd={info?.cwd ?? ""} onOpenFile={onOpenFile} />;
+            default:
+              return <Entry key={row.item.id} item={row.item} results={results} />;
+          }
+        })}
         {working && (
           <div className="m-chat-working">
             <LoaderCircle size={14} className="spin" /> {info?.activity ?? "Working…"}
@@ -167,6 +248,47 @@ export function MobileChat({ id }: { id: SessionId }) {
         >
           <ArrowDown size={18} />
         </button>
+      )}
+    </div>
+    </MarkdownFiles.Provider>
+  );
+}
+
+/** Files listed at the end of a turn before "+ n more". */
+const FILES_SHOWN = 4;
+
+/** A changed file as listed: from the session's folder, else its folder and name. */
+function shortFile(cwd: string, path: string): string {
+  const rel = path.startsWith("/") ? relativeTo(cwd, path) : path;
+  if (rel && !rel.startsWith("..")) return rel;
+  return path.split("/").filter(Boolean).slice(-2).join("/");
+}
+
+/** The end of a turn: how many steps, how long, the files changed (each opens). */
+function Summary({ summary, cwd, onOpenFile }: { summary: TurnSummary; cwd: string; onOpenFile: (path: string) => void }) {
+  const { steps, files, ms } = summary;
+  const [all, setAll] = useState(false);
+  const shown = all || files.length <= FILES_SHOWN + 1 ? files : files.slice(0, FILES_SHOWN);
+  const parts = [steps === 1 ? "1 step" : `${steps} steps`, ms !== null && ms >= 1000 ? took(ms) : null];
+  return (
+    <div className="m-summary">
+      <span className="m-summary-line">
+        <Check size={13} /> {parts.filter(Boolean).join(" · ")}
+        {files.length > 0 && ` · ${files.length === 1 ? "1 file changed" : `${files.length} files changed`}`}
+      </span>
+      {files.length > 0 && (
+        <span className="m-summary-files">
+          {shown.map((f) => (
+            <button key={f} type="button" className="md-file" title={f} onClick={() => onOpenFile(f)}>
+              <code>{shortFile(cwd, f)}</code>
+            </button>
+          ))}
+          {shown.length < files.length && (
+            <button type="button" className="m-summary-more" onClick={() => setAll(true)}>
+              + {files.length - shown.length} more
+            </button>
+          )}
+        </span>
       )}
     </div>
   );
