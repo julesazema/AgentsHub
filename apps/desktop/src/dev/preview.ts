@@ -1,5 +1,5 @@
 // Design preview: runs the real UI in a plain browser against a fake daemon.
-// Open /preview.html?view=home|tabs|split[&dialog=conversations|history|palette|launcher|settings|update[&section=Usage]][&update=deb|appimage|aur|whats-new[&auto=0]].
+// Open /preview.html?view=home|tabs|split[&dialog=conversations|history|palette|launcher|settings|update|whats-new[&section=Usage]][&update=deb|appimage|aur|whats-new[&auto=0]][&sheet=1].
 import type { Conversation, HistoryEvent, Profile, RecentDir, SessionInfo, UpdateState, WorktreeInfo } from "../protocol";
 
 const params = new URLSearchParams(location.search);
@@ -309,7 +309,23 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
     // ?update=appimage|deb|aur: a newer release is downloaded; ?update=whats-new: one was just installed.
     case "update": {
       const kind = params.get("update");
-      const release = { version: "0.2.0", notes: "- **Pastre** is the new name of AgentsHub\n- Updates install without a password\n- What's new, after each update" };
+      const release = {
+        version: "0.2.0",
+        date: "2026-12-17T14:02:14+00:00",
+        notes: [
+          "AgentsHub is now Pastre",
+          "Occitan for “the shepherd”. Your sessions, settings and paired phones come along.",
+          "",
+          "- **Updates by themselves**: installed the next time Pastre starts, with no password.",
+          "- **From your phone**: a notification when a version is ready, and a button to install it.",
+          "- **What's new**: the notes before installing, and once after each update.",
+          "- **New commands**: `pastre` and `pastred`; `ahub` works through 0.2.",
+          "- On Arch, `pastre-bin` replaces `agentshub-bin`.",
+          "",
+          "### Fixed",
+          "- An agent's own listening socket no longer shows up as a dev server.",
+        ].join("\n"),
+      };
       const state: UpdateState = {
         current: kind === "whats-new" ? "0.2.0" : "0.1.9",
         kind: kind === "appimage" || kind === "aur" ? kind : "deb",
@@ -427,6 +443,17 @@ if (params.get("open")) {
   setTimeout(() => useApp.getState().activate(sessions[Number(params.get("open"))].id), 300);
 }
 
+// &sheet=1: the update dialog as the phone shows it, over the desktop layout.
+if (params.get("sheet")) {
+  const [{ createElement }, { createRoot }, { UpdateDialog }] = await Promise.all([
+    import("react"),
+    import("react-dom/client"),
+    import("../components/UpdateDialog"),
+  ]);
+  const host = document.body.appendChild(document.createElement("div"));
+  createRoot(host).render(createElement(UpdateDialog, { sheet: true }));
+}
+
 const dialog = params.get("dialog");
 if (dialog) {
   const { useApp } = await import("../store");
@@ -438,6 +465,7 @@ if (dialog) {
     if (dialog === "shortcuts") useApp.setState({ shortcutsOpen: true });
     if (dialog === "settings") useApp.setState({ settingsOpen: true });
     if (dialog === "update") useApp.setState({ updateDialog: "offer" });
+    if (dialog === "whats-new") useApp.setState({ updateDialog: "whats-new" });
   }, 300);
   // &section=Notifications: open Settings on that section.
   const section = params.get("section");

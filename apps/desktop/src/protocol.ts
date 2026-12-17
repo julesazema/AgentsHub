@@ -153,8 +153,10 @@ export type InstallKind = "appimage" | "deb" | "aur" | "dev";
 
 export interface Release {
   version: string;
-  /** What's new: short Markdown bullets. */
+  /** What's new: a headline, then Markdown bullets (releaseNotes.ts). */
   notes: string;
+  /** When it was published (RFC 3339). */
+  date?: string | null;
 }
 
 export type UpdatePhase =

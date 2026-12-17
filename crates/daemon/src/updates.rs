@@ -65,7 +65,15 @@ struct Manifest {
     version: String,
     #[serde(default)]
     notes: String,
+    #[serde(default)]
+    pub_date: Option<String>,
     platforms: HashMap<String, Platform>,
+}
+
+impl Manifest {
+    fn release(&self) -> Release {
+        Release { version: self.version.clone(), notes: self.notes.clone(), date: self.pub_date.clone() }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -204,14 +212,14 @@ pub async fn check(hub: &Arc<Hub>) -> Result<()> {
                 let current = current_version(installation.as_ref());
                 if inner.saved.whats_new && manifest.version == current {
                     inner.saved.whats_new = false;
-                    inner.saved.last_installed = Some(Release { version: current.clone(), notes: manifest.notes.clone() });
+                    inner.saved.last_installed = Some(manifest.release());
                     save(hub, &inner);
                 }
                 inner.available = newer(&manifest.version, &current).then(|| {
                     let platform = installation
                         .and_then(|i| platform_key(i.kind))
                         .and_then(|key| manifest.platforms.get(key).cloned());
-                    (Release { version: manifest.version.clone(), notes: manifest.notes.clone() }, platform)
+                    (manifest.release(), platform)
                 });
                 let ready = inner.saved.ready.as_ref().map(|r| r.release.version.clone());
                 let available = inner.available.as_ref().map(|(r, _)| r.version.clone());

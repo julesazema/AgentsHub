@@ -400,9 +400,13 @@ pub struct Installation {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Release {
     pub version: String,
-    /// What's new, as the release notes say it (short Markdown bullets).
+    /// What's new, as the release notes say it: a headline, then Markdown bullets
+    /// (`- **Title**: what it does`), then `### Fixed`… (see releaseNotes.ts).
     #[serde(default)]
     pub notes: String,
+    /// When it was published (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

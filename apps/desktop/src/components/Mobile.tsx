@@ -90,7 +90,7 @@ export function MobileApp() {
       <Toast />
       <ContextMenu />
       <ConfirmDialog />
-      <UpdateDialog />
+      <UpdateDialog sheet />
     </>
   );
 }

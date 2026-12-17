@@ -434,25 +434,151 @@ kbd {
   line-height: 1.5;
   white-space: pre-line; /* paragraphs */
 }
-/* A new version: its notes scroll, the buttons stay. */
-.update-dialog > p {
-  margin: 0 0 8px;
+/* A new version (UpdateDialog): a banner with the headline, the features as cards,
+   then the rest; the notes scroll, the banner and the buttons stay. */
+.modal.update-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 94vw);
+  max-height: calc(100vh - 12vh - 32px);
+  padding: 0;
+  overflow: hidden;
 }
-.update-notes {
-  max-height: min(46vh, 420px);
-  overflow-y: auto;
-  padding: 2px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  line-height: 1.5;
+.update-banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 20px;
+  padding: 26px 28px 24px;
+  background: var(--accent);
+  color: var(--accent-fg);
 }
-.update-dialog > .update-status {
-  margin: 12px 0 0;
+.update-mark {
+  flex: none;
+}
+.update-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.update-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+.update-banner h2 {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.update-banner h2.long {
+  font-size: 18px;
+}
+.update-banner p {
+  margin: 0;
+  font-size: 13.5px;
   line-height: 1.45;
+}
+.update-banner code {
+  background: color-mix(in srgb, var(--accent-fg) 12%, transparent);
+}
+.update-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 20px 24px 4px;
+  overflow-y: auto;
+}
+.update-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.update-cards.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.update-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  line-height: 1.45;
+}
+.update-card > svg {
+  color: var(--accent);
+}
+.update-card strong {
+  color: var(--text);
+}
+.update-card > span {
+  color: var(--muted);
+}
+.update-section h3 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.update-section ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--code);
+  line-height: 1.6;
+}
+.update-all {
+  align-self: flex-start;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
+}
+.update-all:hover {
+  text-decoration: underline;
+}
+.update-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 24px 20px;
+}
+.update-foot > .update-all,
+.update-foot > .update-status {
+  flex: 1;
+  align-self: center;
+}
+.update-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
 }
 .update-status.error {
   color: var(--danger);
+}
+.update-progress {
+  display: block;
+  width: 160px;
+  max-width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.update-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.3s;
 }
 
 .launcher {

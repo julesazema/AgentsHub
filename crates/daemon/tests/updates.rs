@@ -37,6 +37,7 @@ async fn serve_release(deb: Vec<u8>, signature: String, version: &str) -> String
     let manifest = serde_json::json!({
         "version": version,
         "notes": "- Pastre is the new name of AgentsHub",
+        "pub_date": "2026-12-17T14:02:14+00:00",
         "platforms": { "linux-x86_64-deb": { "url": format!("{base}/pastre.deb"), "signature": signature } },
     });
     let app = axum::Router::new()
@@ -97,6 +98,7 @@ async fn a_signed_release_downloads_installs_and_restarts_the_daemon() {
     let release = state.available.unwrap();
     assert_eq!(release.version, "0.9.1");
     assert!(release.notes.contains("new name"));
+    assert_eq!(release.date.as_deref(), Some("2026-12-17T14:02:14+00:00"));
     let file = dir.path().join("state/updates/pastre.deb");
     assert_eq!(std::fs::read(&file).unwrap(), deb);
 

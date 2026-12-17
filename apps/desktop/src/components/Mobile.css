@@ -1356,3 +1356,113 @@ button.m-update {
     min-height: 40px;
   }
 }
+
+/* A new version, or what's new after it (UpdateDialog): a sheet over nearly the whole screen. */
+.update-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: calc(100% - 48px);
+  padding: 8px 22px calc(18px + env(safe-area-inset-bottom));
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 18px 18px 0 0;
+  background: var(--panel);
+  font-size: 15px;
+}
+.update-sheet-grip {
+  flex: none;
+  align-self: center;
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+.update-sheet-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+.update-sheet-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 22px;
+  text-align: center;
+}
+.update-sheet-head .update-kicker {
+  margin-top: 6px;
+  color: var(--accent);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 1;
+}
+.update-sheet-head h2 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+}
+.update-sheet-head p {
+  margin: 0;
+  color: var(--code);
+  line-height: 1.45;
+}
+.update-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.update-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.update-row-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.update-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.45;
+}
+.update-row-text > span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.update-sheet .update-section ul {
+  font-size: 14px;
+}
+.update-sheet .update-all {
+  font-size: 14px;
+}
+.update-sheet-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.update-sheet-actions button {
+  min-height: 50px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.update-sheet-actions .update-status {
+  align-items: center;
+  text-align: center;
+}

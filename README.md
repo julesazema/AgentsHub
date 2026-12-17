@@ -152,7 +152,18 @@ claude sessions report their status through per-session hooks (`claude --setting
 ## Releasing
 
 1. Bump `version` in `Cargo.toml` (`[workspace.package]`; the app takes its version from there) and commit.
-2. `git tag -a v0.2.0 -m "What changed (shown in the app's update dialog)"` and `git push --follow-tags`.
+2. `git tag -a v0.2.0 -F notes.md` and `git push --follow-tags`. The tag's message is the release notes, on GitHub and in the app's update dialog, which lays them out from this shape (`apps/desktop/src/releaseNotes.ts`):
+
+   ```markdown
+   The headline, in the banner
+   A sentence or two under it.
+
+   - **A feature's title**: what it does, shown as a card (two to four read best).
+   - Anything else, without a title, listed under "Also".
+
+   ### Fixed
+   - One line per fix.
+   ```
 3. `.github/workflows/release.yml` tests, builds and signs the `.deb` and the AppImage, and publishes them with `latest.json` (read by installed copies) and the `PKGBUILD` (copy it to the AUR repository `pastre-bin`, with `makepkg --printsrcinfo > .SRCINFO`).
 
 The updater key pair: the public key is `RELEASE_KEY` in `crates/install-update/src/lib.rs`; the private key must be in the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, empty if none). Losing it means installed copies can no longer update themselves.
