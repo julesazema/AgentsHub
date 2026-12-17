@@ -98,6 +98,13 @@ export function MobileApp() {
  * top of the screen. The status bar is opaque (index.html), so without the
  * keyboard the visible area is the whole screen.
  */
+/** The keyboard's height last time, per screen width: `agentshub.keyboardHeight.<width>`. */
+const KEYBOARD_KEY = "agentshub.keyboardHeight";
+
+function isTextField(el: EventTarget | null): el is HTMLInputElement | HTMLTextAreaElement {
+  return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type !== "file");
+}
+
 function useViewportHeight() {
   useEffect(() => {
     const vv = window.visualViewport;
@@ -105,17 +112,46 @@ function useViewportHeight() {
     // The tallest the visible area has been at this width (portrait, landscape): the
     // screen without keyboard. iOS may shrink the window with the keyboard too.
     const tallest = new Map<number, number>();
+    // Until then, the room made for a keyboard on its way stays (see `anticipate`).
+    let anticipating = 0;
+    const keyboardKey = () => `${KEYBOARD_KEY}.${window.innerWidth}`;
+    const place = (height: number, top: number) => {
+      root.style.setProperty("--m-vh", `${Math.round(height)}px`);
+      root.style.setProperty("--m-vtop", `${Math.max(0, Math.round(top))}px`);
+    };
     const set = () => {
       const height = vv?.height ?? window.innerHeight;
       const full = Math.max(height, tallest.get(window.innerWidth) ?? 0);
       tallest.set(window.innerWidth, full);
-      const field = document.activeElement;
-      const typing = field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.type !== "file");
-      root.toggleAttribute("data-keyboard", typing && height < full - 120);
-      root.style.setProperty("--m-vh", `${Math.round(vv?.height ?? window.innerHeight)}px`);
-      root.style.setProperty("--m-vtop", `${Math.max(0, Math.round(vv?.offsetTop ?? 0))}px`);
+      const typing = isTextField(document.activeElement);
+      const open = typing && height < full - 120;
+      if (open) localStorage.setItem(keyboardKey(), String(Math.round(full - height)));
+      if (!open && Date.now() < anticipating) return;
+      anticipating = 0;
+      root.toggleAttribute("data-keyboard", open);
+      place(height, vv?.offsetTop ?? 0);
       // Keyboard closed: nothing should stay scrolled.
       if ((vv?.offsetTop ?? 0) <= 0 && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0);
+    };
+    // A touch on a text field: make room for the keyboard before it gets focus, with
+    // the keyboard's last height. iOS then finds the field above the keyboard and
+    // leaves the page in place, instead of pushing it up (header off the top) until
+    // the keyboard is out.
+    const anticipate = (e: PointerEvent) => {
+      const field = e.target;
+      const keyboard = Number(localStorage.getItem(keyboardKey())) || 0;
+      if (!isTextField(field) || document.activeElement === field || keyboard <= 0) return;
+      const full = tallest.get(window.innerWidth) ?? vv?.height ?? window.innerHeight;
+      anticipating = Date.now() + 1000;
+      root.setAttribute("data-keyboard", "");
+      place(full - keyboard, 0);
+      // A touch that didn't focus it (a scroll, a long press): back as it was.
+      window.setTimeout(() => {
+        if (document.activeElement !== field) {
+          anticipating = 0;
+          set();
+        }
+      }, 700);
     };
     set();
     vv?.addEventListener("resize", set);
@@ -123,12 +159,14 @@ function useViewportHeight() {
     window.addEventListener("resize", set);
     window.addEventListener("focusout", set);
     window.addEventListener("focusin", set);
+    document.addEventListener("pointerdown", anticipate, true);
     return () => {
       vv?.removeEventListener("resize", set);
       vv?.removeEventListener("scroll", set);
       window.removeEventListener("resize", set);
       window.removeEventListener("focusout", set);
       window.removeEventListener("focusin", set);
+      document.removeEventListener("pointerdown", anticipate, true);
       root.style.removeProperty("--m-vh");
       root.style.removeProperty("--m-vtop");
       root.removeAttribute("data-keyboard");
