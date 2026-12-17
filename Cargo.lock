@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "agentshub-desktop"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "agentshub-protocol",
  "notify-rust",
@@ -73,7 +73,7 @@ dependencies = [
 
 [[package]]
 name = "agentshub-protocol"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "bytes",
  "libc",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "agentshubd"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "agentshub-protocol",
  "anyhow",
@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "ahub"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "agentshub-protocol",
  "agentshubd",
