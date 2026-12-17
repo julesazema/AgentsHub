@@ -4,6 +4,7 @@
 mod arch_update;
 mod bridge;
 mod install;
+mod legacy;
 mod notices;
 mod notify;
 mod settings;
@@ -13,6 +14,7 @@ mod updates;
 use tauri::{Manager, WindowEvent};
 
 fn main() {
+    legacy::migrate();
     install::prepare_daemon_binaries();
     tauri::Builder::default()
         // Must come first: a second launch shows the running window instead.

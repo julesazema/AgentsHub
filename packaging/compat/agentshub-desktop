@@ -1,0 +1,4 @@
+#!/bin/sh
+# AgentsHub's app, renamed Pastre in 0.2. An AgentsHub that updates itself
+# restarts this path; kept for 0.2.x.
+exec /usr/bin/pastre-desktop "$@"

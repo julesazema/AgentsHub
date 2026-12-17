@@ -25,7 +25,7 @@ The script picks one of the files of the [latest release](https://github.com/jul
 
 | System | Manual install | Uninstall |
 |---|---|---|
-| Ubuntu, Debian, Mint… | `sudo apt install ./Pastre_<version>_amd64.deb` | `sudo apt remove agents-hub` |
+| Ubuntu, Debian, Mint… | `sudo apt install ./Pastre_<version>_amd64.deb` | `sudo apt remove pastre` |
 | Arch, Manjaro, EndeavourOS… | the release's `PKGBUILD`: `makepkg -si` in its folder | `sudo pacman -R pastre-bin` |
 | Others | the `.AppImage`: `chmod +x`, then run it | delete `~/.local/bin/Pastre.AppImage` and `~/.local/share/applications/pastre.desktop` |
 
@@ -35,6 +35,16 @@ The script picks one of the files of the [latest release](https://github.com/jul
 - Linux x86_64 only for now.
 
 </details>
+
+### Coming from AgentsHub
+
+Pastre was called AgentsHub before 0.2. An installed AgentsHub updates to Pastre like to any other version:
+
+- Your sessions keep running in the AgentsHub daemon until you restart it from the status bar. Pastre's daemon then takes over the sessions, paired phones, profiles and the agy hook.
+- The app's settings come along. The commands are now `pastre` and `pastred`; `ahub` keeps working through 0.2.
+- On a phone, the Home Screen app keeps working; add it again to get the new name and icon.
+- On Arch, `pastre-bin` replaces `agentshub-bin`.
+- If you set up the optional `agentshubd` systemd user service: `systemctl --user disable --now agentshubd`, then set up `packaging/pastred.service` instead.
 
 ## Build
 

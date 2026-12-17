@@ -15,8 +15,8 @@ use crate::{
     tray,
 };
 use pastre_protocol::{
-    client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
-    paths, Event, Reply, Request, SessionId, SessionInfo,
+    client::{connect_or_spawn, live_socket, terminate_daemon, Client, ClientError, Incoming},
+    Event, Reply, Request, SessionId, SessionInfo,
 };
 use serde_json::json;
 use std::{
@@ -263,7 +263,7 @@ pub async fn send_input(bridge: State<'_, Bridge>, session: SessionId, data: Str
 /// starts the current version.
 #[tauri::command]
 pub async fn restart_daemon() -> Result<(), String> {
-    terminate_daemon(&paths::socket_path()).await.map(|_| ()).map_err(|e| e.to_string())
+    terminate_daemon(&live_socket()).await.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The sessions on screen: no notification for them while the window has focus.

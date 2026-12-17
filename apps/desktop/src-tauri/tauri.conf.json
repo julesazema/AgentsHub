@@ -37,9 +37,14 @@
     ],
     "linux": {
       "deb": {
+        "provides": ["agents-hub"],
+        "conflicts": ["agents-hub"],
+        "replaces": ["agents-hub"],
         "files": {
           "/usr/bin/pastred": "../../../target/release/pastred",
-          "/usr/bin/pastre": "../../../target/release/pastre"
+          "/usr/bin/pastre": "../../../target/release/pastre",
+          "/usr/bin/ahub": "../../../packaging/compat/ahub",
+          "/usr/bin/agentshub-desktop": "../../../packaging/compat/agentshub-desktop"
         }
       },
       "appimage": {

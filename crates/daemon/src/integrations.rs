@@ -15,6 +15,8 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 pub const HOOK_KEY: &str = "pastre";
+/// The key under AgentsHub, Pastre's name before 0.2.
+const LEGACY_HOOK_KEY: &str = "agentshub";
 pub const AGY_HOOK_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PostToolUse", "Stop"];
 
 fn read(path: &Path) -> Result<Map<String, Value>> {
@@ -62,9 +64,10 @@ pub fn set_agy_hooks(cfg: &Config, enable: bool) -> Result<()> {
     let path = &cfg.agy_hooks;
     let mut hooks = read(path)?;
     let had_file = path.exists();
+    let legacy = hooks.remove(LEGACY_HOOK_KEY).is_some();
     if enable {
         hooks.insert(HOOK_KEY.to_string(), agy_hook_spec(&cfg.pastre_bin));
-    } else if hooks.remove(HOOK_KEY).is_none() {
+    } else if hooks.remove(HOOK_KEY).is_none() && !legacy {
         return Ok(());
     }
     let backup = path.with_extension("json.before-pastre");
@@ -74,6 +77,14 @@ pub fn set_agy_hooks(cfg: &Config, enable: bool) -> Result<()> {
     let mut text = serde_json::to_string_pretty(&Value::Object(hooks))?;
     text.push('\n');
     write_atomic(path, text.as_bytes())
+}
+
+/// AgentsHub's hook, if agy has it, becomes Pastre's.
+pub fn rename_legacy_agy_hook(cfg: &Config) -> Result<()> {
+    if read(&cfg.agy_hooks)?.contains_key(LEGACY_HOOK_KEY) {
+        set_agy_hooks(cfg, true)?;
+    }
+    Ok(())
 }
 
 fn shell_quote(s: &str) -> String {
@@ -110,6 +121,24 @@ mod tests {
         assert!(!agy_hooks_installed(&cfg).unwrap());
         let after: Map<String, Value> = serde_json::from_str(&std::fs::read_to_string(&cfg.agy_hooks).unwrap()).unwrap();
         assert_eq!(after.keys().collect::<Vec<_>>(), ["zz-mine", "aa-other"]);
+    }
+
+    #[test]
+    fn agentshubs_hook_becomes_pastres() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = cfg(dir.path());
+        std::fs::create_dir_all(cfg.agy_hooks.parent().unwrap()).unwrap();
+        std::fs::write(&cfg.agy_hooks, r#"{"mine": {}, "agentshub": {"Stop": [{"command": "ahub hook agy Stop"}]}}"#).unwrap();
+        rename_legacy_agy_hook(&cfg).unwrap();
+        assert!(agy_hooks_installed(&cfg).unwrap());
+        let after: Map<String, Value> = serde_json::from_str(&std::fs::read_to_string(&cfg.agy_hooks).unwrap()).unwrap();
+        assert_eq!(after.keys().collect::<Vec<_>>(), ["mine", "pastre"]);
+
+        // Without it, nothing is installed.
+        let other = tempfile::tempdir().unwrap();
+        let cfg = super::super::Config::in_dir(other.path(), "/opt/pastre".into());
+        rename_legacy_agy_hook(&cfg).unwrap();
+        assert!(!cfg.agy_hooks.exists());
     }
 
     #[test]

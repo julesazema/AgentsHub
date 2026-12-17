@@ -7,6 +7,7 @@ pub mod files;
 mod fsutil;
 pub mod hub;
 pub mod integrations;
+pub mod legacy;
 mod persist;
 mod ports;
 pub mod preview;

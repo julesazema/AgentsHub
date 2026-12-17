@@ -67,7 +67,10 @@ install_arch() {
     say "Building the pastre-bin package (asks for your password)"
     as_root pacman -S --needed --noconfirm base-devel
     download "$BASE/PKGBUILD" "$TMP/PKGBUILD"
-    (cd "$TMP" && makepkg -si --noconfirm)
+    (cd "$TMP" && PKGDEST="$TMP/out" makepkg -s --noconfirm)
+    # --ask=4: yes to replacing agentshub-bin (AgentsHub, Pastre's name before 0.2).
+    pkg=$(ls "$TMP"/out/pastre-bin-*.pkg.tar.* | grep -v '\.sig$' | head -n 1)
+    as_root pacman -U --noconfirm --ask=4 "$pkg"
 }
 
 install_appimage() {
@@ -79,6 +82,8 @@ install_appimage() {
     download "$BASE/Pastre_${VERSION}_amd64.AppImage" "$TMP/Pastre.AppImage"
     chmod 755 "$TMP/Pastre.AppImage"
     mv -f "$TMP/Pastre.AppImage" "$bin/Pastre.AppImage"
+    # AgentsHub, Pastre's name before 0.2.
+    rm -f "$bin/AgentsHub.AppImage" "$apps/agentshub.desktop" "$icons/agentshub.png"
     download "https://raw.githubusercontent.com/$REPO/v$VERSION/apps/desktop/src-tauri/icons/128x128.png" \
         "$icons/pastre.png" || true
 

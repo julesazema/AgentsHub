@@ -2,7 +2,7 @@
 
 use pastre_protocol::{
     activity::{edited_file, one_line, summarize_tool},
-    client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
+    client::{connect_or_spawn, live_socket, terminate_daemon, Client, ClientError, Incoming},
     paths, AgentKind, Event, LaunchSpec, Profile, RemoteAction, Reply, Request, SessionId, SessionInfo, SessionStatus,
     WorktreeAction, WorktreeInfo, WorktreeSpec,
 };
@@ -194,7 +194,7 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
         Cmd::Ls => print_sessions(&client.list().await?),
         Cmd::Ping => {
             let n = client.list().await?.len();
-            println!("pastred {} at {} — {n} session(s)", client.daemon_version, paths::socket_path().display());
+            println!("pastred {} at {} — {n} session(s)", client.daemon_version, live_socket().display());
         }
         Cmd::Profiles => {
             for p in profiles(&client).await? {
@@ -364,9 +364,9 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Stops the daemon on this socket; never starts one.
+/// Stops the daemon (an AgentsHub one too); never starts one.
 async fn shutdown() -> Result<ExitCode> {
-    let socket = paths::socket_path();
+    let socket = live_socket();
     let (client, rx) = match Client::connect(&socket, "pastre").await {
         Ok(conn) => conn,
         Err(ClientError::Protocol(why)) => {
@@ -650,7 +650,12 @@ fn relay_hook(agent: AgentKind, event: &str) {
 }
 
 fn try_relay_hook(agent: AgentKind, event: &str) {
-    let Some(session) = std::env::var("PASTRE_SESSION_ID").ok().and_then(|s| s.parse::<SessionId>().ok()) else {
+    // A session AgentsHub (Pastre before 0.2) started sets the old names, until the
+    // daemon restarts it.
+    let var = |name: &str, legacy: &str| std::env::var_os(name).or_else(|| std::env::var_os(legacy));
+    let Some(session) = var("PASTRE_SESSION_ID", paths::legacy::SESSION_ID_VAR)
+        .and_then(|s| s.to_str().and_then(|s| s.parse::<SessionId>().ok()))
+    else {
         return; // not started by Pastre
     };
     let mut input = Vec::new();
@@ -681,7 +686,7 @@ fn try_relay_hook(agent: AgentKind, event: &str) {
     if let Some(prompt) = field(&["prompt", "userPrompt"]).and_then(|v| v.as_str().map(str::to_owned)) {
         payload.insert("prompt".into(), one_line(&prompt, 300).into());
     }
-    let socket = std::env::var_os("PASTRE_SOCKET").map(PathBuf::from).unwrap_or_else(paths::socket_path);
+    let socket = var("PASTRE_SOCKET", paths::legacy::SOCKET_VAR).map(PathBuf::from).unwrap_or_else(paths::socket_path);
     let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
     let request = Request::Hook { session, agent, event: event.to_string(), payload: payload.into() };
     rt.block_on(async {

@@ -296,17 +296,37 @@ pub async fn terminate_daemon(socket: &Path) -> io::Result<i32> {
     Err(io::Error::other(format!("pastred (pid {pid}) did not stop within 5 s")))
 }
 
+/// Where a daemon may listen, in order: pastred's socket, then (unless
+/// `PASTRE_SOCKET` names one) the daemon of AgentsHub, Pastre's name before 0.2,
+/// still running the sessions until the user restarts it.
+pub fn daemon_sockets() -> Vec<PathBuf> {
+    let mut sockets = vec![paths::socket_path()];
+    if std::env::var_os("PASTRE_SOCKET").is_none_or(|v| v.is_empty()) {
+        sockets.push(paths::legacy::socket_path());
+    }
+    sockets
+}
+
+/// The socket of the daemon running now, if any: the first of `daemon_sockets`
+/// that exists, else pastred's.
+pub fn live_socket() -> PathBuf {
+    let sockets = daemon_sockets();
+    sockets.iter().find(|s| s.exists()).cloned().unwrap_or_else(|| sockets[0].clone())
+}
+
 /// Connects to the daemon, starting it first if nobody is listening.
 pub async fn connect_or_spawn(
     client_name: &str,
 ) -> Result<(Client, mpsc::Receiver<Incoming>), ClientError> {
-    let socket = paths::socket_path();
-    match Client::connect(&socket, client_name).await {
-        Ok(conn) => return Ok(conn),
-        Err(ClientError::Io(e))
-            if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {}
-        Err(e) => return Err(e),
+    for socket in daemon_sockets() {
+        match Client::connect(&socket, client_name).await {
+            Ok(conn) => return Ok(conn),
+            Err(ClientError::Io(e))
+                if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {}
+            Err(e) => return Err(e),
+        }
     }
+    let socket = paths::socket_path();
     spawn_daemon()?;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

@@ -79,7 +79,9 @@ fn build(dir: &Path, version: &str, deb: &[u8]) -> Result<PathBuf, String> {
 
 fn pacman_install(pkg: &Path) -> Result<(), Failure> {
     let run = Command::new("pkexec")
-        .args(["pacman", "-U", "--noconfirm"])
+        // --ask=4: yes to removing a conflicting package, here AgentsHub's
+        // agentshub-bin (Pastre's name before 0.2), which --noconfirm would refuse.
+        .args(["pacman", "-U", "--noconfirm", "--ask=4"])
         .arg(pkg)
         .stdin(Stdio::null())
         .output()

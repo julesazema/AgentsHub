@@ -27,6 +27,10 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|| PathBuf::from("pastre"));
 
     let cfg = Config::for_socket(paths::socket_path(), pastre_bin);
+    // The per-user daemon (not a test's or a second instance's) takes over from AgentsHub.
+    if std::env::var_os("PASTRE_SOCKET").is_none_or(|v| v.is_empty()) {
+        pastred::legacy::take_over(&cfg)?;
+    }
     pastred::run(cfg, shutdown_signal()).await
 }
 

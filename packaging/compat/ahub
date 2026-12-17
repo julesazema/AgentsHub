@@ -1,0 +1,4 @@
+#!/bin/sh
+# AgentsHub's command, renamed pastre in 0.2. Sessions started before the update
+# still call it from their hooks; kept for 0.2.x.
+exec /usr/bin/pastre "$@"

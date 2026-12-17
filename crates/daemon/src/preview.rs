@@ -23,6 +23,8 @@ use tracing::{debug, warn};
 /// Opened with `?ticket=…`: sets the cookie, then shows the page.
 pub const OPEN_PATH: &str = "/.pastre/open";
 const COOKIE: &str = "pastre_preview";
+/// The cookie under AgentsHub, Pastre's name before 0.2: phones keep it 30 days.
+const LEGACY_COOKIE: &str = "agentshub_preview";
 const COOKIE_MAX_AGE_S: u64 = 30 * 24 * 3600;
 
 /// Who may see previews (remote access, in the daemon).
@@ -49,7 +51,7 @@ pub fn serve(listener: tokio::net::TcpListener, keys: Arc<dyn Keys>, target: Soc
 }
 
 async fn handle(State(g): State<Gateway>, req: Request) -> Response {
-    let secret = cookie(req.headers(), COOKIE);
+    let secret = cookie(req.headers(), COOKIE).or_else(|| cookie(req.headers(), LEGACY_COOKIE));
     let allowed = secret.as_deref().is_some_and(|s| g.keys.allowed(s));
     if req.uri().path() == OPEN_PATH {
         let ticket = req.uri().query().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("ticket=")));
@@ -139,6 +141,7 @@ async fn forward(target: SocketAddr, mut req: Request) -> Result<Response, Error
         headers.remove(name);
     }
     remove_cookie(headers, COOKIE);
+    remove_cookie(headers, LEGACY_COOKIE);
 
     let stream = tokio::net::TcpStream::connect(target).await?;
     let _ = stream.set_nodelay(true);
