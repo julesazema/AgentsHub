@@ -559,6 +559,23 @@ impl Remote {
     }
 }
 
+/// Sends `message` to every device that wants notifications, in the background.
+pub fn push_all(hub: &Arc<Hub>, message: push::Message) {
+    let Some((key, targets)) = hub.remote.push_targets() else { return };
+    let message = Arc::new(message);
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default();
+    for (device, subscription) in targets {
+        let (hub, http, key, message) = (hub.clone(), http.clone(), key.clone(), message.clone());
+        tokio::spawn(async move {
+            match push::send(&http, &key, &subscription, &message).await {
+                Ok(push::Sent::Delivered) => {}
+                Ok(push::Sent::Gone) => hub.remote.drop_push(&device, &subscription),
+                Err(e) => warn!(%device, "push failed: {e}"),
+            }
+        });
+    }
+}
+
 /// Follows the sessions and sends their notices to the devices that want them.
 /// Holds the hub weakly: it ends with the daemon (its event channel then closes).
 async fn notify_devices(hub: std::sync::Weak<Hub>) {

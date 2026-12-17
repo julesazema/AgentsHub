@@ -107,6 +107,14 @@
   flex-direction: column;
   min-width: 0;
 }
+/* A new version: the whole card opens its notes. */
+button.m-update {
+  width: 100%;
+  padding-right: 12px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
 .m-nudge .primary {
   flex: none;
   padding: 7px 14px;

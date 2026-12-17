@@ -1,7 +1,6 @@
 // Release builds on Windows would otherwise open a console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod arch_update;
 mod bridge;
 mod install;
 mod legacy;
@@ -21,9 +20,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| bridge::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(bridge::Bridge::default())
-        .manage(updates::Updates::default())
         .setup(|app| {
             if let Err(e) = tray::create(app.handle()) {
                 // No tray (e.g. no AppIndicator support): closing the window will quit.
@@ -54,8 +51,6 @@ fn main() {
             bridge::open_url,
             bridge::open_file,
             bridge::reveal_file,
-            updates::check_update,
-            updates::install_update,
             updates::restart_app
         ])
         .run(tauri::generate_context!())

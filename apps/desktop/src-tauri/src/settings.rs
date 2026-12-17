@@ -19,8 +19,6 @@ pub struct AppSettings {
     /// Command that opens files from the files panel, e.g. `code -g`; `{file}` marks
     /// where the path goes (else it is appended). Empty: the desktop's default app.
     pub editor: String,
-    /// Look for a new version at startup and every few hours.
-    pub check_updates: bool,
     /// Agents whose usage the sidebar does not show ("claude", "agy"); empty: all.
     pub usage_hidden: Vec<String>,
 }
@@ -35,7 +33,6 @@ impl Default for AppSettings {
             close_to_tray: true,
             tray_hint_shown: false,
             editor: String::new(),
-            check_updates: true,
             usage_hidden: Vec::new(),
         }
     }

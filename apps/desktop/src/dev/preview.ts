@@ -1,6 +1,6 @@
 // Design preview: runs the real UI in a plain browser against a fake daemon.
-// Open /preview.html?view=home|tabs|split[&dialog=conversations|history|palette|launcher|settings[&section=Usage]].
-import type { Conversation, HistoryEvent, Profile, RecentDir, SessionInfo, WorktreeInfo } from "../protocol";
+// Open /preview.html?view=home|tabs|split[&dialog=conversations|history|palette|launcher|settings|update[&section=Usage]][&update=deb|appimage|aur|whats-new[&auto=0]].
+import type { Conversation, HistoryEvent, Profile, RecentDir, SessionInfo, UpdateState, WorktreeInfo } from "../protocol";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "home";
@@ -306,6 +306,21 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
         },
       };
     }
+    // ?update=appimage|deb|aur: a newer release is downloaded; ?update=whats-new: one was just installed.
+    case "update": {
+      const kind = params.get("update");
+      const release = { version: "0.2.0", notes: "- **Pastre** is the new name of AgentsHub\n- Updates install without a password\n- What's new, after each update" };
+      const state: UpdateState = {
+        current: kind === "whats-new" ? "0.2.0" : "0.1.9",
+        kind: kind === "appimage" || kind === "aur" ? kind : "deb",
+        available: kind && kind !== "whats-new" ? release : null,
+        phase: { phase: kind && kind !== "whats-new" ? "ready" : "idle" },
+        check: true,
+        auto: params.get("auto") !== "0",
+        last_installed: kind === "whats-new" ? release : null,
+      };
+      return { kind: "update", state };
+    }
     case "agy_hooks":
       return { kind: "integration", installed: true, path: "~/.gemini/config/hooks.json" };
     case "create":
@@ -325,7 +340,6 @@ const settings = {
   close_to_tray: true,
   tray_hint_shown: true,
   editor: "",
-  check_updates: true,
   usage_hidden: [],
 };
 
@@ -347,13 +361,6 @@ const settings = {
       case "get_settings":
       case "set_settings":
         return settings;
-      // ?update=appimage|deb|aur: a newer release is out.
-      case "check_update": {
-        const kind = params.get("update");
-        return kind
-          ? { version: "0.2.0", current: "0.1.0", notes: "- Faster startup\n- Fixes", kind, url: "https://example.invalid" }
-          : null;
-      }
       default:
         return null;
     }
@@ -430,6 +437,7 @@ if (dialog) {
     if (dialog === "palette") useApp.setState({ paletteOpen: true });
     if (dialog === "shortcuts") useApp.setState({ shortcutsOpen: true });
     if (dialog === "settings") useApp.setState({ settingsOpen: true });
+    if (dialog === "update") useApp.setState({ updateDialog: "offer" });
   }, 300);
   // &section=Notifications: open Settings on that section.
   const section = params.get("section");

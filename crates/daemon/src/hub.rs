@@ -33,6 +33,8 @@ pub struct Hub {
     pub usage: Mutex<crate::usage::Tracker>,
     /// Remote access: its settings, paired devices and server.
     pub remote: crate::remote::Remote,
+    /// Pastre's own updates.
+    pub updates: crate::updates::Updates,
     /// Sessions being restarted, so each is restarted once.
     restarting: Mutex<std::collections::HashSet<SessionId>>,
 }
@@ -57,6 +59,7 @@ impl Hub {
             shutdown: tokio::sync::Notify::new(),
             usage: Default::default(),
             remote: crate::remote::Remote::load(&cfg),
+            updates: crate::updates::Updates::load(&cfg.state_dir),
             restarting: Default::default(),
             cfg,
         })

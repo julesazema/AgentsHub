@@ -1,65 +1,148 @@
-// New versions: checked at startup and every few hours (Settings → Updates),
-// offered from the status bar. See src-tauri/src/updates.rs.
+// Pastre's updates. The daemon looks for new versions, downloads them, checks
+// their signature and installs them (crates/daemon/src/updates.rs), so that a
+// phone can follow and start them too. The app offers them (UpdateDialog),
+// installs a downloaded one when it starts (automatic updates), restarts into
+// the new version, and shows what's new once.
+
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir } from "@tauri-apps/api/path";
-import { forgetSession, launch } from "./actions";
 import { useEffect } from "react";
-import { getSettings } from "./daemon";
+import { forgetSession, launch } from "./actions";
+import { restartDaemon, updates } from "./daemon";
 import { IS_DESKTOP } from "./platform";
-import { useApp } from "./store";
+import type { UpdateState } from "./protocol";
+import { useApp, type AppState } from "./store";
 
-export interface UpdateInfo {
-  version: string;
-  current: string;
-  notes: string | null;
-  /** How this copy is updated: by the app (appimage, deb) or by the AUR helper. */
-  kind: "appimage" | "deb" | "aur" | "dev";
-  url: string;
+/** The last version whose "What's new" this device showed. */
+const SEEN_KEY = "pastre.seenVersion";
+/** Automatic updates install when the app starts: a ready update found this soon after launch. */
+const LAUNCH_MS = 60_000;
+
+let launchDecided = false;
+let daemonRestarted = false;
+
+export function offerUpdate() {
+  useApp.setState({ updateDialog: "offer" });
 }
 
-const FIRST_CHECK_MS = 10_000;
-const EVERY_MS = 6 * 3600_000;
-
-export async function checkForUpdate(): Promise<UpdateInfo | null> {
-  const info = await invoke<UpdateInfo | null>("check_update");
-  useApp.setState({ update: info });
-  return info;
+export function installUpdate() {
+  updates({ action: "install" })
+    .then((update) => useApp.setState({ update }))
+    .catch((e) => useApp.setState({ toast: `Update failed: ${e}` }));
 }
 
-/** Quiet background checks; failures (offline) are ignored. */
-export function useUpdateChecks() {
-  useEffect(() => {
-    if (!IS_DESKTOP) return; // a browser gets the daemon's UI, updated with the app
-    const run = () =>
-      getSettings()
-        .then((s) => (s.check_updates ? checkForUpdate() : null))
-        .catch(() => {});
-    const first = window.setTimeout(run, FIRST_CHECK_MS);
-    const every = window.setInterval(run, EVERY_MS);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(every);
-    };
-  }, []);
+export async function checkForUpdate(): Promise<UpdateState> {
+  const update = await updates({ action: "check" });
+  useApp.setState({ update });
+  return update;
 }
 
-function notesExcerpt(notes: string | null): string {
-  const text = (notes ?? "").trim();
-  return text ? `\n\n${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : "";
+export function updateSettings(settings: { check?: boolean; auto?: boolean }) {
+  updates({ action: "settings", ...settings })
+    .then((update) => useApp.setState({ update }))
+    .catch((e) => useApp.setState({ toast: `Could not change the update settings: ${e}` }));
+}
+
+/** Follows the daemon's update state for the whole app (desktop and phone). */
+export function useUpdates() {
+  useEffect(() => useApp.subscribe(follow), []);
+}
+
+function follow(s: AppState, prev: AppState) {
+  // A browser runs the daemon's own UI: once the daemon restarted into another version, load it.
+  if (!IS_DESKTOP && prev.daemonVersion && s.daemonVersion && s.daemonVersion !== prev.daemonVersion) {
+    location.reload();
+    return;
+  }
+  if (IS_DESKTOP) restartAnOlderDaemon(s);
+  const update = s.update;
+  if (!update || update === prev.update) return;
+  const phase = update.phase;
+  const was = prev.update?.phase.phase;
+
+  if (phase.phase === "installed") {
+    if (was === "installed") return;
+    // The app restarts into the new version (once the daemon restarted into its own).
+    const version = update.last_installed?.version;
+    if (IS_DESKTOP && version !== s.appVersion) {
+      useApp.setState({ toast: `Pastre ${version} is installed: restarting…` });
+      window.setTimeout(() => invoke("restart_app").catch(() => {}), 1500);
+    } else if (!IS_DESKTOP) {
+      useApp.setState({ toast: `Pastre ${version} is installed: it restarts on the computer…` });
+    }
+    return;
+  }
+
+  if (IS_DESKTOP && !launchDecided) {
+    launchDecided = true;
+    if (update.auto && phase.phase === "ready" && update.available && performance.now() < LAUNCH_MS) {
+      useApp.setState({ toast: `Updating Pastre to ${update.available.version}…` });
+      installUpdate();
+      return;
+    }
+  }
+
+  const installed = update.last_installed;
+  if (installed && installed.version === update.current && localStorage.getItem(SEEN_KEY) !== installed.version) {
+    localStorage.setItem(SEEN_KEY, installed.version);
+    if (!s.updateDialog) useApp.setState({ updateDialog: "whats-new" });
+  }
+
+  if (IS_DESKTOP && phase.phase === "failed" && was === "installing" && update.kind === "aur" && update.available) {
+    offerTerminal(update.available.version, phase.message);
+  }
+}
+
+/**
+ * One step: once an update installed the app, the daemon follows it (an
+ * AppImage's daemon runs from its own copy; a package's restarts by itself).
+ * The AgentsHub daemon (before 0.2.0) too: Pastre's takes its sessions over.
+ * Its sessions stop, then resume their conversations.
+ */
+function restartAnOlderDaemon(s: AppState) {
+  const { connection, appVersion, daemonVersion, update } = s;
+  if (daemonRestarted || connection !== "connected" || !appVersion || !daemonVersion || appVersion === daemonVersion) return;
+  const updated = update?.last_installed?.version === appVersion;
+  const agentsHub = olderThan(daemonVersion, "0.2.0");
+  if (!updated && !agentsHub) return;
+  daemonRestarted = true;
+  restartDaemon().catch((e) => useApp.setState({ connectionError: String(e) }));
+}
+
+export function olderThan(version: string, than: string): boolean {
+  const parse = (v: string) => v.split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0);
+  const [a, b] = [parse(version), parse(than)];
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
 }
 
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/julesazema/pastre/main/install.sh | sh";
 
+/** Arch, when the update could not be installed from the app: the install script, in a terminal tab. */
+function offerTerminal(version: string, error: string) {
+  useApp.setState({
+    updateDialog: null,
+    confirm: {
+      title: "Update in a terminal instead?",
+      body: `Pastre could not install ${version} by itself: ${error}\n\nThe install script can run in a new terminal tab, with your AUR helper or makepkg: type your password there when asked.`,
+      confirmLabel: "Update in a terminal",
+      onConfirm: () => {
+        updateInTerminal(version).catch((e) => useApp.setState({ toast: `Update failed: ${e}` }));
+      },
+    },
+  });
+}
+
 /**
- * Arch, the fallback: the install script runs in a terminal tab, where pacman
- * asks for the password. Once it succeeds, the tab closes and the app offers to
- * restart; if it fails, the tab stays open to show why.
+ * The install script runs in a terminal tab, where pacman asks for the
+ * password. Once it succeeds, the tab closes and the app offers to restart;
+ * if it fails, the tab stays open to show why.
  */
-async function updateInTerminal(info: UpdateInfo) {
+async function updateInTerminal(version: string) {
   const session = await launch({
     agent: "custom",
     cwd: await homeDir(),
-    name: `Update to ${info.version}`,
+    name: `Update to ${version}`,
     command: ["sh", "-c", INSTALL_COMMAND],
   });
   const off = useApp.subscribe((s) => {
@@ -69,59 +152,14 @@ async function updateInTerminal(info: UpdateInfo) {
     if (now?.exit_code !== 0) return;
     forgetSession(session.id);
     useApp.setState({
-      update: null,
       confirm: {
-        title: `Pastre ${info.version} is installed`,
-        body: "Restart the app to use it. Your sessions keep running in the daemon.",
+        title: `Pastre ${version} is installed`,
+        body: "Restart the app to use it.",
         confirmLabel: "Restart Pastre",
         onConfirm: () => {
           invoke("restart_app").catch((e) => useApp.setState({ toast: `Could not restart: ${e}` }));
         },
       },
     });
-  });
-}
-
-/** Asks before installing. */
-export function offerUpdate(info: UpdateInfo) {
-  const notes = notesExcerpt(info.notes);
-  const how =
-    info.kind === "appimage"
-      ? "Pastre downloads it, checks its signature and restarts."
-      : info.kind === "aur"
-        ? "Pastre downloads it, checks its signature, builds the package and installs it with pacman (asks for your password), then restarts."
-        : "The new package is installed with your password (pkexec), then Pastre restarts.";
-  useApp.setState({
-    confirm: {
-      title: `Update Pastre to ${info.version}?`,
-      body: `${how} Your sessions keep running in the daemon.${notes}`,
-      confirmLabel: "Update and restart",
-      onConfirm: () => {
-        useApp.setState({ toast: `Downloading Pastre ${info.version}…` });
-        invoke("install_update").catch((e) => {
-          if (e === "cancelled") {
-            useApp.setState({ toast: "Update cancelled." });
-          } else if (info.kind === "aur") {
-            offerTerminal(info, String(e));
-          } else {
-            useApp.setState({ toast: `Update failed: ${e}` });
-          }
-        });
-      },
-    },
-  });
-}
-
-/** Arch, when the update could not be installed from the app: the install script, in a terminal tab. */
-function offerTerminal(info: UpdateInfo, error: string) {
-  useApp.setState({
-    confirm: {
-      title: "Update in a terminal instead?",
-      body: `Pastre could not install ${info.version} by itself: ${error}\n\nThe install script can run in a new terminal tab, with your AUR helper or makepkg: type your password there when asked.`,
-      confirmLabel: "Update in a terminal",
-      onConfirm: () => {
-        updateInTerminal(info).catch((e) => useApp.setState({ toast: `Update failed: ${e}` }));
-      },
-    },
   });
 }

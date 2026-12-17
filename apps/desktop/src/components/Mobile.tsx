@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   Keyboard,
   Copy,
+  Download,
   ExternalLink,
   FolderOpen,
   Globe,
@@ -27,6 +28,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { closeSession, launch, openContextMenu, openPort, restartSession } from "../actions";
 import { useDaemon } from "../useDaemon";
+import { offerUpdate, useUpdates } from "../updates";
 import { copyText } from "../clipboard";
 import { recentDirs, request, sendInput, uploadPicture } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
@@ -38,6 +40,7 @@ import { terminals } from "../terminals";
 import { asPaste, pictureReference, preparePicture } from "../web/pictures";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../web/push";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { UpdateDialog } from "./UpdateDialog";
 import { Toast } from "./Toast";
 import { ContextMenu } from "./ContextMenu";
 import { Conversations } from "./Conversations";
@@ -54,6 +57,7 @@ const FIT_KEY = "pastre.mobileFit";
 /** The phone layout: the sessions, then one session full screen with an input bar. */
 export function MobileApp() {
   useDaemon();
+  useUpdates();
   useViewportHeight();
   const session = useApp((s) => (!s.home && s.active && s.sessions[s.active] ? s.active : null));
   const settingsOpen = useApp((s) => s.settingsOpen);
@@ -86,6 +90,7 @@ export function MobileApp() {
       <Toast />
       <ContextMenu />
       <ConfirmDialog />
+      <UpdateDialog />
     </>
   );
 }
@@ -241,6 +246,33 @@ function NotificationsNudge({ push }: { push: ReturnType<typeof usePush> }) {
   );
 }
 
+/** A new version on the computer: what's new, and installing it from here. */
+function UpdateCard() {
+  const update = useApp((s) => s.update);
+  const release = update?.available;
+  if (!update || !release || update.kind === "dev") return null;
+  const phase = update.phase;
+  const text =
+    phase.phase === "downloading"
+      ? `Downloading… ${phase.percent}%`
+      : phase.phase === "installing"
+        ? "Installing…"
+        : phase.phase === "installed"
+          ? "Installed: restarting…"
+          : phase.phase === "failed"
+            ? "The update failed"
+            : "See what's new and install it";
+  return (
+    <button className="m-nudge m-update" onClick={offerUpdate}>
+      <Download size={18} />
+      <span className="m-nudge-text">
+        <span className="strong">Pastre {release.version}</span>
+        <span className="muted small">{text}</span>
+      </span>
+    </button>
+  );
+}
+
 type Filter = "all" | "needs" | "working";
 
 /** The order of the list: what needs you first, then what works, then the rest; recent first. */
@@ -320,6 +352,7 @@ function ListScreen({ onNew }: { onNew: () => void }) {
         </div>
       )}
       <main className="m-list">
+        <UpdateCard />
         <NotificationsNudge push={push} />
         {connection !== "connected" && all.length === 0 && <p className="m-empty">Connecting to your computer…</p>}
         {connection === "connected" && all.length === 0 && (

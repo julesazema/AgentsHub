@@ -24,11 +24,11 @@ self.addEventListener("push", (event) => {
       }
       await self.registration.showNotification(message.title, {
         body: message.body,
-        tag: message.session || "test", // one per session: the latest replaces the last
+        tag: message.session || message.kind, // one per session: the latest replaces the last
         renotify: true,
         icon: "/icons/icon-192.png",
         badge: "/icons/badge-96.png",
-        data: { session: message.session },
+        data: { session: message.session, update: message.kind === "update" },
       });
     })(),
   );
@@ -37,6 +37,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const session = event.notification.data && event.notification.data.session;
+  const update = event.notification.data && event.notification.data.update;
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -44,9 +45,10 @@ self.addEventListener("notificationclick", (event) => {
       if (open) {
         await open.focus();
         if (session) open.postMessage({ openSession: session });
+        if (update) open.postMessage({ openUpdate: true });
         return;
       }
-      await self.clients.openWindow(session ? `/#session=${session}` : "/");
+      await self.clients.openWindow(session ? `/#session=${session}` : update ? "/#update" : "/");
     })(),
   );
 });

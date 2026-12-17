@@ -16,7 +16,7 @@ use crate::{
 };
 use pastre_protocol::{
     client::{connect_or_spawn, live_socket, terminate_daemon, Client, ClientError, Incoming},
-    Event, Reply, Request, SessionId, SessionInfo,
+    Event, Reply, Request, SessionId, SessionInfo, UpdateAction,
 };
 use serde_json::json;
 use std::{
@@ -126,7 +126,7 @@ impl Inner {
                 self.replace_sessions(sessions.clone());
                 return;
             }
-            Event::OutputReset { .. } => return,
+            Event::OutputReset { .. } | Event::Update { .. } | Event::Unknown => return,
         }
         self.refresh_tray();
     }
@@ -174,6 +174,10 @@ async fn run_connection(inner: Arc<Inner>) {
                 if let Ok(list) = client.list().await {
                     inner.replace_sessions(list);
                 }
+                // How this app is installed, for the daemon's updates (an older daemon
+                // doesn't know the request: no updates until it restarts).
+                let installation = crate::updates::installation();
+                let _ = client.request(Request::Update { action: UpdateAction::Installation { installation } }).await;
                 *inner.client.write().await = Some(client);
                 install::remove_old_copies(&version);
                 inner.emit_json(daemon_connected(&version));

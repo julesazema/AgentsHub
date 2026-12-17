@@ -6,7 +6,7 @@ use crate::{
 };
 use pastre_protocol::{
     frame::{read_frame, write_frame},
-    AgentKind, ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, SessionStatus, PROTOCOL_VERSION,
+    AgentKind, ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, SessionStatus, UpdateAction, PROTOCOL_VERSION,
 };
 use anyhow::{bail, Context, Result};
 use bytes::{Bytes, BytesMut};
@@ -231,15 +231,18 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream
 }
 
 /// What remote devices may not do: stop the daemon, manage remote access
-/// itself, pose as an agent hook, or change agy's configuration.
+/// itself, pose as an agent hook, change agy's configuration, or say where the
+/// app is installed (an update replaces that file).
 fn allowed(peer: &Peer, request: &Request) -> Result<(), String> {
     if *peer == Peer::Local {
         return Ok(());
     }
     match request {
-        Request::Shutdown | Request::Remote { .. } | Request::Hook { .. } | Request::AgyHooks { enable: Some(_) } => {
-            Err("not allowed over remote access".into())
-        }
+        Request::Shutdown
+        | Request::Remote { .. }
+        | Request::Hook { .. }
+        | Request::AgyHooks { enable: Some(_) }
+        | Request::Update { action: UpdateAction::Installation { .. } } => Err("not allowed over remote access".into()),
         _ => Ok(()),
     }
 }
@@ -395,6 +398,32 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
                     }
                 }
             }
+        }
+        Request::Update { action } => {
+            match action {
+                UpdateAction::Status => {}
+                UpdateAction::Check => {
+                    let hub = hub.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = crate::updates::check(&hub).await {
+                            tracing::info!("update check failed: {e:#}");
+                        }
+                    });
+                }
+                UpdateAction::Install => {
+                    let hub = hub.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = crate::updates::install(&hub).await {
+                            tracing::warn!("update failed: {e:#}");
+                        }
+                    });
+                }
+                UpdateAction::Settings { check, auto } => crate::updates::configure(hub, check, auto, None),
+                UpdateAction::Installation { installation } => {
+                    crate::updates::configure(hub, None, None, Some(installation))
+                }
+            }
+            Reply::Update { state: hub.updates.state() }
         }
         Request::Shutdown => {
             tracing::info!("shutdown requested by a client");

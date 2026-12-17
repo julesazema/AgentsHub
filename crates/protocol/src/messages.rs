@@ -375,6 +375,88 @@ pub struct RecentDir {
     pub uses: u32,
 }
 
+/// How this copy of Pastre was installed, which decides how it is updated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallKind {
+    Appimage,
+    Deb,
+    /// Arch: the pastre-bin package (made from the .deb).
+    Aur,
+    /// A development build: never updated.
+    Dev,
+}
+
+/// What the desktop app tells the daemon about itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Installation {
+    pub kind: InstallKind,
+    /// The AppImage file, which an update replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appimage: Option<PathBuf>,
+    pub app_version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Release {
+    pub version: String,
+    /// What's new, as the release notes say it (short Markdown bullets).
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub enum UpdatePhase {
+    Idle,
+    Checking,
+    Downloading { percent: u8 },
+    /// `available` is downloaded and its signature checked: it installs in seconds.
+    Ready,
+    Installing,
+    /// Installed: the app and the daemon restart into it.
+    Installed,
+    Failed { message: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateState {
+    /// The installed version (the app's, else the daemon's).
+    pub current: String,
+    /// Unknown until a desktop app said how it was installed.
+    #[serde(default)]
+    pub kind: Option<InstallKind>,
+    /// A newer release, if any.
+    #[serde(default)]
+    pub available: Option<Release>,
+    pub phase: UpdatePhase,
+    /// Look for new versions (every few hours).
+    pub check: bool,
+    /// Download them in the background and install at the app's next launch.
+    pub auto: bool,
+    /// The last version installed by an update, for "What's new".
+    #[serde(default)]
+    pub last_installed: Option<Release>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum UpdateAction {
+    Status,
+    /// Look for a new version now.
+    Check,
+    /// Install the available version now (downloading it first if needed).
+    Install,
+    Settings {
+        #[serde(default)]
+        check: Option<bool>,
+        #[serde(default)]
+        auto: Option<bool>,
+    },
+    /// The desktop app, on connecting: how it was installed.
+    Installation { installation: Installation },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Request {
@@ -453,6 +535,11 @@ pub enum Request {
     RecentDirs,
     /// Stop the daemon. Its sessions are hung up.
     Shutdown,
+    /// Pastre's own updates (the daemon checks, downloads and installs them).
+    Update {
+        #[serde(flatten)]
+        action: UpdateAction,
+    },
     /// Query (`enable: None`), install or remove the Pastre hook in agy's global
     /// hooks file, which gives agy sessions precise status.
     AgyHooks {
@@ -693,6 +780,7 @@ pub enum ClientMsg {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Reply {
     Ok,
+    Update { state: UpdateState },
     Sessions { sessions: Vec<SessionInfo> },
     Session { session: SessionInfo },
     Profiles { profiles: Vec<Profile> },
@@ -749,6 +837,11 @@ pub enum Event {
     Sessions { sessions: Vec<SessionInfo> },
     /// Clear the terminal for this session: a full replay follows.
     OutputReset { session: SessionId },
+    /// Pastre's update state changed.
+    Update { state: UpdateState },
+    /// An event this client is too old to know.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

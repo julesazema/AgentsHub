@@ -31,7 +31,16 @@ async fn main() -> anyhow::Result<()> {
     if std::env::var_os("PASTRE_SOCKET").is_none_or(|v| v.is_empty()) {
         pastred::legacy::take_over(&cfg)?;
     }
-    pastred::run(cfg, shutdown_signal()).await
+    pastred::run(cfg, shutdown_signal()).await?;
+    if pastred::RESTART.load(std::sync::atomic::Ordering::SeqCst) {
+        // An update replaced this binary: run the new one, same arguments.
+        use std::os::unix::process::CommandExt;
+        let exe = std::env::current_exe()?;
+        let exe = PathBuf::from(exe.to_string_lossy().trim_end_matches(" (deleted)").to_string());
+        tracing::info!("restarting into {}", exe.display());
+        return Err(std::process::Command::new(&exe).args(std::env::args_os().skip(1)).exec().into());
+    }
+    Ok(())
 }
 
 async fn shutdown_signal() {

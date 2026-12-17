@@ -148,6 +148,46 @@ export interface RecentDir {
 /** Must match PROTOCOL_VERSION in crates/protocol/src/messages.rs (checked by a Rust test). */
 export const PROTOCOL_VERSION = 5;
 
+/** How this copy of Pastre was installed, which decides how it is updated. */
+export type InstallKind = "appimage" | "deb" | "aur" | "dev";
+
+export interface Release {
+  version: string;
+  /** What's new: short Markdown bullets. */
+  notes: string;
+}
+
+export type UpdatePhase =
+  | { phase: "idle" }
+  | { phase: "checking" }
+  | { phase: "downloading"; percent: number }
+  /** Downloaded and its signature checked: installs in seconds. */
+  | { phase: "ready" }
+  | { phase: "installing" }
+  /** Installed: the app and the daemon restart into it. */
+  | { phase: "installed" }
+  | { phase: "failed"; message: string };
+
+/** Pastre's updates, which the daemon runs (crates/daemon/src/updates.rs). */
+export interface UpdateState {
+  current: string;
+  kind: InstallKind | null;
+  available: Release | null;
+  phase: UpdatePhase;
+  /** Look for new versions every few hours. */
+  check: boolean;
+  /** Download them in the background, install at the app's next launch. */
+  auto: boolean;
+  /** The last version an update installed, for "What's new". */
+  last_installed: Release | null;
+}
+
+export type UpdateAction =
+  | { action: "status" }
+  | { action: "check" }
+  | { action: "install" }
+  | { action: "settings"; check?: boolean; auto?: boolean };
+
 export type Request =
   | { method: "list_sessions" }
   | { method: "create"; params: { spec: LaunchSpec } }
@@ -177,6 +217,7 @@ export type Request =
   | { method: "usage" }
   | { method: "shell"; params: { set: string | null } }
   | { method: "remote"; params: RemoteAction }
+  | { method: "update"; params: UpdateAction }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
   | { method: "upload"; params: { name: string; data: string } }
@@ -238,6 +279,7 @@ export interface RemoteStatus {
 
 export type Reply =
   | { kind: "ok" }
+  | { kind: "update"; state: UpdateState }
   | { kind: "sessions"; sessions: SessionInfo[] }
   | { kind: "session"; session: SessionInfo }
   | { kind: "profiles"; profiles: Profile[] }
@@ -274,7 +316,8 @@ export type DaemonEvent =
   | { kind: "session_updated"; session: SessionInfo }
   | { kind: "session_removed"; id: SessionId }
   | { kind: "sessions"; sessions: SessionInfo[] }
-  | { kind: "output_reset"; session: SessionId };
+  | { kind: "output_reset"; session: SessionId }
+  | { kind: "update"; state: UpdateState };
 
 /** Messages added by the desktop bridge (src-tauri/src/bridge.rs). */
 export type BridgeEvent =
@@ -296,7 +339,6 @@ export interface AppSettings {
   tray_hint_shown: boolean;
   /** Opens files from the files panel, e.g. "code -g"; `{file}` marks the path. Empty: default app. */
   editor: string;
-  check_updates: boolean;
   /** Agents whose usage is not shown in the sidebar (all shown by default). */
   usage_hidden: AgentKind[];
 }

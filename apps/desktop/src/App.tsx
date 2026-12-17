@@ -1,4 +1,4 @@
-import { useUpdateChecks } from "./updates";
+import { useUpdates } from "./updates";
 import { useEffect, useState, type CSSProperties } from "react";
 import { setUnpairedHandler } from "./daemon";
 import { useDaemon } from "./useDaemon";
@@ -10,6 +10,7 @@ import { useShortcuts } from "./shortcuts";
 import { overlayOpen, useApp } from "./store";
 import { focusTerminal } from "./terminals";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { UpdateDialog } from "./components/UpdateDialog";
 import { Toast } from "./components/Toast";
 import { ContextMenu } from "./components/ContextMenu";
 import { Launcher } from "./components/Launcher";
@@ -55,7 +56,7 @@ function Hub() {
 
   useDaemon();
   useShortcuts();
-  useUpdateChecks();
+  useUpdates();
 
   // Give the keyboard back to the terminal when overlays close.
   useEffect(() => {
@@ -87,6 +88,7 @@ function Hub() {
       <Toast />
       <ContextMenu />
       <ConfirmDialog />
+      <UpdateDialog />
     </div>
   );
 }

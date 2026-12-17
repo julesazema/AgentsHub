@@ -17,7 +17,6 @@ tokio = { version = "1", features = ["sync", "time"] }
 notify-rust = "4.19.0"
 tauri-plugin-single-instance = "2"
 serde = { version = "1.0.230", features = ["derive"] }
-tauri-plugin-updater = "2"
 
 [dev-dependencies]
 uuid = "1.29.3"

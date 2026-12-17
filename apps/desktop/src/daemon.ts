@@ -24,6 +24,8 @@ import type {
   SessionId,
   SessionInfo,
   ShellSetting,
+  UpdateAction,
+  UpdateState,
   WorktreeAction,
   WorktreeInfo,
 } from "./protocol";
@@ -135,6 +137,14 @@ export async function remoteAccess(action: RemoteAction): Promise<RemoteStatus> 
   return reply.remote;
 }
 
+/** Pastre's updates: runs `action` (`status` changes nothing), then says where they stand. */
+export async function updates(action: UpdateAction): Promise<UpdateState> {
+  const reply = await request({ method: "update", params: action });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "update") throw new Error("unexpected reply");
+  return reply.state;
+}
+
 export async function usage(): Promise<AgentUsage[]> {
   const reply = await request({ method: "usage" });
   if (reply.kind === "error") throw new Error(reply.message);
@@ -166,7 +176,6 @@ const WEB_DEFAULTS: AppSettings = {
   close_to_tray: false,
   tray_hint_shown: true,
   editor: "",
-  check_updates: false,
   usage_hidden: [],
 };
 

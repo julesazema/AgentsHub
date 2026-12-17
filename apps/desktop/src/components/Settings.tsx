@@ -12,10 +12,10 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { agyHooks, getSettings, setSettings, shellSetting, usage } from "../daemon";
-import { AGENT_LABEL, type AgentKind, type AppSettings, type ShellSetting } from "../protocol";
+import { AGENT_LABEL, type AgentKind, type AppSettings, type ShellSetting, type UpdateState } from "../protocol";
 import { IS_DESKTOP, phoneView, setPhoneView, type PhoneView } from "../platform";
 import { useApp } from "../store";
-import { checkForUpdate, offerUpdate } from "../updates";
+import { checkForUpdate, offerUpdate, updateSettings } from "../updates";
 import { Modal } from "./Modal";
 import { RemoteAccess } from "./RemoteAccess";
 import { CheckRow, Group, ItemText } from "./SettingsParts";
@@ -35,7 +35,7 @@ const ALL_SECTIONS = [
 type SectionId = (typeof ALL_SECTIONS)[number]["id"];
 /** In a browser, only what applies there: the rest is about the desktop app. */
 const SECTIONS = ALL_SECTIONS.filter((x) =>
-  IS_DESKTOP ? x.id !== "phone" : ["appearance", "phone", "files", "usage"].includes(x.id),
+  IS_DESKTOP ? x.id !== "phone" : ["appearance", "phone", "files", "usage", "updates"].includes(x.id),
 );
 
 // Reopening Settings shows the section last looked at.
@@ -180,16 +180,29 @@ export function Settings() {
   );
   const close = () => useApp.setState({ settingsOpen: false });
 
+  const update = useApp((s) => s.update);
   const checkNow = async () => {
     setChecking(true);
     setChecked(null);
     try {
-      const info = await checkForUpdate();
-      if (info) {
+      await checkForUpdate();
+      // The check runs in the daemon: its result comes as an event.
+      const done = await new Promise<UpdateState | null>((resolve) => {
+        const timer = window.setTimeout(() => (off(), resolve(useApp.getState().update)), 30_000);
+        const off = useApp.subscribe((s) => {
+          if (!s.update || s.update.phase.phase === "checking") return;
+          window.clearTimeout(timer);
+          off();
+          resolve(s.update);
+        });
+      });
+      if (done?.available) {
         close();
-        offerUpdate(info);
+        offerUpdate();
+      } else if (done?.phase.phase === "failed") {
+        setChecked(`Could not check: ${done.phase.message}`);
       } else {
-        setChecked("Pastre is up to date (development builds never update).");
+        setChecked(`Pastre ${done?.current ?? ""} is up to date.`);
       }
     } catch (e) {
       setChecked(`Could not check: ${e}`);
@@ -361,15 +374,35 @@ export function Settings() {
       case "updates":
         return (
           <Group>
-            <CheckRow
-              label="Check for new versions"
-              hint="at startup and every 6 hours, from the GitHub releases"
-              checked={settings.check_updates}
-              onChange={(v) => change({ check_updates: v })}
-            />
+            {!update ? (
+              <p className="muted small">The running pastred is too old to update Pastre: restart it.</p>
+            ) : (
+              <>
+                <CheckRow
+                  label="Check for new versions"
+                  hint="every 6 hours, from the GitHub releases"
+                  checked={update.check}
+                  onChange={(check) => updateSettings({ check })}
+                />
+                <CheckRow
+                  label="Download updates automatically"
+                  hint="installed when Pastre next starts; a phone with notifications on hears about them"
+                  checked={update.auto}
+                  disabled={!update.check}
+                  nested
+                  onChange={(auto) => updateSettings({ auto })}
+                />
+              </>
+            )}
+            {update?.last_installed && (
+              <div className="settings-item">
+                <ItemText label={`What's new in ${update.last_installed.version}`} />
+                <button onClick={() => (close(), useApp.setState({ updateDialog: "whats-new" }))}>Show</button>
+              </div>
+            )}
             <div className="settings-item">
               <ItemText label={checked ?? "Look for a new version right away"} />
-              <button disabled={checking} onClick={checkNow}>
+              <button disabled={checking || !update} onClick={checkNow}>
                 {checking ? "Checking…" : "Check now"}
               </button>
             </div>

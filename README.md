@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/julesazema/pastre/main/install.sh |
 
 That's all: Pastre then appears in your applications menu. The command works on Ubuntu, Debian, Arch, Fedora and the others, and asks for your password when it installs a system package.
 
-**Updates**: the app tells you when a new version is out ("Update to …" in the status bar) and installs it in one click. On Arch it rebuilds the package from the signed release and installs it with pacman, after asking for your password; if that cannot work (no polkit agent, for one), it offers to run the install command in a terminal tab instead.
+**Updates**: Pastre downloads new versions in the background and installs them the next time it starts, with no password: you see what's new once it's done. Or install one right away from the status bar ("Update to …"), or from your phone, which gets a notification when a version is ready.
 
 You also need the agents themselves ([Claude Code](https://docs.anthropic.com/en/docs/claude-code), agy) and `git`.
 
@@ -30,7 +30,8 @@ The script picks one of the files of the [latest release](https://github.com/jul
 | Others | the `.AppImage`: `chmod +x`, then run it | delete `~/.local/bin/Pastre.AppImage` and `~/.local/share/applications/pastre.desktop` |
 
 - Each package holds the app, the daemon (`pastred`) and the CLI (`pastre`). The AppImage copies the last two to `~/.local/share/pastre/bin/<version>/`, because the daemon outlives the app.
-- Updates are signed. Sessions keep running during an update; afterwards the status bar offers to restart the daemon, and the sessions resume their conversations. Settings → Updates turns the checks off.
+- Updates are signed, and the daemon runs them, so a phone can start one. A package update goes through `pastre-install-update`, which polkit lets the user at the computer run as root with no password (`/usr/share/polkit-1/actions/app.pastre.install-update.policy`): it installs only a release signed with Pastre's key, of the `pastre` package, newer than the installed one. On Arch it builds `pastre-bin` from the signed release and installs it with pacman. The app and the daemon then restart; sessions stop for a moment and resume their conversations. Settings → Updates turns automatic downloads, or the checks, off.
+- From a phone, the install needs someone logged in at the computer (a locked screen is fine): otherwise polkit would ask for a password, and the phone says to install from the computer.
 - The tray icon needs AppIndicator support (on GNOME, the "AppIndicator and KStatusNotifierItem Support" extension).
 - Linux x86_64 only for now.
 
@@ -154,7 +155,7 @@ claude sessions report their status through per-session hooks (`claude --setting
 2. `git tag -a v0.2.0 -m "What changed (shown in the app's update dialog)"` and `git push --follow-tags`.
 3. `.github/workflows/release.yml` tests, builds and signs the `.deb` and the AppImage, and publishes them with `latest.json` (read by installed copies) and the `PKGBUILD` (copy it to the AUR repository `pastre-bin`, with `makepkg --printsrcinfo > .SRCINFO`).
 
-The updater key pair: the public key is in `tauri.conf.json`; the private key must be in the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, empty if none). Losing it means installed copies can no longer update themselves.
+The updater key pair: the public key is `RELEASE_KEY` in `crates/install-update/src/lib.rs`; the private key must be in the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, empty if none). Losing it means installed copies can no longer update themselves.
 
 ## License
 

@@ -2,11 +2,26 @@ import { Folder, GitBranch } from "lucide-react";
 import { nextAttention, revealFolder } from "../actions";
 import { restartDaemon } from "../daemon";
 import { duration, tildePath, useNow } from "../format";
-import { AGENT_LABEL, type SessionInfo } from "../protocol";
+import { AGENT_LABEL, type SessionInfo, type UpdatePhase } from "../protocol";
 import { stateLine } from "../sessionText";
 import { useApp } from "../store";
 import { IS_DESKTOP, setLayout } from "../platform";
 import { offerUpdate } from "../updates";
+
+function updateLabel(version: string, phase: UpdatePhase): string {
+  switch (phase.phase) {
+    case "downloading":
+      return `Downloading ${version}… ${phase.percent}%`;
+    case "installing":
+      return `Installing ${version}…`;
+    case "installed":
+      return `Restarting into ${version}…`;
+    case "failed":
+      return `Update to ${version} failed`;
+    default:
+      return `Update to ${version}`;
+  }
+}
 
 function confirmRestart() {
   useApp.setState({
@@ -78,9 +93,9 @@ export function StatusBar() {
       )}
       {info && !home && <SessionMeta info={info} />}
       <span className="spacer" />
-      {update && (
-        <button className="small-button" title={`You have ${update.current}`} onClick={() => offerUpdate(update)}>
-          Update to {update.version}
+      {update?.available && (
+        <button className="small-button" title={`You have ${update.current}`} onClick={offerUpdate}>
+          {updateLabel(update.available.version, update.phase)}
         </button>
       )}
       {working > 0 && <span className="muted">{working} working</span>}

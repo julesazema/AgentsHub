@@ -1,6 +1,6 @@
 import { applyTheme, themeById } from "./themes";
 import { create } from "zustand";
-import { listProfiles, listSessions, request, setVisibleSessions } from "./daemon";
+import { listProfiles, listSessions, request, setVisibleSessions, updates } from "./daemon";
 import { withNewProjects } from "./projectOrder";
 import {
   allSessions,
@@ -15,9 +15,8 @@ import {
   type Placement,
   type Tab,
 } from "./layout";
-import type { UpdateInfo } from "./updates";
 import type { AgentKind, AgentUsage } from "./protocol";
-import type { BridgeEvent, Profile, SessionId, SessionInfo } from "./protocol";
+import type { BridgeEvent, Profile, SessionId, SessionInfo, UpdateState } from "./protocol";
 import { projectOf, tabProject } from "./sessionText";
 
 export type Connection = "connecting" | "connected" | "disconnected" | "outdated";
@@ -61,13 +60,15 @@ export interface LauncherPreset {
   placement?: Placement;
 }
 
-interface AppState {
+export interface AppState {
   connection: Connection;
   daemonVersion: string | null;
   /** The app's own version, when it differs from the daemon's (an update is half applied). */
   appVersion: string | null;
-  /** A newer release, when one was found. */
-  update: UpdateInfo | null;
+  /** Pastre's updates, as the daemon runs them (null until it said, or too old to know). */
+  update: UpdateState | null;
+  /** The update dialog: before installing, or once installed. */
+  updateDialog: "offer" | "whats-new" | null;
   /** Agents whose usage the sidebar hides (Settings); null until loaded. */
   usageHidden: AgentKind[] | null;
   /** The sidebar's usage block is shown (its gauge button); on by default. */
@@ -233,6 +234,7 @@ export const useApp = create<AppState>((set, get) => ({
   daemonVersion: null,
   appVersion: null,
   update: null,
+  updateDialog: null,
   usageHidden: null,
   usage: null,
   usageError: null,
@@ -277,6 +279,9 @@ export const useApp = create<AppState>((set, get) => ({
       case "daemon_connected":
         set((s) => ({ connection: "connected", daemonVersion: e.version, appVersion: e.app_version ?? null, connectionError: null, epoch: s.epoch + 1 }));
         listSessions().then(get().setSessions).catch(() => {});
+        updates({ action: "status" })
+          .then((update) => set({ update }))
+          .catch(() => set({ update: null }));
         listProfiles()
           .then((profiles) => set({ profiles, profilesError: null }))
           .catch((err) => set({ profilesError: String(err) }));
@@ -345,6 +350,9 @@ export const useApp = create<AppState>((set, get) => ({
       }
       case "output_reset":
         break; // handled by the terminal sink
+      case "update":
+        set({ update: e.state });
+        break;
       case "activate_session":
         if (e.id in get().sessions) get().activate(e.id);
         break;

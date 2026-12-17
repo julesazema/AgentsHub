@@ -21,6 +21,7 @@ pub mod status;
 pub mod push;
 pub mod tailscale;
 pub mod transcript;
+pub mod updates;
 pub mod uploads;
 pub mod usage;
 pub mod worktrees;
@@ -59,6 +60,12 @@ pub struct Config {
     pub agy_dir: PathBuf,
     /// claude's state file (`.claude.json`), which caches its plan limits.
     pub claude_state: PathBuf,
+    /// The release manifest Pastre's updates are read from; empty: no checks.
+    pub update_manifest: String,
+    /// The key releases are signed with (base64 of a minisign public key).
+    pub update_key: String,
+    /// Installs a .deb or Arch update, given the file and its signature.
+    pub install_helper: Vec<String>,
 }
 
 impl Config {
@@ -79,6 +86,9 @@ impl Config {
             claude_state: std::env::var_os("CLAUDE_CONFIG_DIR")
                 .map(|d| PathBuf::from(d).join(".claude.json"))
                 .unwrap_or_else(|| home().join(".claude.json")),
+            update_manifest: updates::MANIFEST.into(),
+            update_key: pastre_install_update::RELEASE_KEY.into(),
+            install_helper: vec!["pkexec".into(), updates::HELPER.into()],
         }
     }
 
@@ -91,6 +101,7 @@ impl Config {
             claude_dir: dir.join("claude"),
             agy_dir: dir.join("agy-data"),
             claude_state: dir.join("claude.json"),
+            update_manifest: String::new(),
             ..Self::for_socket(dir.join("d.sock"), pastre_bin)
         }
     }
@@ -99,6 +110,10 @@ impl Config {
 fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
+
+/// Set when the daemon stops to restart into a new version (after an update):
+/// `pastred`'s main then runs its binary again.
+pub static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -139,6 +154,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     let ticker = tokio::spawn(status::run_ticker(hub.clone()));
     let saver = tokio::spawn(persist::run(hub.clone()));
     let ports = tokio::spawn(ports::run(hub.clone()));
+    let updater = tokio::spawn(updates::run(hub.clone()));
     // Count tokens now (the first pass reads every recent transcript), so the
     // app's first usage request is answered at once.
     let warm = hub.clone();
@@ -160,6 +176,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     ticker.abort();
     saver.abort();
     ports.abort();
+    updater.abort();
     hub.remote.stop();
     hub.shutdown();
     let _ = std::fs::remove_file(&cfg.socket);

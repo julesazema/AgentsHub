@@ -119,6 +119,7 @@ export async function disablePush(): Promise<void> {
 /**
  * Opens the session a notification is about: from the link it opened
  * (`#session=<id>`), or from the service worker when the app was already open.
+ * An update's notification opens the update dialog (`#update`).
  */
 export function followNotifications(): () => void {
   const open = (id: string) => {
@@ -140,9 +141,24 @@ export function followNotifications(): () => void {
     history.replaceState(null, "", location.pathname);
     open(fromHash[1]);
   }
+  // A new version: its notes and the install button, once the daemon said.
+  const openUpdate = () => {
+    if (useApp.getState().update?.available) return useApp.setState({ updateDialog: "offer" });
+    const off = useApp.subscribe((s) => {
+      if (!s.update?.available) return;
+      off();
+      useApp.setState({ updateDialog: "offer" });
+    });
+    window.setTimeout(off, 15_000);
+  };
+  if (/(?:^|[#&])update(?:$|&)/.test(location.hash)) {
+    history.replaceState(null, "", location.pathname);
+    openUpdate();
+  }
   const onMessage = (e: MessageEvent) => {
-    const id = (e.data as { openSession?: unknown } | null)?.openSession;
-    if (typeof id === "string") open(id);
+    const data = e.data as { openSession?: unknown; openUpdate?: unknown } | null;
+    if (typeof data?.openSession === "string") open(data.openSession);
+    if (data?.openUpdate) openUpdate();
   };
   navigator.serviceWorker?.addEventListener("message", onMessage);
   return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
