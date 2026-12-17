@@ -3,7 +3,7 @@
 // asks GitHub through the user's `gh`. Each page is kept once read, so it shows at
 // once and refreshes behind.
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CircleCheck,
   CircleDot,
@@ -17,7 +17,7 @@ import {
   Tag,
 } from "lucide-react";
 import { launch, lastProfileName, showToast } from "../actions";
-import { github, openUrl, repoInfo } from "../daemon";
+import { github, openUrl, repoInfo, sendInput } from "../daemon";
 import { ago, baseName, duration } from "../format";
 import {
   profileSpec,
@@ -32,6 +32,7 @@ import {
 import { projectOf } from "../sessionText";
 import { useApp } from "../store";
 import { pasteWhenReady } from "../terminals";
+import { recordPulls } from "../githubState";
 import { GitHubMark } from "./GitHubMark";
 import "./GitHubView.css";
 
@@ -66,7 +67,8 @@ export function GitHubView() {
   return <ProjectGitHub key={project} project={project} />;
 }
 
-function ProjectGitHub({ project }: { project: string }) {
+/** A project's GitHub view; `phone`: inside the phone's layer, below its own header. */
+export function ProjectGitHub({ project, phone = false }: { project: string; phone?: boolean }) {
   const [page, setPage] = useState<GitHubPage>(() => lastPage.get(project) ?? "pulls");
   const [loaded, setLoaded] = useState<Loaded | undefined>(() => cache.get(`${project}|${page}`));
   const [loading, setLoading] = useState(false);
@@ -81,6 +83,7 @@ function ProjectGitHub({ project }: { project: string }) {
         .then(({ repo, data }) => {
           const entry = { repo, data, at: Date.now() };
           cache.set(`${project}|${which}`, entry);
+          if (data.page === "pulls") recordPulls(project, data.pulls, repo.viewer);
           setError(null);
           setLoaded((current) => (current === undefined || current.data.page === which ? entry : current));
         })
@@ -120,7 +123,7 @@ function ProjectGitHub({ project }: { project: string }) {
   };
 
   return (
-    <div className="github-view">
+    <div className={`github-view${phone ? " phone" : ""}`}>
       <header className="gh-head">
         <div className="gh-title">
           <h1>
@@ -175,7 +178,7 @@ function ProjectGitHub({ project }: { project: string }) {
         )}
         {!data && !error && <div className="gh-empty">Asking GitHub…</div>}
         {data?.page === "pulls" && repo && (
-          <Pulls pulls={data.pulls} total={data.total} repo={repo} links={links} project={project} />
+          <Pulls pulls={data.pulls} total={data.total} repo={repo} links={links} project={project} phone={phone} />
         )}
         {data?.page === "issues" && repo && <Issues issues={data.issues} total={data.total} repo={repo} links={links} project={project} />}
         {data?.page === "roadmap" && repo && <Roadmap data={data} repo={repo} links={links} project={project} />}
@@ -263,7 +266,7 @@ function claudeSpec(cwd: string): LaunchSpec {
 async function startSession(project: string, name: string, branch: string, base: string | null, prompt: string) {
   try {
     const info = await launch({ ...claudeSpec(project), name, worktree: { branch, base } });
-    pasteWhenReady(info.id, prompt, () => useApp.getState().sessions[info.id]?.status);
+    pasteWhenReady(info.id, prompt, () => useApp.getState().sessions[info.id]?.status, (d) => sendInput(info.id, d));
   } catch (e) {
     showToast(errorText(e));
   }
@@ -272,7 +275,7 @@ async function startSession(project: string, name: string, branch: string, base:
 /** Writes `text` into a running session's prompt (unsent) and shows it. */
 function sendTo(info: SessionInfo, text: string) {
   useApp.getState().activate(info.id);
-  pasteWhenReady(info.id, text, () => useApp.getState().sessions[info.id]?.status);
+  pasteWhenReady(info.id, text, () => useApp.getState().sessions[info.id]?.status, (d) => sendInput(info.id, d));
 }
 
 function slug(text: string): string {
@@ -337,12 +340,14 @@ function Pulls({
   repo,
   links,
   project,
+  phone,
 }: {
   pulls: GhPull[];
   total: number;
   repo: GhRepo;
   links: SessionLinks;
   project: string;
+  phone: boolean;
 }) {
   const [filter, setFilter] = useState<"open" | "review" | "sessions">("open");
   const [selected, setSelected] = useState<number | null>(null);
@@ -416,17 +421,43 @@ function Pulls({
           </button>
         )}
       </div>
-      {pick && <PullDetail key={pick.number} pull={pick} repo={repo} links={links} project={project} />}
+      {pick && (
+        <PullDetail
+          key={pick.number}
+          pull={pick}
+          repo={repo}
+          links={links}
+          project={project}
+          // On the phone the detail is below the list: bring it up when one is picked.
+          reveal={phone && selected === pick.number}
+        />
+      )}
     </div>
   );
 }
 
-function PullDetail({ pull, repo, links, project }: { pull: GhPull; repo: GhRepo; links: SessionLinks; project: string }) {
+function PullDetail({
+  pull,
+  repo,
+  links,
+  project,
+  reveal,
+}: {
+  pull: GhPull;
+  repo: GhRepo;
+  links: SessionLinks;
+  project: string;
+  reveal: boolean;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (reveal) ref.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [reveal]);
   const session = links.byBranch.get(pull.branch);
   const feedback = pull.failed_checks.length > 0 || pull.open_threads.length > 0;
   const canStart = !session && links.branches.has(pull.branch);
   return (
-    <section className="gh-detail" aria-label={`Pull request #${pull.number}`}>
+    <section ref={ref} className="gh-detail" aria-label={`Pull request #${pull.number}`}>
       <div className="gh-detail-head">
         <span className="gh-kicker">Pull request #{pull.number}</span>
         <h2>{pull.title}</h2>

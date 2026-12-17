@@ -47,6 +47,8 @@ import { Conversations } from "./Conversations";
 import { HistoryDialog } from "./HistoryDialog";
 import { MobileChat } from "./MobileChat";
 import { FileView, MobileFiles, resolveFile, useBackLayer } from "./MobileFiles";
+import { MobileGitHub } from "./MobileGitHub";
+import { isGitHub, useProjectGitHub } from "../githubState";
 import { MobileTerminal, READABLE_FONT, promptChoices, terminalText } from "./MobileTerminal";
 import { Settings } from "./Settings";
 import { StatusDot } from "./StatusDot";
@@ -521,7 +523,9 @@ function SessionScreen({ id }: { id: SessionId }) {
   const [view, setView] = useState<PhoneView>(() => (info?.agent === "claude" ? phoneView() : "terminal"));
   const [choices, setChoices] = useState<{ key: string; label: string }[]>([]);
   const [pictures, setPictures] = useState<Picture[]>([]);
-  const [layer, setLayer] = useState<"files" | "text" | { file: string } | null>(null);
+  const [layer, setLayer] = useState<"files" | "text" | "github" | { file: string } | null>(null);
+  const project = info ? projectOf(info) : "";
+  const onGitHub = isGitHub(useProjectGitHub(project).repo?.web_url);
   // The keys row, in the conversation view: folded unless asked for (more room for messages).
   const [chatKeys, setChatKeys] = useState(() => localStorage.getItem(CHAT_KEYS_KEY) === "1");
   const [sending, setSending] = useState(false);
@@ -619,6 +623,7 @@ function SessionScreen({ id }: { id: SessionId }) {
   const menu = (e: React.MouseEvent) =>
     openContextMenu(e, [
       { label: "Files and changes", run: () => setLayer("files") },
+      ...(onGitHub ? [{ label: "GitHub", hint: "pull requests, issues, runs", run: () => setLayer("github") }] : []),
       ...(chat
         ? []
         : [
@@ -829,6 +834,7 @@ function SessionScreen({ id }: { id: SessionId }) {
         />
       )}
       {layer === "text" && <SelectText id={id} onClose={() => setLayer(null)} />}
+      {layer === "github" && <MobileGitHub project={project} onClose={() => setLayer(null)} />}
       {typeof layer === "object" && layer !== null && (
         <FileView
           info={info}

@@ -8,6 +8,10 @@
   overflow: auto;
   background: var(--bg);
 }
+/* The view scrolls as a whole: its parts keep their height. */
+.github-view > * {
+  flex-shrink: 0;
+}
 .gh-head {
   display: flex;
   flex-wrap: wrap;
@@ -627,4 +631,101 @@ button.gh-check:hover {
 .github-button.on:hover {
   color: var(--accent);
   background: var(--accent-soft);
+}
+/* Something waits for the user on GitHub: a dot on the button. */
+.github-button.attention {
+  position: relative;
+}
+.github-button.attention::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--waiting);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+/* The pull request of a session's branch, in its sidebar row. */
+.pr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  vertical-align: 1px;
+  cursor: pointer;
+}
+.pr-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+.pr-chip.good {
+  color: var(--idle);
+}
+.pr-chip.bad {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+.pr-chip.warn,
+.pr-chip.pending {
+  color: var(--waiting);
+}
+
+/* On the phone: below the layer's header, pages scrolled sideways, the detail in the flow. */
+.github-view.phone {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+}
+.github-view.phone .gh-head {
+  padding: 12px 14px 8px;
+}
+.github-view.phone .gh-title {
+  min-width: 0;
+}
+.github-view.phone .gh-pages {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 8px;
+}
+.github-view.phone .gh-pages::-webkit-scrollbar {
+  display: none;
+}
+.github-view.phone .gh-pages button {
+  flex: none;
+  height: 42px;
+}
+.github-view.phone .gh-body {
+  padding: 12px 12px 24px;
+}
+.github-view.phone .gh-split > * {
+  flex-basis: 100%;
+}
+.github-view.phone .gh-detail {
+  position: static;
+  max-width: none;
+  scroll-margin-top: 8px;
+}
+.github-view.phone .gh-filters .gh-hint {
+  margin-left: 0;
+}
+.github-view.phone .gh-row {
+  flex-wrap: wrap;
+}
+.github-view.phone .gh-start,
+.github-view.phone .gh-chip.filter,
+.github-view.phone .gh-actions button {
+  min-height: 36px;
 }

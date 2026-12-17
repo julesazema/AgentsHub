@@ -586,6 +586,25 @@ if (params.get("sheet")) {
   createRoot(host).render(createElement(UpdateDialog, { sheet: true }));
 }
 
+// &mgithub=<page label>: the phone's GitHub layer for shop-api.
+if (params.get("mgithub")) {
+  const [{ createElement }, { createRoot }, { MobileGitHub }] = await Promise.all([
+    import("react"),
+    import("react-dom/client"),
+    import("../components/MobileGitHub"),
+  ]);
+  const host = document.body.appendChild(document.createElement("div"));
+  host.style.cssText = "position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column";
+  createRoot(host).render(createElement(MobileGitHub, { project: SHOP, onClose: () => {} }));
+  setTimeout(() => {
+    const tab = [...host.querySelectorAll<HTMLButtonElement>(".gh-pages button")].find((b) =>
+      b.textContent?.startsWith(params.get("mgithub")!),
+    );
+    tab?.click();
+    if (params.get("pick")) setTimeout(() => host.querySelectorAll<HTMLButtonElement>(".gh-row-title.link")[Number(params.get("pick"))]?.click(), 300);
+  }, 600);
+}
+
 // &mfiles=<tab>: the phone's files view of the first session (tab: changes, folder, claude).
 if (params.get("mfiles")) {
   const [{ createElement }, { createRoot }, { MobileFiles }] = await Promise.all([

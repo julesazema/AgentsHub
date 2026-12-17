@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Gauge,
   GitBranch,
+  GitPullRequest,
   History,
   Home,
   PanelLeftClose,
@@ -14,10 +15,11 @@ import {
   Settings,
 } from "lucide-react";
 import { closeSession, openContextMenu, openGitHub, openPort, portItems, revealFolder, selectProject, showToast, startRename } from "../actions";
-import { openUrl, recentDirs, repoInfo } from "../daemon";
+import { openUrl, recentDirs } from "../daemon";
+import { needsAttention, pullOf, pullState, sessionBranch, useProjectGitHub } from "../githubState";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
-import { byProject, needsYou, stateLine } from "../sessionText";
+import { byProject, needsYou, projectOf, stateLine } from "../sessionText";
 import { IS_DESKTOP, setLayout } from "../platform";
 import { moveProject } from "../projectOrder";
 import { currentProject, mainView, useApp } from "../store";
@@ -211,7 +213,7 @@ export function Sidebar() {
                     <FolderOpen size={13} />
                   </button>
                 )}
-                <RepoPageButton path={g.path} />
+                <RepoPageButton path={g.path} sessions={g.sessions} />
                 <button
                   className="icon-button small"
                   title="New session in this project"
@@ -344,6 +346,7 @@ function SessionRow({ info }: { info: SessionInfo }) {
         <span className="session-row-name">
           {renaming ? <RenameInput info={info} className="session-rename" /> : info.name}
           {info.worktree && !renaming && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
+          {!renaming && <PullChip info={info} />}
           {!renaming &&
             info.status !== "exited" &&
             info.ports?.map((port) => (
@@ -364,21 +367,33 @@ function SessionRow({ info }: { info: SessionInfo }) {
   );
 }
 
+/** The state of the pull request of the session's branch; opens the project's GitHub view. */
+function PullChip({ info }: { info: SessionInfo }) {
+  const project = projectOf(info);
+  const gh = useProjectGitHub(project);
+  const pull = pullOf(info, gh);
+  if (!pull) return null;
+  const state = pullState(pull);
+  return (
+    <button
+      className={`pr-chip ${state.kind}`}
+      title={`Pull request #${pull.number}: ${pull.title}\n${state.text}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        openGitHub(project);
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <GitPullRequest size={11} />#{pull.number}
+    </button>
+  );
+}
+
 /** On GitHub: opens the project's GitHub view (Ctrl+click: the repository in the browser).
  *  Elsewhere (GitLab…): opens the remote's page in the browser. Absent without a remote. */
-function RepoPageButton({ path }: { path: string }) {
-  const epoch = useApp((s) => s.epoch);
-  const [url, setUrl] = useState<string | null>(null);
-  // Asked again when the daemon reconnects (a restarted daemon may know more).
-  useEffect(() => {
-    let current = true;
-    repoInfo(path)
-      .then((repo) => current && setUrl(repo?.web_url ?? null))
-      .catch(() => current && setUrl(null));
-    return () => {
-      current = false;
-    };
-  }, [path, epoch]);
+function RepoPageButton({ path, sessions }: { path: string; sessions: SessionInfo[] }) {
+  const gh = useProjectGitHub(path);
+  const url = gh.repo?.web_url ?? null;
   const shown = useApp((s) => s.github === path && mainView(s) === "github");
   if (!url) return null;
   const browse = () => openUrl(url).catch((err) => showToast(String(err).replace(/^Error: /, "")));
@@ -396,10 +411,13 @@ function RepoPageButton({ path }: { path: string }) {
       </button>
     );
   }
+  const branches = new Set(sessions.flatMap((s) => sessionBranch(s, gh.repo) ?? []));
+  const waiting = needsAttention(gh, branches);
+  const why = waiting.map((p) => `#${p.number} ${p.review_requested ? "asks for your review" : pullState(p).text}`);
   return (
     <button
-      className={`icon-button small github-button${shown ? " on" : ""}`}
-      title={`GitHub: ${url.replace(/^https:\/\/github\.com\//, "")}\nCtrl+click: open it in the browser`}
+      className={`icon-button small github-button${shown ? " on" : ""}${waiting.length ? " attention" : ""}`}
+      title={[`GitHub: ${url.replace(/^https:\/\/github\.com\//, "")}`, ...why, "Ctrl+click: open it in the browser"].join("\n")}
       aria-label="GitHub"
       onClick={(e) => {
         e.stopPropagation();

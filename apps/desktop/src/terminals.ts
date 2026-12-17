@@ -17,18 +17,27 @@ export function pasteInto(id: SessionId, text: string) {
 }
 
 /**
- * Types `text` into a session's prompt once its agent is up and its terminal is on
- * screen (a session just started, or one in another tab): not sent, for the user to
- * read and send. Gives up after a minute.
+ * Types `text` into a session's prompt once its agent is up: not sent, for the user
+ * to read and send. Through its terminal when one is on screen, else (the phone's
+ * conversation view) as a paste sent to the session. Gives up after a minute.
  */
-export function pasteWhenReady(id: SessionId, text: string, status: () => string | undefined) {
+export function pasteWhenReady(
+  id: SessionId,
+  text: string,
+  status: () => string | undefined,
+  input: (data: string) => Promise<void>,
+) {
   const until = Date.now() + 60_000;
   const tick = () => {
     const state = status();
     if (state === undefined || state === "exited" || Date.now() > until) return;
-    if (state !== "starting" && terminals.has(id)) {
-      // The agent draws its prompt right after it says it is ready.
-      window.setTimeout(() => pasteInto(id, text), 400);
+    if (state !== "starting") {
+      // The agent draws its prompt right after it says it is ready; a tab just
+      // shown mounts its terminal meanwhile.
+      window.setTimeout(() => {
+        if (terminals.has(id)) pasteInto(id, text);
+        else input(`\x1b[200~${text}\x1b[201~`).catch(() => {});
+      }, 400);
       return;
     }
     window.setTimeout(tick, 200);
