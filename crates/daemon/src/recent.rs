@@ -1,7 +1,7 @@
 //! Folders sessions were started in, most recent first.
 
 use crate::{fsutil::write_atomic, now_ms, Config};
-use agentshub_protocol::RecentDir;
+use pastre_protocol::RecentDir;
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 

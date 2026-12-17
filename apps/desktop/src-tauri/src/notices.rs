@@ -1,7 +1,7 @@
-//! Which desktop notifications the settings allow (when to notify: `agentshub_protocol::notice`).
+//! Which desktop notifications the settings allow (when to notify: `pastre_protocol::notice`).
 
 use crate::settings::AppSettings;
-pub use agentshub_protocol::notice::{notice_for, text, Notice};
+pub use pastre_protocol::notice::{notice_for, text, Notice};
 
 pub fn allowed(notice: &Notice, settings: &AppSettings) -> bool {
     settings.notifications

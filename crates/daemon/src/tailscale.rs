@@ -4,7 +4,7 @@
 //! Everything goes through the `tailscale` CLI and its JSON output, read
 //! leniently: a field it lacks only hides the matching hint in the app.
 
-use agentshub_protocol::TailscaleInfo;
+use pastre_protocol::TailscaleInfo;
 use serde_json::Value;
 use std::process::{Command, Stdio};
 

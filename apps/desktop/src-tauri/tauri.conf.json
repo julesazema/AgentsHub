@@ -1,18 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AgentsHub",
-  "identifier": "dev.agentshub.desktop",
+  "productName": "Pastre",
+  "identifier": "app.pastre.desktop",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "cargo build -p agentshubd -p ahub && npm run dev",
-    "beforeBuildCommand": "npm run build && cargo build --release -p agentshubd -p ahub"
+    "beforeDevCommand": "cargo build -p pastred -p pastre && npm run dev",
+    "beforeBuildCommand": "npm run build && cargo build --release -p pastred -p pastre"
   },
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "AgentsHub",
+        "title": "Pastre",
         "width": 1280,
         "height": 820,
         "minWidth": 640,
@@ -38,27 +38,27 @@
     "linux": {
       "deb": {
         "files": {
-          "/usr/bin/agentshubd": "../../../target/release/agentshubd",
-          "/usr/bin/ahub": "../../../target/release/ahub"
+          "/usr/bin/pastred": "../../../target/release/pastred",
+          "/usr/bin/pastre": "../../../target/release/pastre"
         }
       },
       "appimage": {
         "files": {
-          "/usr/bin/agentshubd": "../../../target/release/agentshubd",
-          "/usr/bin/ahub": "../../../target/release/ahub"
+          "/usr/bin/pastred": "../../../target/release/pastred",
+          "/usr/bin/pastre": "../../../target/release/pastre"
         }
       }
     },
     "category": "DeveloperTool",
     "shortDescription": "Tabs for your local AI agent sessions",
     "longDescription": "Run claude, agy or any shell in tabs and split panes. A background daemon keeps the sessions running when the window is closed, and tells you when an agent waits for you.",
-    "homepage": "https://github.com/julesazema/AgentsHub"
+    "homepage": "https://github.com/julesazema/pastre"
   },
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY4QTk1MTM1OEQyNENEMjgKUldRb3pTU05OVkdwYUxOamZPZWZuTUVYbzlRcUhVT0kvejNYZ0tSZ3Y4aEp0dDlBdGFxdGtUYkUK",
       "endpoints": [
-        "https://github.com/julesazema/AgentsHub/releases/latest/download/latest.json"
+        "https://github.com/julesazema/pastre/releases/latest/download/latest.json"
       ]
     }
   }

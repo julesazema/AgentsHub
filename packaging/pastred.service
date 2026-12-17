@@ -1,0 +1,13 @@
+# User service: systemctl --user enable --now pastred
+# (Optional: pastre and the desktop app start the daemon on demand anyway.)
+[Unit]
+Description=Pastre session daemon
+
+[Service]
+ExecStart=%h/.local/bin/pastred
+Restart=on-failure
+# Sessions are children of the daemon: stopping it hangs them up.
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

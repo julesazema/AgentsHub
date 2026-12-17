@@ -2,19 +2,19 @@
 //!
 //! agy only reads hooks from `~/.gemini/config/hooks.json` (or a workspace file), so
 //! precise status for agy means adding one named hook there, under the key
-//! `agentshub`. It runs for every agy session but returns at once (printing the
-//! `{}` agy expects) unless the session was started by AgentsHub. Other entries
+//! `pastre`. It runs for every agy session but returns at once (printing the
+//! `{}` agy expects) unless the session was started by Pastre. Other entries
 //! in the file and their order are kept; the original is backed up once.
 //!
 //! `PreToolUse` is deliberately not hooked: its output must carry a permission
-//! decision, and AgentsHub must never change those.
+//! decision, and Pastre must never change those.
 
 use crate::{fsutil::write_atomic, Config};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
-pub const HOOK_KEY: &str = "agentshub";
+pub const HOOK_KEY: &str = "pastre";
 pub const AGY_HOOK_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PostToolUse", "Stop"];
 
 fn read(path: &Path) -> Result<Map<String, Value>> {
@@ -32,12 +32,12 @@ fn read(path: &Path) -> Result<Map<String, Value>> {
     }
 }
 
-pub fn agy_hook_spec(ahub_bin: &Path) -> Value {
-    let bin = shell_quote(&ahub_bin.to_string_lossy());
+pub fn agy_hook_spec(pastre_bin: &Path) -> Value {
+    let bin = shell_quote(&pastre_bin.to_string_lossy());
     let handler = |event: &str| {
         json!({
             "type": "command",
-            "command": format!("if [ -n \"$AGENTSHUB_SESSION_ID\" ]; then {bin} hook agy {event}; else echo '{{}}'; fi"),
+            "command": format!("if [ -n \"$PASTRE_SESSION_ID\" ]; then {bin} hook agy {event}; else echo '{{}}'; fi"),
             "timeout": 5
         })
     };
@@ -55,7 +55,7 @@ pub fn agy_hook_spec(ahub_bin: &Path) -> Value {
 }
 
 pub fn agy_hooks_installed(cfg: &Config) -> Result<bool> {
-    Ok(read(&cfg.agy_hooks)?.get(HOOK_KEY) == Some(&agy_hook_spec(&cfg.ahub_bin)))
+    Ok(read(&cfg.agy_hooks)?.get(HOOK_KEY) == Some(&agy_hook_spec(&cfg.pastre_bin)))
 }
 
 pub fn set_agy_hooks(cfg: &Config, enable: bool) -> Result<()> {
@@ -63,11 +63,11 @@ pub fn set_agy_hooks(cfg: &Config, enable: bool) -> Result<()> {
     let mut hooks = read(path)?;
     let had_file = path.exists();
     if enable {
-        hooks.insert(HOOK_KEY.to_string(), agy_hook_spec(&cfg.ahub_bin));
+        hooks.insert(HOOK_KEY.to_string(), agy_hook_spec(&cfg.pastre_bin));
     } else if hooks.remove(HOOK_KEY).is_none() {
         return Ok(());
     }
-    let backup = path.with_extension("json.before-agentshub");
+    let backup = path.with_extension("json.before-pastre");
     if had_file && !backup.exists() {
         std::fs::copy(path, &backup).with_context(|| format!("backing up {}", path.display()))?;
     }
@@ -85,7 +85,7 @@ mod tests {
     use super::*;
 
     fn cfg(dir: &Path) -> Config {
-        Config::in_dir(dir, "/opt/ahub".into())
+        Config::in_dir(dir, "/opt/pastre".into())
     }
 
     #[test]
@@ -101,9 +101,9 @@ mod tests {
         assert!(agy_hooks_installed(&cfg).unwrap());
         let text = std::fs::read_to_string(&cfg.agy_hooks).unwrap();
         let keys: Vec<_> = serde_json::from_str::<Map<String, Value>>(&text).unwrap().keys().cloned().collect();
-        assert_eq!(keys, ["zz-mine", "aa-other", "agentshub"], "existing order is kept");
-        assert!(text.contains("'/opt/ahub' hook agy Stop"));
-        assert_eq!(std::fs::read_to_string(cfg.agy_hooks.with_extension("json.before-agentshub")).unwrap(), original);
+        assert_eq!(keys, ["zz-mine", "aa-other", "pastre"], "existing order is kept");
+        assert!(text.contains("'/opt/pastre' hook agy Stop"));
+        assert_eq!(std::fs::read_to_string(cfg.agy_hooks.with_extension("json.before-pastre")).unwrap(), original);
 
         set_agy_hooks(&cfg, true).unwrap(); // idempotent
         set_agy_hooks(&cfg, false).unwrap();
@@ -125,10 +125,10 @@ mod tests {
     }
 
     #[test]
-    fn hook_command_is_a_noop_outside_agentshub() {
-        let spec = agy_hook_spec(Path::new("/opt/ahub"));
+    fn hook_command_is_a_noop_outside_pastre() {
+        let spec = agy_hook_spec(Path::new("/opt/pastre"));
         let cmd = spec["Stop"][0]["command"].as_str().unwrap().to_string();
-        let out = std::process::Command::new("sh").arg("-c").arg(&cmd).env_remove("AGENTSHUB_SESSION_ID").output().unwrap();
+        let out = std::process::Command::new("sh").arg("-c").arg(&cmd).env_remove("PASTRE_SESSION_ID").output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
         assert_eq!(spec["PostToolUse"][0]["matcher"], "*");
     }

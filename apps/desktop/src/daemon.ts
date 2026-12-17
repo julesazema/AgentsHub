@@ -1,4 +1,4 @@
-// Talks to agentshubd: through the Tauri bridge in the desktop app, over
+// Talks to pastred: through the Tauri bridge in the desktop app, over
 // remote access (WebSocket) in a browser.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -157,7 +157,7 @@ export function setVisibleSessions(sessions: SessionId[]): Promise<void> {
 }
 
 /** In a browser, the few app settings that apply there are kept in the browser. */
-const WEB_SETTINGS_KEY = "agentshub.webSettings";
+const WEB_SETTINGS_KEY = "pastre.webSettings";
 const WEB_DEFAULTS: AppSettings = {
   notifications: false,
   notify_waiting: false,

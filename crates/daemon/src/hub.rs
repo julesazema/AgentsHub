@@ -3,7 +3,7 @@ use crate::{
     session::{Session, SpawnArgs},
     worktrees, Config,
 };
-use agentshub_protocol::{
+use pastre_protocol::{
     AgentKind, Event, LaunchSpec, SessionId, SessionInfo, SessionStatus, SessionWorktree, WorktreeAction,
     WorktreeInfo,
 };

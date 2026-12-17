@@ -17,7 +17,7 @@
 //! through a gateway that Tailscale publishes too, while the port stays open.
 
 use crate::{conn, fsutil::write_atomic, hub::Hub, now_ms, preview, push, tailscale, Config};
-use agentshub_protocol::{
+use pastre_protocol::{
     frame::{read_frame, write_frame},
     Event, Frame, PairingCode, RemoteAction, RemoteDevice, RemoteStatus,
 };
@@ -233,7 +233,7 @@ impl Remote {
             (key, subscription)
         };
         let message = push::Message {
-            title: "AgentsHub".into(),
+            title: "Pastre".into(),
             body: "Notifications work: you'll hear when a session needs you.".into(),
             session: String::new(),
             kind: "test",
@@ -517,9 +517,9 @@ impl Remote {
                 if inner.wrong_codes >= PAIRING_TRIES {
                     inner.pairing = None;
                 }
-                return Err("This pairing code is wrong or has expired: make a new one in AgentsHub.");
+                return Err("This pairing code is wrong or has expired: make a new one in Pastre.");
             }
-            None => return Err("No pairing code is open: make one in AgentsHub (Settings → Remote access)."),
+            None => return Err("No pairing code is open: make one in Pastre (Settings → Remote access)."),
         }
         inner.pairing = None;
         let token = random_hex(32).map_err(|_| "Could not make a token.")?;
@@ -562,7 +562,7 @@ impl Remote {
 /// Follows the sessions and sends their notices to the devices that want them.
 /// Holds the hub weakly: it ends with the daemon (its event channel then closes).
 async fn notify_devices(hub: std::sync::Weak<Hub>) {
-    use agentshub_protocol::{notice::notice_for, SessionId, SessionInfo};
+    use pastre_protocol::{notice::notice_for, SessionId, SessionInfo};
     use tokio::sync::broadcast::error::RecvError;
 
     let (mut events, mut last) = {
@@ -702,7 +702,7 @@ async fn web_file(uri: axum::http::Uri) -> Response {
         None => match Web::get("index.html") {
             Some(file) => (file, "index.html"),
             None => {
-                return (StatusCode::NOT_FOUND, "This AgentsHub was built without its web interface.").into_response()
+                return (StatusCode::NOT_FOUND, "This Pastre was built without its web interface.").into_response()
             }
         },
     };
@@ -741,7 +741,7 @@ async fn pair_handler(State(hub): State<Arc<Hub>>, Json(req): Json<PairRequest>)
 }
 
 async fn ws_handler(State(hub): State<Arc<Hub>>, ws: WebSocketUpgrade) -> Response {
-    ws.max_message_size(agentshub_protocol::frame::MAX_FRAME_LEN + 64)
+    ws.max_message_size(pastre_protocol::frame::MAX_FRAME_LEN + 64)
         .on_upgrade(move |socket| serve_socket(hub, socket))
 }
 
@@ -872,7 +872,7 @@ mod tests {
     fn a_preview_ticket_gives_its_device_a_cookie_once() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("state")).unwrap();
-        let remote = Remote::load(&Config::in_dir(dir.path(), "ahub".into()));
+        let remote = Remote::load(&Config::in_dir(dir.path(), "pastre".into()));
         let device = {
             let mut inner = remote.inner.lock().unwrap();
             inner.saved.enabled = true;

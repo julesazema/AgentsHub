@@ -2,7 +2,7 @@
 //! its page closed. The daemon signs with its own VAPID key (kept in remote.json)
 //! and posts encrypted messages to each subscribed device's push service.
 
-use agentshub_protocol::{notice::Notice, SessionInfo};
+use pastre_protocol::{notice::Notice, SessionInfo};
 use base64ct::{Base64UrlUnpadded, Encoding as _};
 use serde::Serialize;
 use std::time::Duration;
@@ -12,7 +12,7 @@ use web_push_native::{
 };
 
 /// Who sends (VAPID `sub`): push services want a contact; the project's page.
-const SUBJECT: &str = "https://github.com/julesazema/AgentsHub";
+const SUBJECT: &str = "https://github.com/julesazema/pastre";
 /// A notification older than this is no longer worth showing.
 const TTL: Duration = Duration::from_secs(60 * 60);
 /// How long a VAPID signature is valid: Apple's push service turns long ones
@@ -52,7 +52,7 @@ pub struct Message {
 
 impl Message {
     pub fn new(notice: &Notice, info: &SessionInfo) -> Self {
-        let (title, body) = agentshub_protocol::notice::text(notice, info);
+        let (title, body) = pastre_protocol::notice::text(notice, info);
         let kind = match notice {
             Notice::Waiting => "waiting",
             Notice::Finished => "finished",

@@ -1,6 +1,6 @@
 //! Desktop notifications (freedesktop D-Bus) that open the session when clicked.
 
-use agentshub_protocol::SessionId;
+use pastre_protocol::SessionId;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -48,7 +48,7 @@ impl Notifier {
         // Showing and waiting for a click block: keep them off the async runtime.
         std::thread::spawn(move || {
             let mut n = notify_rust::Notification::new();
-            n.appname("AgentsHub").summary(&title).body(&body).id(id).action("default", "Open");
+            n.appname("Pastre").summary(&title).body(&body).id(id).action("default", "Open");
             if let Some(icon) = &inner.icon {
                 n.icon(&icon.to_string_lossy());
             }
@@ -59,7 +59,7 @@ impl Notifier {
                         (inner.on_click)(session);
                     }
                 }),
-                Err(e) => eprintln!("AgentsHub: notification failed: {e}"),
+                Err(e) => eprintln!("Pastre: notification failed: {e}"),
             }
         });
     }
@@ -69,7 +69,7 @@ impl Notifier {
         let (title, body, icon) = (title.to_string(), body.to_string(), self.0.icon.clone());
         std::thread::spawn(move || {
             let mut n = notify_rust::Notification::new();
-            n.appname("AgentsHub").summary(&title).body(&body);
+            n.appname("Pastre").summary(&title).body(&body);
             if let Some(icon) = &icon {
                 n.icon(&icon.to_string_lossy());
             }

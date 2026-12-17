@@ -55,7 +55,7 @@ export function RemoteAccess() {
               Tailscale
             </a>
             : only your own devices reach it, encrypted, and only the ones you pair get in. Also from the command
-            line: <code>ahub remote</code>.
+            line: <code>pastre remote</code>.
           </>
         }
       >

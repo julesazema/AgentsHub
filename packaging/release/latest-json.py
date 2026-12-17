@@ -21,8 +21,8 @@ def entry(path: pathlib.Path) -> dict:
     return {"signature": sig, "url": f"{base_url}/{path.name}"}
 
 
-appimage = entry(bundle / "appimage" / f"AgentsHub_{version}_amd64.AppImage")
-deb = entry(bundle / "deb" / f"AgentsHub_{version}_amd64.deb")
+appimage = entry(bundle / "appimage" / f"Pastre_{version}_amd64.AppImage")
+deb = entry(bundle / "deb" / f"Pastre_{version}_amd64.deb")
 manifest = {
     "version": version,
     "notes": pathlib.Path(notes_file).read_text().strip(),

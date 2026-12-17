@@ -46,7 +46,7 @@ function join(dir: string, name: string): string {
 export function useBackLayer(name: string, onClose: () => void): () => void {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const key = `agentshubLayer:${name}`;
+  const key = `pastreLayer:${name}`;
   useEffect(() => {
     history.pushState({ ...(history.state ?? {}), [key]: true }, "");
     const onPop = () => {

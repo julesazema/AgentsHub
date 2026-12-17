@@ -1,6 +1,6 @@
 {
-  "name": "AgentsHub",
-  "short_name": "AgentsHub",
+  "name": "Pastre",
+  "short_name": "Pastre",
   "description": "Your coding agents' sessions, from your phone.",
   "start_url": "/",
   "scope": "/",

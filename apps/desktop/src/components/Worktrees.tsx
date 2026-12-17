@@ -93,7 +93,7 @@ export function WorktreeDialog({ path }: { path: string }) {
   if (wt === null) {
     return (
       <Modal title={title} onClose={close}>
-        <p className="confirm-body">This worktree is no longer tracked by AgentsHub.</p>
+        <p className="confirm-body">This worktree is no longer tracked by Pastre.</p>
         {error && <div className="form-error">{error}</div>}
         <div className="modal-actions">
           <button className="primary" autoFocus onClick={close}>
@@ -174,7 +174,7 @@ export function WorktreeDialog({ path }: { path: string }) {
   );
 }
 
-/** All worktrees AgentsHub created, with their state. */
+/** All worktrees Pastre created, with their state. */
 export function Worktrees() {
   const dialog = useApp((s) => s.worktreeQueue[0] ?? null);
   const sessions = useApp((s) => s.sessions);

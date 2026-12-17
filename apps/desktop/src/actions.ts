@@ -14,7 +14,7 @@ import {
 import { activeTab, currentProject, projectTabs, useApp, visibleSessions, type DragItem, type MenuItem } from "./store";
 import { tabProject } from "./sessionText";
 
-const LAST_PROFILE_KEY = "agentshub.lastProfile";
+const LAST_PROFILE_KEY = "pastre.lastProfile";
 
 export function lastProfileName(): string | null {
   return localStorage.getItem(LAST_PROFILE_KEY);
@@ -178,7 +178,7 @@ export function bringBeside(id: SessionId, side: Side = "right") {
 // ---- drag and drop ------------------------------------------------------
 
 /** MIME type of tab and pane drags (the item itself is in the store's `dragging`). */
-export const LAYOUT_DRAG = "application/x-agentshub-layout";
+export const LAYOUT_DRAG = "application/x-pastre-layout";
 
 let dragTimer: number | undefined;
 
@@ -281,7 +281,7 @@ export function openContextMenu(e: { clientX: number; clientY: number; preventDe
   useApp.setState({ contextMenu: { x: e.clientX, y: e.clientY, items } });
 }
 
-/** Forgets an exited session, with nothing to undo (one AgentsHub ran itself). */
+/** Forgets an exited session, with nothing to undo (one Pastre ran itself). */
 export function forgetSession(id: SessionId) {
   const info = useApp.getState().sessions[id];
   if (info?.status === "exited") stopSessions([info]);
@@ -506,7 +506,7 @@ export async function openPort(port: number) {
   const failed = (e: unknown) => {
     const why = String(e).replace(/^Error: /, "");
     const old = why.includes("does not support");
-    const text = old ? "Update AgentsHub on the computer to open ports from here" : `Cannot open port ${port}: ${why}`;
+    const text = old ? "Update Pastre on the computer to open ports from here" : `Cannot open port ${port}: ${why}`;
     useApp.setState({ toast: { text, action: { label: "OK", run: () => {} } } });
   };
   try {

@@ -1,6 +1,6 @@
 //! End-to-end tests: a real daemon on a temp socket, real PTYs, protocol clients.
 
-use agentshub_protocol::{
+use pastre_protocol::{
     client::{Client, Incoming},
     AgentKind, Event, LaunchSpec, Reply, Request, SessionId, SessionInfo, SessionStatus,
 };
@@ -27,10 +27,10 @@ impl TestDaemon {
 
     /// A daemon on `dir`, which may hold a previous daemon's state.
     async fn start_in(dir: tempfile::TempDir) -> Self {
-        let cfg = agentshubd::Config::in_dir(dir.path(), "/nonexistent/ahub".into());
+        let cfg = pastred::Config::in_dir(dir.path(), "/nonexistent/pastre".into());
         let socket = cfg.socket.clone();
         let (stop, stopped) = oneshot::channel::<()>();
-        let task = tokio::spawn(agentshubd::run(cfg, async {
+        let task = tokio::spawn(pastred::run(cfg, async {
             let _ = stopped.await;
         }));
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -244,7 +244,7 @@ async fn remove_only_after_exit_and_errors_are_reported() {
     assert!(client.create(bad_dir).await.unwrap_err().to_string().contains("not found"));
 
     let mut bad_cmd = LaunchSpec::new(AgentKind::Custom, d.dir.path());
-    bad_cmd.command = vec!["agentshub-no-such-program".into()];
+    bad_cmd.command = vec!["pastre-no-such-program".into()];
     assert!(client.create(bad_cmd).await.is_err());
     d.stop().await;
 }
@@ -391,8 +391,8 @@ async fn an_agents_own_port_is_not_listed() {
 #[tokio::test]
 async fn only_one_daemon_per_socket() {
     let d = TestDaemon::start().await;
-    let cfg = agentshubd::Config::in_dir(d.dir.path(), "ahub".into());
-    let err = agentshubd::run(cfg, std::future::pending()).await.unwrap_err();
+    let cfg = pastred::Config::in_dir(d.dir.path(), "pastre".into());
+    let err = pastred::run(cfg, std::future::pending()).await.unwrap_err();
     assert!(err.to_string().contains("already running"), "{err}");
     // The first daemon still works.
     let (client, _) = d.connect().await;
@@ -414,7 +414,7 @@ async fn startup_output_marks_working_then_idle_without_attention() {
 
 #[tokio::test]
 async fn profiles_default_save_and_validate() {
-    use agentshub_protocol::Profile;
+    use pastre_protocol::Profile;
     let d = TestDaemon::start().await;
     let (client, _w) = d.connect().await;
     let list = |r: Reply| match r {
@@ -456,7 +456,7 @@ async fn profiles_default_save_and_validate() {
 
 #[tokio::test]
 async fn sessions_record_spec_and_recent_dirs() {
-    use agentshub_protocol::Profile;
+    use pastre_protocol::Profile;
     let d = TestDaemon::start().await;
     let (client, _w) = d.connect().await;
     let a = d.dir.path().join("project-a");
@@ -564,7 +564,7 @@ async fn agy_hooks_request_installs_into_configured_file() {
 
 #[tokio::test]
 async fn session_in_new_worktree_and_close_actions() {
-    use agentshub_protocol::{WorktreeAction, WorktreeSpec};
+    use pastre_protocol::{WorktreeAction, WorktreeSpec};
     let d = TestDaemon::start().await;
     let (client, mut w) = d.connect().await;
     let root = d.dir.path().join("proj");
@@ -652,7 +652,7 @@ async fn sessions_come_back_after_a_daemon_restart() {
 
 #[tokio::test]
 async fn unknown_request_gets_an_error_and_the_connection_stays() {
-    use agentshub_protocol::{
+    use pastre_protocol::{
         frame::{read_frame, write_frame},
         ClientMsg, Frame, ServerMsg, PROTOCOL_VERSION,
     };

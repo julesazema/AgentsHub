@@ -199,7 +199,7 @@ export function ProfilesEditor() {
       </div>
 
       {error && <div className="form-error">{error}</div>}
-      <p className="muted small">Saved in ~/.config/agentshub/profiles.toml, also used by `ahub new -p NAME`.</p>
+      <p className="muted small">Saved in ~/.config/pastre/profiles.toml, also used by `pastre new -p NAME`.</p>
       <div className="modal-actions">
         <button type="button" onClick={close}>
           Cancel

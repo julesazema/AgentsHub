@@ -28,7 +28,7 @@ export function ExitedBanner({ info }: { info: SessionInfo }) {
     <div className="exited-banner">
       <span>
         {info.interrupted
-          ? "Stopped when AgentsHub's daemon stopped (restart or reboot)."
+          ? "Stopped when Pastre's daemon stopped (restart or reboot)."
           : `Process exited${info.exit_code !== null ? ` with code ${info.exit_code}` : ""}.`}
       </span>
       <button className="primary" onClick={() => restartSession(info.id)}>

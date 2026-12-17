@@ -61,10 +61,10 @@ jobs:
           B=target/release/bundle
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"  # the annotated tag, for its message
           git tag -l --format='%(contents)' "$TAG" | sed '/-----BEGIN PGP/,$d' > notes.md
-          test -s notes.md || echo "AgentsHub $VERSION" > notes.md
+          test -s notes.md || echo "Pastre $VERSION" > notes.md
           python3 packaging/release/latest-json.py "$VERSION" "$B" \
             "https://github.com/${{ github.repository }}/releases/download/$TAG" notes.md > latest.json
-          SUM=$(sha256sum "$B/deb/AgentsHub_${VERSION}_amd64.deb" | cut -d' ' -f1)
+          SUM=$(sha256sum "$B/deb/Pastre_${VERSION}_amd64.deb" | cut -d' ' -f1)
           sed -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^sha256sums=.*/sha256sums=('$SUM')/" \
             packaging/arch/PKGBUILD > PKGBUILD
 
@@ -73,7 +73,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           B=target/release/bundle
-          gh release create "$TAG" --title "AgentsHub $VERSION" --notes-file notes.md \
-            "$B/appimage/AgentsHub_${VERSION}_amd64.AppImage" \
-            "$B/deb/AgentsHub_${VERSION}_amd64.deb" \
+          gh release create "$TAG" --title "Pastre $VERSION" --notes-file notes.md \
+            "$B/appimage/Pastre_${VERSION}_amd64.AppImage" \
+            "$B/deb/Pastre_${VERSION}_amd64.deb" \
             latest.json PKGBUILD

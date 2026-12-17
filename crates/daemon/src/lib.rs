@@ -1,4 +1,4 @@
-//! agentshubd: owns agent sessions (PTYs) so they outlive any UI.
+//! pastred: owns agent sessions (PTYs) so they outlive any UI.
 
 pub mod agents;
 pub mod conn;
@@ -42,8 +42,8 @@ pub struct Config {
     pub socket: PathBuf,
     /// Holds per-session files (e.g. generated claude settings).
     pub runtime_dir: PathBuf,
-    /// `ahub` binary that agent hooks call back into.
-    pub ahub_bin: PathBuf,
+    /// `pastre` binary that agent hooks call back into.
+    pub pastre_bin: PathBuf,
     /// Scrollback kept in memory per session, replayed on attach.
     pub ring_capacity: usize,
     /// Holds `profiles.toml`.
@@ -61,15 +61,15 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn for_socket(socket: PathBuf, ahub_bin: PathBuf) -> Self {
+    pub fn for_socket(socket: PathBuf, pastre_bin: PathBuf) -> Self {
         let runtime_dir = socket.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
         Self {
             socket,
             runtime_dir,
-            ahub_bin,
+            pastre_bin,
             ring_capacity: 4 * 1024 * 1024,
-            config_dir: agentshub_protocol::paths::config_dir(),
-            state_dir: agentshub_protocol::paths::state_dir(),
+            config_dir: pastre_protocol::paths::config_dir(),
+            state_dir: pastre_protocol::paths::state_dir(),
             agy_hooks: home().join(".gemini/config/hooks.json"),
             claude_dir: std::env::var_os("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
@@ -82,7 +82,7 @@ impl Config {
     }
 
     /// Socket, config and state all under `dir`: for tests and side-by-side instances.
-    pub fn in_dir(dir: &std::path::Path, ahub_bin: PathBuf) -> Self {
+    pub fn in_dir(dir: &std::path::Path, pastre_bin: PathBuf) -> Self {
         Self {
             config_dir: dir.join("config"),
             state_dir: dir.join("state"),
@@ -90,7 +90,7 @@ impl Config {
             claude_dir: dir.join("claude"),
             agy_dir: dir.join("agy-data"),
             claude_state: dir.join("claude.json"),
-            ..Self::for_socket(dir.join("d.sock"), ahub_bin)
+            ..Self::for_socket(dir.join("d.sock"), pastre_bin)
         }
     }
 }
@@ -123,7 +123,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
         .with_context(|| format!("opening {}", lock_path.display()))?;
     // SAFETY: valid fd owned by `lock`, which lives until the end of this function.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        bail!("another agentshubd is already running (lock {})", lock_path.display());
+        bail!("another pastred is already running (lock {})", lock_path.display());
     }
 
     // We hold the lock, so any existing socket file is stale.
@@ -131,7 +131,7 @@ pub async fn run(cfg: Config, shutdown: impl Future<Output = ()>) -> Result<()> 
     let listener = UnixListener::bind(&cfg.socket)
         .with_context(|| format!("binding {}", cfg.socket.display()))?;
     std::fs::set_permissions(&cfg.socket, Permissions::from_mode(0o600))?;
-    info!(socket = %cfg.socket.display(), version = env!("CARGO_PKG_VERSION"), "agentshubd listening");
+    info!(socket = %cfg.socket.display(), version = env!("CARGO_PKG_VERSION"), "pastred listening");
 
     let hub = hub::Hub::new(cfg.clone());
     remote::Remote::start(&hub);

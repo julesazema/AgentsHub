@@ -21,8 +21,8 @@ use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
 /// Opened with `?ticket=…`: sets the cookie, then shows the page.
-pub const OPEN_PATH: &str = "/.agentshub/open";
-const COOKIE: &str = "agentshub_preview";
+pub const OPEN_PATH: &str = "/.pastre/open";
+const COOKIE: &str = "pastre_preview";
 const COOKIE_MAX_AGE_S: u64 = 30 * 24 * 3600;
 
 /// Who may see previews (remote access, in the daemon).
@@ -60,14 +60,14 @@ async fn handle(State(g): State<Gateway>, req: Request) -> Response {
             }
             // An old link opened again, from a browser that already has the cookie.
             None if allowed => to_page(None),
-            None => page(StatusCode::FORBIDDEN, "This link has expired", "Open the preview again from AgentsHub."),
+            None => page(StatusCode::FORBIDDEN, "This link has expired", "Open the preview again from Pastre."),
         };
     }
     if !allowed {
         return page(
             StatusCode::UNAUTHORIZED,
             "This preview is private",
-            "Open it from AgentsHub on your phone: in the session, tap its port.",
+            "Open it from Pastre on your phone: in the session, tap its port.",
         );
     }
     let port = g.target.port();
@@ -284,21 +284,21 @@ mod tests {
 
         let opened = raw(gateway, &format!("GET {OPEN_PATH}?ticket=t1 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")).await;
         assert!(opened.starts_with("HTTP/1.1 303"), "{opened}");
-        assert!(opened.contains("set-cookie: agentshub_preview=s3cret;"), "{opened}");
+        assert!(opened.contains("set-cookie: pastre_preview=s3cret;"), "{opened}");
         let again = raw(gateway, &format!("GET {OPEN_PATH}?ticket=t1 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")).await;
         assert!(again.starts_with("HTTP/1.1 403"), "a ticket works once: {again}");
 
         let echo = raw(
             gateway,
             "GET /echo HTTP/1.1\r\nHost: laptop.ts.net:5173\r\nOrigin: https://laptop.ts.net:5173\r\n\
-             Cookie: theme=dark; agentshub_preview=s3cret\r\nConnection: close\r\n\r\n",
+             Cookie: theme=dark; pastre_preview=s3cret\r\nConnection: close\r\n\r\n",
         )
         .await;
         let port = target.port();
         assert!(echo.starts_with("HTTP/1.1 200"), "{echo}");
         assert!(echo.ends_with(&format!("host=localhost:{port} origin=http://localhost:{port} cookie=theme=dark")), "{echo}");
 
-        let wrong = raw(gateway, "GET /echo HTTP/1.1\r\nHost: x\r\nCookie: agentshub_preview=nope\r\nConnection: close\r\n\r\n").await;
+        let wrong = raw(gateway, "GET /echo HTTP/1.1\r\nHost: x\r\nCookie: pastre_preview=nope\r\nConnection: close\r\n\r\n").await;
         assert!(wrong.starts_with("HTTP/1.1 401"), "{wrong}");
     }
 
@@ -312,7 +312,7 @@ mod tests {
             "ws://{gateway}/ws"
         ))
         .unwrap();
-        request.headers_mut().insert(header::COOKIE, HeaderValue::from_static("agentshub_preview=s3cret"));
+        request.headers_mut().insert(header::COOKIE, HeaderValue::from_static("pastre_preview=s3cret"));
         let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
         ws.send("hello".into()).await.unwrap();
         let back = ws.next().await.unwrap().unwrap();

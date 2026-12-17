@@ -1,6 +1,6 @@
-//! `ahub`: command-line client for agentshubd, and the relay agent hooks call.
+//! `pastre`: command-line client for pastred, and the relay agent hooks call.
 
-use agentshub_protocol::{
+use pastre_protocol::{
     activity::{edited_file, one_line, summarize_tool},
     client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
     paths, AgentKind, Event, LaunchSpec, Profile, RemoteAction, Reply, Request, SessionId, SessionInfo, SessionStatus,
@@ -64,7 +64,7 @@ enum RemoteCmd {
     Off,
     /// A one-time code to pair a new device (valid 10 minutes)
     Pair,
-    /// Forget a device (by id, from `ahub remote status`)
+    /// Forget a device (by id, from `pastre remote status`)
     Revoke { device: String },
     /// Publish it on your tailnet with HTTPS (`tailscale serve`)
     Publish,
@@ -73,7 +73,7 @@ enum RemoteCmd {
 }
 
 #[derive(Parser)]
-#[command(name = "ahub", version, about = "Control AgentsHub agent sessions")]
+#[command(name = "pastre", version, about = "Control Pastre agent sessions")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -83,14 +83,14 @@ struct Cli {
 enum Cmd {
     /// List sessions (`*` after the status: needs your attention)
     Ls,
-    /// List launch profiles (edit them in the app or in ~/.config/agentshub/profiles.toml)
+    /// List launch profiles (edit them in the app or in ~/.config/pastre/profiles.toml)
     Profiles,
-    /// Start a session: `ahub new claude`, `ahub new -p "Claude Opus"`, `ahub new shell -- htop`
+    /// Start a session: `pastre new claude`, `pastre new -p "Claude Opus"`, `pastre new shell -- htop`
     New {
         /// claude, agy or shell (ignored with --profile)
         #[arg(default_value = "claude")]
         agent: AgentKind,
-        /// Saved profile to use (see `ahub profiles`)
+        /// Saved profile to use (see `pastre profiles`)
         #[arg(short, long)]
         profile: Option<String>,
         /// Working directory (default: current)
@@ -114,7 +114,7 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// Agent conversations on this computer (resume one with `ahub new <agent> -r <id>`)
+    /// Agent conversations on this computer (resume one with `pastre new <agent> -r <id>`)
     Convs {
         /// Only claude or agy
         #[arg(long)]
@@ -129,7 +129,7 @@ enum Cmd {
     History { session: String },
     /// Tokens used by each agent (today, last 7 days) and Claude's plan limits
     Usage,
-    /// Worktrees created by AgentsHub: list, merge, delete or forget
+    /// Worktrees created by Pastre: list, merge, delete or forget
     #[command(subcommand)]
     Wt(WtCmd),
     /// Remote access from a phone or another computer (over Tailscale)
@@ -156,7 +156,7 @@ enum Cmd {
     Ping,
     /// Stop the daemon and every session it runs
     Shutdown,
-    /// Precise agy status: show, install (`on`) or remove (`off`) the AgentsHub hook
+    /// Precise agy status: show, install (`on`) or remove (`off`) the Pastre hook
     /// in ~/.gemini/config/hooks.json
     AgyHooks {
         #[arg(value_parser = ["on", "off", "status"], default_value = "status")]
@@ -179,7 +179,7 @@ fn main() -> ExitCode {
     match result {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("ahub: {e:#}");
+            eprintln!("pastre: {e:#}");
             ExitCode::FAILURE
         }
     }
@@ -189,12 +189,12 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
     if let Cmd::Shutdown = cmd {
         return shutdown().await;
     }
-    let (client, incoming) = connect_or_spawn("ahub").await?;
+    let (client, incoming) = connect_or_spawn("pastre").await?;
     match cmd {
         Cmd::Ls => print_sessions(&client.list().await?),
         Cmd::Ping => {
             let n = client.list().await?.len();
-            println!("agentshubd {} at {} — {n} session(s)", client.daemon_version, paths::socket_path().display());
+            println!("pastred {} at {} — {n} session(s)", client.daemon_version, paths::socket_path().display());
         }
         Cmd::Profiles => {
             for p in profiles(&client).await? {
@@ -367,18 +367,18 @@ async fn run(cmd: Cmd) -> Result<ExitCode> {
 /// Stops the daemon on this socket; never starts one.
 async fn shutdown() -> Result<ExitCode> {
     let socket = paths::socket_path();
-    let (client, rx) = match Client::connect(&socket, "ahub").await {
+    let (client, rx) = match Client::connect(&socket, "pastre").await {
         Ok(conn) => conn,
         Err(ClientError::Protocol(why)) => {
             // Another version: stop it by signal instead.
             let pid = terminate_daemon(&socket).await?;
-            println!("agentshubd (pid {pid}, other version: {why}) stopped");
+            println!("pastred (pid {pid}, other version: {why}) stopped");
             return Ok(ExitCode::SUCCESS);
         }
         Err(ClientError::Io(e))
             if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) =>
         {
-            println!("agentshubd is not running");
+            println!("pastred is not running");
             return Ok(ExitCode::SUCCESS);
         }
         Err(e) => return Err(e.into()),
@@ -393,7 +393,7 @@ async fn shutdown() -> Result<ExitCode> {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    println!("agentshubd stopped ({running} running session(s) hung up)");
+    println!("pastred stopped ({running} running session(s) hung up)");
     Ok(ExitCode::SUCCESS)
 }
 
@@ -449,12 +449,12 @@ async fn worktree_cmd(client: &Client, cmd: WtCmd) -> Result<()> {
         all.iter()
             .find(|w| Some(&w.path) == as_path.as_ref() || w.branch == query)
             .cloned()
-            .with_context(|| format!("no AgentsHub worktree '{query}' (see `ahub wt ls`)"))
+            .with_context(|| format!("no Pastre worktree '{query}' (see `pastre wt ls`)"))
     };
     let (target, action) = match cmd {
         WtCmd::Ls => {
             if all.is_empty() {
-                println!("no worktrees — start one with `ahub new claude --worktree <branch>`");
+                println!("no worktrees — start one with `pastre new claude --worktree <branch>`");
             }
             for w in &all {
                 let state = match &w.error {
@@ -493,14 +493,14 @@ async fn resolve(client: &Client, query: &str) -> Result<SessionInfo> {
         .collect();
     match matches.len() {
         1 => Ok(matches.into_iter().next().unwrap()),
-        0 => bail!("no session matches '{query}' (see `ahub ls`)"),
+        0 => bail!("no session matches '{query}' (see `pastre ls`)"),
         n => bail!("'{query}' matches {n} sessions; use more of the id"),
     }
 }
 
 fn print_sessions(sessions: &[SessionInfo]) {
     if sessions.is_empty() {
-        println!("no sessions — start one with `ahub new claude`");
+        println!("no sessions — start one with `pastre new claude`");
         return;
     }
     let home = std::env::var("HOME").unwrap_or_default();
@@ -575,7 +575,7 @@ async fn attach(client: Client, mut incoming: mpsc::Receiver<Incoming>, info: Se
     let outcome = loop {
         tokio::select! {
             msg = incoming.recv() => match msg {
-                None => break "lost the connection to agentshubd".to_string(),
+                None => break "lost the connection to pastred".to_string(),
                 Some(Incoming::Output { session, data }) if session == id => {
                     stdout.write_all(&data).await?;
                     stdout.flush().await?;
@@ -618,7 +618,7 @@ async fn attach(client: Client, mut incoming: mpsc::Receiver<Incoming>, info: Se
     stdout.flush().await?;
     drop(raw);
     let _ = client.request(Request::Detach { session: id }).await;
-    eprintln!("\r\n[ahub] {outcome} — {}", info.name);
+    eprintln!("\r\n[pastre] {outcome} — {}", info.name);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -650,8 +650,8 @@ fn relay_hook(agent: AgentKind, event: &str) {
 }
 
 fn try_relay_hook(agent: AgentKind, event: &str) {
-    let Some(session) = std::env::var("AGENTSHUB_SESSION_ID").ok().and_then(|s| s.parse::<SessionId>().ok()) else {
-        return; // not started by AgentsHub
+    let Some(session) = std::env::var("PASTRE_SESSION_ID").ok().and_then(|s| s.parse::<SessionId>().ok()) else {
+        return; // not started by Pastre
     };
     let mut input = Vec::new();
     let _ = std::io::stdin().take(4 * 1024 * 1024).read_to_end(&mut input);
@@ -681,13 +681,13 @@ fn try_relay_hook(agent: AgentKind, event: &str) {
     if let Some(prompt) = field(&["prompt", "userPrompt"]).and_then(|v| v.as_str().map(str::to_owned)) {
         payload.insert("prompt".into(), one_line(&prompt, 300).into());
     }
-    let socket = std::env::var_os("AGENTSHUB_SOCKET").map(PathBuf::from).unwrap_or_else(paths::socket_path);
+    let socket = std::env::var_os("PASTRE_SOCKET").map(PathBuf::from).unwrap_or_else(paths::socket_path);
     let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
     let request = Request::Hook { session, agent, event: event.to_string(), payload: payload.into() };
     rt.block_on(async {
         // The timer must be created inside the runtime.
         let _ = tokio::time::timeout(Duration::from_secs(2), async {
-            let (client, rx) = Client::connect(&socket, "ahub-hook").await?;
+            let (client, rx) = Client::connect(&socket, "pastre-hook").await?;
             drop(rx);
             client.request(request).await
         })
@@ -727,7 +727,7 @@ async fn remote_cmd(client: &Client, cmd: RemoteCmd) -> Result<()> {
     } else if !ts.https {
         println!("tailscale: connected; turn on HTTPS certificates (admin console → DNS) to publish");
     } else {
-        println!("tailscale: connected as {}; `ahub remote publish` to publish", ts.dns_name.as_deref().unwrap_or("?"));
+        println!("tailscale: connected as {}; `pastre remote publish` to publish", ts.dns_name.as_deref().unwrap_or("?"));
     }
     if let Some(error) = &ts.error {
         println!("tailscale error: {error}");

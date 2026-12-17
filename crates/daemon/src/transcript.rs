@@ -6,7 +6,7 @@
 //! only the end, and later reads continue from a byte offset.
 
 use crate::Config;
-use agentshub_protocol::{activity::summarize_tool, ChatBody, ChatItem};
+use pastre_protocol::{activity::summarize_tool, ChatBody, ChatItem};
 use anyhow::Result;
 use serde_json::Value;
 use std::{

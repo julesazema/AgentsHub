@@ -1,6 +1,6 @@
 //! Remote access end to end: a real daemon, pairing over HTTP, protocol frames over WebSocket.
 
-use agentshub_protocol::{
+use pastre_protocol::{
     client::Client, ClientMsg, Frame, RemoteAction, RemoteStatus, Reply, Request, ServerMsg, PROTOCOL_VERSION,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -25,10 +25,10 @@ impl TestDaemon {
     async fn start_in(dir: tempfile::TempDir) -> Self {
         let deadline = Instant::now() + Duration::from_secs(5);
         'start: loop {
-            let cfg = agentshubd::Config::in_dir(dir.path(), "/nonexistent/ahub".into());
+            let cfg = pastred::Config::in_dir(dir.path(), "/nonexistent/pastre".into());
             let socket = cfg.socket.clone();
             let (stop, stopped) = oneshot::channel::<()>();
-            let mut task = tokio::spawn(agentshubd::run(cfg, async {
+            let mut task = tokio::spawn(pastred::run(cfg, async {
                 let _ = stopped.await;
             }));
             while !socket.exists() {
@@ -298,7 +298,7 @@ async fn notifications_reach_subscribed_devices() {
     assert!(matches!(from_local, Err(_) | Ok(Reply::Error { .. })), "{from_local:?}");
 
     // A session that fails is worth a notification.
-    let mut spec = agentshub_protocol::LaunchSpec::new(agentshub_protocol::AgentKind::Custom, daemon.dir.path());
+    let mut spec = pastre_protocol::LaunchSpec::new(pastre_protocol::AgentKind::Custom, daemon.dir.path());
     spec.command = vec!["sh".into(), "-c".into(), "sleep 0.3; exit 3".into()];
     spec.name = Some("failing job".into());
     local.request(Request::Create { spec }).await.unwrap();

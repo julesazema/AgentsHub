@@ -1,4 +1,4 @@
-"""AgentsHub logo: stacked terminal windows with an amber "needs you" dot.
+"""Pastre logo: stacked terminal windows with an amber "needs you" dot.
 
 Writes icon.svg (the app icon) and tray.svg / tray-alert.svg (light, symbolic,
 for the top bar) next to this file. ./build.sh renders them into the app's icons.

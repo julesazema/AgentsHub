@@ -1,4 +1,4 @@
-// AgentsHub's service worker, for remote access: makes the page installable and
+// Pastre's service worker, for remote access: makes the page installable and
 // shows the notifications the daemon pushes (crates/daemon/src/push.rs).
 // No offline cache: without the computer there is nothing to show.
 
@@ -14,7 +14,7 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     (async () => {
-      // Already looking at AgentsHub: the page shows it. Except a test, which
+      // Already looking at Pastre: the page shows it. Except a test, which
       // is asked for from the page, and on iOS, where a push without a
       // notification counts against the app (too many, and Safari unsubscribes it).
       const ios = /iPhone|iPad|iPod/.test(self.navigator.userAgent);

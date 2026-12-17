@@ -1,6 +1,6 @@
-//! Runs the real `ahub hook` binary the way an agent's hook config does.
+//! Runs the real `pastre hook` binary the way an agent's hook config does.
 
-use agentshub_protocol::{client::Client, AgentKind, LaunchSpec, Request, SessionStatus};
+use pastre_protocol::{client::Client, AgentKind, LaunchSpec, Request, SessionStatus};
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -8,15 +8,15 @@ use std::{
 };
 
 fn run_hook(socket: &std::path::Path, session: Option<&str>, event: &str, stdin: &str) -> std::process::Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ahub"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_pastre"));
     cmd.args(["hook", "claude", event])
-        .env("AGENTSHUB_SOCKET", socket)
-        .env_remove("AGENTSHUB_SESSION_ID")
+        .env("PASTRE_SOCKET", socket)
+        .env_remove("PASTRE_SESSION_ID")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if let Some(id) = session {
-        cmd.env("AGENTSHUB_SESSION_ID", id);
+        cmd.env("PASTRE_SESSION_ID", id);
     }
     let mut child = cmd.spawn().unwrap();
     child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
@@ -32,9 +32,9 @@ fn assert_silent_success(out: &std::process::Output) {
 #[tokio::test(flavor = "multi_thread")]
 async fn hook_binary_updates_status_silently() {
     let dir = tempfile::tempdir().unwrap();
-    let cfg = agentshubd::Config::in_dir(dir.path(), env!("CARGO_BIN_EXE_ahub").into());
+    let cfg = pastred::Config::in_dir(dir.path(), env!("CARGO_BIN_EXE_pastre").into());
     let socket = cfg.socket.clone();
-    tokio::spawn(agentshubd::run(cfg, std::future::pending()));
+    tokio::spawn(pastred::run(cfg, std::future::pending()));
     let deadline = Instant::now() + Duration::from_secs(5);
     while !socket.exists() {
         assert!(Instant::now() < deadline);
@@ -99,7 +99,7 @@ async fn hook_binary_updates_status_silently() {
     assert_eq!(info.touched_files, [std::path::PathBuf::from(format!("{cwd}/notes/b.md"))]);
     assert!(info.turn_started_ms.is_some());
     let history = match client.request(Request::History { session: s.id }).await.unwrap() {
-        agentshub_protocol::Reply::History { events } => events,
+        pastre_protocol::Reply::History { events } => events,
         other => panic!("unexpected {other:?}"),
     };
     let texts: Vec<_> = history.iter().map(|e| e.text.as_str()).collect();
@@ -119,7 +119,7 @@ async fn hook_binary_updates_status_silently() {
     assert_eq!(info.status, SessionStatus::Idle);
     assert!(info.last_prompt.is_none() && info.activity.is_none() && info.turn_started_ms.is_none());
     let history = match client.request(Request::History { session: s.id }).await.unwrap() {
-        agentshub_protocol::Reply::History { events } => events,
+        pastre_protocol::Reply::History { events } => events,
         other => panic!("unexpected {other:?}"),
     };
     assert!(history.last().unwrap().text.contains("/clear"), "{history:?}");
@@ -127,7 +127,7 @@ async fn hook_binary_updates_status_silently() {
 }
 
 #[test]
-fn hook_outside_agentshub_or_without_daemon_is_a_silent_noop() {
+fn hook_outside_pastre_or_without_daemon_is_a_silent_noop() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("nobody-here.sock");
     assert_silent_success(&run_hook(&missing, None, "Stop", "{}"));
@@ -143,7 +143,7 @@ fn uuid_like() -> String {
 /// the client must report that as a version problem (it drives the upgrade path).
 #[tokio::test]
 async fn version_mismatch_is_reported_as_protocol_error() {
-    use agentshub_protocol::{
+    use pastre_protocol::{
         client::ClientError,
         frame::{read_frame, write_frame},
         Frame, Reply, ServerMsg,
@@ -154,7 +154,7 @@ async fn version_mismatch_is_reported_as_protocol_error() {
     tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         let _hello = read_frame(&mut stream).await.unwrap();
-        let reject = ServerMsg::Response { id: 0, result: Reply::Error { message: "agentshubd speaks protocol v1".into() } };
+        let reject = ServerMsg::Response { id: 0, result: Reply::Error { message: "pastred speaks protocol v1".into() } };
         write_frame(&mut stream, &Frame::json(&reject)).await.unwrap();
     });
     match Client::connect(&socket, "test").await {

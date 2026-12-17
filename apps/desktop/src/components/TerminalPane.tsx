@@ -120,7 +120,7 @@ export function TerminalPane({ id, visible }: Props) {
       t.resize(info.cols, info.rows);
     }
     request({ method: "attach", params: { session: id, cols: t.cols, rows: t.rows, redraw: true } }).catch(
-      (e) => t.write(`\r\n\x1b[31m[AgentsHub] cannot attach: ${e}\x1b[0m\r\n`),
+      (e) => t.write(`\r\n\x1b[31m[Pastre] cannot attach: ${e}\x1b[0m\r\n`),
     );
     // Deliberately not re-run on visibility changes: attach once per connection.
   }, [id, epoch]);

@@ -1,4 +1,4 @@
-//! Bridge between the webview and agentshubd.
+//! Bridge between the webview and pastred.
 //!
 //! One connection to the daemon, kept alive for the app's lifetime: if the daemon
 //! dies it is restarted and the UI is told to resync. Daemon traffic reaches the
@@ -14,7 +14,7 @@ use crate::{
     settings::{self, AppSettings},
     tray,
 };
-use agentshub_protocol::{
+use pastre_protocol::{
     client::{connect_or_spawn, terminate_daemon, Client, ClientError, Incoming},
     paths, Event, Reply, Request, SessionId, SessionInfo,
 };
@@ -60,7 +60,7 @@ impl Bridge {
         let _ = inner.settings_path.set(path);
 
         let icon = app.path().app_cache_dir().ok().and_then(|dir| {
-            let file = dir.join("agentshub-notification.png");
+            let file = dir.join("pastre-notification.png");
             std::fs::create_dir_all(&dir).ok()?;
             std::fs::write(&file, NOTIFICATION_ICON).ok()?;
             Some(file)
@@ -85,8 +85,8 @@ impl Bridge {
         let _ = settings::save(self.0.settings_path.get().and_then(|p| p.as_deref()), &settings);
         if let Some(n) = self.0.notifier.get() {
             n.info(
-                "AgentsHub is still running",
-                "Your sessions keep going. Reopen AgentsHub from its tray icon; quit from the tray menu.",
+                "Pastre is still running",
+                "Your sessions keep going. Reopen Pastre from its tray icon; quit from the tray menu.",
             );
         }
     }
@@ -104,7 +104,7 @@ impl Inner {
     }
 
     async fn client(&self) -> Result<Client, String> {
-        self.client.read().await.clone().ok_or_else(|| "not connected to agentshubd".to_string())
+        self.client.read().await.clone().ok_or_else(|| "not connected to pastred".to_string())
     }
 
     fn replace_sessions(&self, list: Vec<SessionInfo>) {

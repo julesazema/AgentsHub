@@ -48,7 +48,7 @@ function notesExcerpt(notes: string | null): string {
   return text ? `\n\n${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : "";
 }
 
-const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.sh | sh";
+const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/julesazema/pastre/main/install.sh | sh";
 
 /**
  * Arch, the fallback: the install script runs in a terminal tab, where pacman
@@ -71,9 +71,9 @@ async function updateInTerminal(info: UpdateInfo) {
     useApp.setState({
       update: null,
       confirm: {
-        title: `AgentsHub ${info.version} is installed`,
+        title: `Pastre ${info.version} is installed`,
         body: "Restart the app to use it. Your sessions keep running in the daemon.",
-        confirmLabel: "Restart AgentsHub",
+        confirmLabel: "Restart Pastre",
         onConfirm: () => {
           invoke("restart_app").catch((e) => useApp.setState({ toast: `Could not restart: ${e}` }));
         },
@@ -87,17 +87,17 @@ export function offerUpdate(info: UpdateInfo) {
   const notes = notesExcerpt(info.notes);
   const how =
     info.kind === "appimage"
-      ? "AgentsHub downloads it, checks its signature and restarts."
+      ? "Pastre downloads it, checks its signature and restarts."
       : info.kind === "aur"
-        ? "AgentsHub downloads it, checks its signature, builds the package and installs it with pacman (asks for your password), then restarts."
-        : "The new package is installed with your password (pkexec), then AgentsHub restarts.";
+        ? "Pastre downloads it, checks its signature, builds the package and installs it with pacman (asks for your password), then restarts."
+        : "The new package is installed with your password (pkexec), then Pastre restarts.";
   useApp.setState({
     confirm: {
-      title: `Update AgentsHub to ${info.version}?`,
+      title: `Update Pastre to ${info.version}?`,
       body: `${how} Your sessions keep running in the daemon.${notes}`,
       confirmLabel: "Update and restart",
       onConfirm: () => {
-        useApp.setState({ toast: `Downloading AgentsHub ${info.version}…` });
+        useApp.setState({ toast: `Downloading Pastre ${info.version}…` });
         invoke("install_update").catch((e) => {
           if (e === "cancelled") {
             useApp.setState({ toast: "Update cancelled." });
@@ -117,7 +117,7 @@ function offerTerminal(info: UpdateInfo, error: string) {
   useApp.setState({
     confirm: {
       title: "Update in a terminal instead?",
-      body: `AgentsHub could not install ${info.version} by itself: ${error}\n\nThe install script can run in a new terminal tab, with your AUR helper or makepkg: type your password there when asked.`,
+      body: `Pastre could not install ${info.version} by itself: ${error}\n\nThe install script can run in a new terminal tab, with your AUR helper or makepkg: type your password there when asked.`,
       confirmLabel: "Update in a terminal",
       onConfirm: () => {
         updateInTerminal(info).catch((e) => useApp.setState({ toast: `Update failed: ${e}` }));

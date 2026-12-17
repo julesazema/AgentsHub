@@ -11,7 +11,7 @@ use std::{
 };
 
 const HEADER: &str = "\
-# AgentsHub daemon settings. The app rewrites this file when you change them
+# Pastre daemon settings. The app rewrites this file when you change them
 # there, so comments are not kept.
 #
 # shell = \"/usr/bin/fish\"     # shell sessions; leave out for your login shell ($SHELL)
@@ -114,7 +114,7 @@ mod tests {
     use super::*;
 
     fn cfg(dir: &Path) -> Config {
-        Config::in_dir(dir, PathBuf::from("/usr/bin/ahub"))
+        Config::in_dir(dir, PathBuf::from("/usr/bin/pastre"))
     }
 
     #[test]

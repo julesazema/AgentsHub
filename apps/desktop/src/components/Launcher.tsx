@@ -15,8 +15,8 @@ function commandPreview(spec: LaunchSpec): string {
   return joinArgs(parts.filter((p) => p !== undefined));
 }
 
-const WORKTREE_KEY = "agentshub.useWorktree";
-const ADVANCED_KEY = "agentshub.launcherAdvanced";
+const WORKTREE_KEY = "pastre.useWorktree";
+const ADVANCED_KEY = "pastre.launcherAdvanced";
 
 /** "Claude Opus" → "claude-opus" */
 function slug(text: string): string {

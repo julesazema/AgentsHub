@@ -10,7 +10,7 @@
 //! Read-only: nothing here writes to the agents' files.
 
 use crate::Config;
-use agentshub_protocol::{activity::one_line, AgentKind, Conversation};
+use pastre_protocol::{activity::one_line, AgentKind, Conversation};
 use serde_json::Value;
 use std::{
     collections::HashMap,

@@ -1,6 +1,6 @@
 //! Checking for and installing new versions (signed, from the GitHub releases).
 //!
-//! How an update is applied depends on how AgentsHub was installed:
+//! How an update is applied depends on how Pastre was installed:
 //! - AppImage: the file is replaced in place, no password.
 //! - .deb (Ubuntu, Debian): the new package is installed with `pkexec dpkg -i`,
 //!   which asks for the user's password.
@@ -37,13 +37,13 @@ pub struct UpdateInfo {
     version: String,
     current: String,
     notes: Option<String>,
-    /// How this copy of AgentsHub is updated.
+    /// How this copy of Pastre is updated.
     kind: InstallKind,
     /// The release page, for the notes and the files.
     url: String,
 }
 
-const RELEASES: &str = "https://github.com/julesazema/AgentsHub/releases";
+const RELEASES: &str = "https://github.com/julesazema/pastre/releases";
 
 pub fn install_kind() -> InstallKind {
     if std::env::var_os("APPIMAGE").is_some() {

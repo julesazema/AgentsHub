@@ -1,11 +1,11 @@
-// In a browser (phone, other computer): talks to agentshubd over remote access,
+// In a browser (phone, other computer): talks to pastred over remote access,
 // a WebSocket served by the daemon itself (crates/daemon/src/remote.rs).
 // Each binary message is one protocol frame, as on the Unix socket:
 // [u8 kind][16-byte session id, for terminal bytes][payload].
 
 import { PROTOCOL_VERSION, type BridgeEvent, type Reply, type Request, type SessionId } from "../protocol";
 
-const TOKEN_KEY = "agentshub.remoteToken";
+const TOKEN_KEY = "pastre.remoteToken";
 const KIND_JSON = 0;
 const KIND_OUTPUT = 1;
 const KIND_INPUT = 2;
@@ -16,7 +16,7 @@ export function remoteToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
-/** Trades a pairing code (shown by AgentsHub on the computer) for this device's token. */
+/** Trades a pairing code (shown by Pastre on the computer) for this device's token. */
 export async function pairDevice(code: string, name: string): Promise<void> {
   const res = await fetch("/api/pair", {
     method: "POST",
@@ -147,14 +147,14 @@ export function connectRemote(h: RemoteHandlers) {
       const wasReady = ready;
       ready = false;
       socket = null;
-      failPending("connection to AgentsHub lost");
+      failPending("connection to Pastre lost");
       if (UNPAIRED.has(e.code)) {
         localStorage.removeItem(TOKEN_KEY);
         h.unpaired();
         return;
       }
       if (wasReady || authed) h.event({ kind: "daemon_disconnected" });
-      else h.event({ kind: "daemon_error", message: "Cannot reach AgentsHub on this computer." });
+      else h.event({ kind: "daemon_error", message: "Cannot reach Pastre on this computer." });
       setTimeout(open, backoff);
       backoff = Math.min(backoff * 2, 5000);
     };
@@ -163,7 +163,7 @@ export function connectRemote(h: RemoteHandlers) {
 }
 
 export function remoteRequest(request: Request): Promise<Reply> {
-  if (!socket || !ready) return Promise.reject(new Error("not connected to AgentsHub"));
+  if (!socket || !ready) return Promise.reject(new Error("not connected to Pastre"));
   const id = nextId++;
   const ws = socket;
   return new Promise((resolve, reject) => {
@@ -173,7 +173,7 @@ export function remoteRequest(request: Request): Promise<Reply> {
 }
 
 export function remoteInput(session: SessionId, data: string): Promise<void> {
-  if (!socket || !ready) return Promise.reject(new Error("not connected to AgentsHub"));
+  if (!socket || !ready) return Promise.reject(new Error("not connected to Pastre"));
   const payload = encoder.encode(data);
   const frame = new Uint8Array(17 + payload.length);
   frame[0] = KIND_INPUT;

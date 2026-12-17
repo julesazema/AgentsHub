@@ -6,7 +6,7 @@
 //! those whose inode one of its processes holds open (`/proc/<pid>/fd`).
 
 use crate::{hub::Hub, session::child_processes};
-use agentshub_protocol::AgentKind;
+use pastre_protocol::AgentKind;
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, Ipv4Addr, Ipv6Addr},

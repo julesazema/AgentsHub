@@ -1,4 +1,4 @@
-//! Async client for the daemon socket, used by `ahub` and the desktop app.
+//! Async client for the daemon socket, used by `pastre` and the desktop app.
 
 use crate::{
     frame::{read_frame, write_frame, Frame},
@@ -23,9 +23,9 @@ use tokio::{
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
-    #[error("cannot reach agentshubd: {0}")]
+    #[error("cannot reach pastred: {0}")]
     Io(#[from] io::Error),
-    #[error("connection to agentshubd closed")]
+    #[error("connection to pastred closed")]
     Disconnected,
     #[error("{0}")]
     Daemon(String),
@@ -79,7 +79,7 @@ impl Client {
             }
             ServerMsg::Welcome { protocol, .. } => {
                 return Err(ClientError::Protocol(format!(
-                    "daemon speaks protocol v{protocol}, this client v{PROTOCOL_VERSION}; restart agentshubd"
+                    "daemon speaks protocol v{protocol}, this client v{PROTOCOL_VERSION}; restart pastred"
                 )))
             }
             // The daemon refuses a hello only when protocol versions differ.
@@ -188,16 +188,16 @@ fn unexpected(reply: Reply) -> ClientError {
     ClientError::Protocol(format!("unexpected reply {reply:?}"))
 }
 
-/// Locates the daemon binary: `$AGENTSHUBD_BIN`, next to the current executable, or `$PATH`.
+/// Locates the daemon binary: `$PASTRED_BIN`, next to the current executable, or `$PATH`.
 pub fn daemon_binary() -> PathBuf {
-    if let Some(p) = std::env::var_os("AGENTSHUBD_BIN") {
+    if let Some(p) = std::env::var_os("PASTRED_BIN") {
         return p.into();
     }
     std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("agentshubd")))
+        .and_then(|exe| exe.parent().map(|dir| dir.join("pastred")))
         .filter(|p| p.is_file())
-        .unwrap_or_else(|| PathBuf::from("agentshubd"))
+        .unwrap_or_else(|| PathBuf::from("pastred"))
 }
 
 /// Variables an AppImage's launcher sets that hold no path into its mount (those
@@ -293,7 +293,7 @@ pub async fn terminate_daemon(socket: &Path) -> io::Result<i32> {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    Err(io::Error::other(format!("agentshubd (pid {pid}) did not stop within 5 s")))
+    Err(io::Error::other(format!("pastred (pid {pid}) did not stop within 5 s")))
 }
 
 /// Connects to the daemon, starting it first if nobody is listening.
@@ -337,7 +337,7 @@ mod tests {
     fn appimage_mount_is_scrubbed() {
         let mut fixes = appimage_env_fixes(vars(&[
             ("APPDIR", "/tmp/.mount_Agentx/"),
-            ("APPIMAGE", "/home/u/AgentsHub.AppImage"),
+            ("APPIMAGE", "/home/u/Pastre.AppImage"),
             ("PATH", "/tmp/.mount_Agentx/usr/bin:/usr/local/bin:/usr/bin"),
             ("LD_LIBRARY_PATH", "/tmp/.mount_Agentx/usr/lib"),
             ("GDK_PIXBUF_MODULE_FILE", "/tmp/.mount_Agentx/usr/lib/loaders.cache"),

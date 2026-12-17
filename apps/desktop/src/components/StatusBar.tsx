@@ -11,7 +11,7 @@ import { offerUpdate } from "../updates";
 function confirmRestart() {
   useApp.setState({
     confirm: {
-      title: "Restart agentshubd?",
+      title: "Restart pastred?",
       body: "Running sessions will be stopped. They stay in their tabs and resume their conversation when you open them.",
       confirmLabel: "Restart daemon",
       onConfirm: () => {
@@ -37,7 +37,7 @@ export function StatusBar() {
       <footer className="statusbar">
         <span className="conn outdated" title={error ?? undefined}>
           <span className="conn-dot" />
-          The running agentshubd is another version and must be restarted.
+          The running pastred is another version and must be restarted.
         </span>
         {IS_DESKTOP && (
           <button className="small-button" onClick={confirmRestart}>
@@ -53,10 +53,10 @@ export function StatusBar() {
 
   const connectionText =
     connection === "connected"
-      ? `agentshubd ${version ?? ""}`
+      ? `pastred ${version ?? ""}`
       : connection === "connecting"
-        ? "Connecting to agentshubd…"
-        : `Reconnecting to agentshubd…${error ? ` (${error})` : ""}`;
+        ? "Connecting to pastred…"
+        : `Reconnecting to pastred…${error ? ` (${error})` : ""}`;
 
   return (
     <footer className="statusbar">

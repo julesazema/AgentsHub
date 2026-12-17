@@ -33,9 +33,9 @@ fn pkgbuild(version: &str) -> String {
     text
 }
 
-/// Builds the agentshub-bin package of `version` from its .deb, then installs it.
+/// Builds the pastre-bin package of `version` from its .deb, then installs it.
 pub fn install(version: &str, deb: &[u8]) -> Result<(), Failure> {
-    let dir = std::env::temp_dir().join(format!("agentshub-update-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("pastre-update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let result = build(&dir, version, deb).map_err(Failure::Failed).and_then(|pkg| pacman_install(&pkg));
     let _ = fs::remove_dir_all(&dir);
@@ -47,7 +47,7 @@ fn build(dir: &Path, version: &str, deb: &[u8]) -> Result<PathBuf, String> {
     let io = |e: std::io::Error| format!("Could not prepare the package in {}: {e}", dir.display());
     fs::create_dir_all(&out).map_err(io)?;
     // The name the PKGBUILD's source gives it: makepkg finds it there and downloads nothing.
-    fs::write(dir.join(format!("AgentsHub_{version}_amd64.deb")), deb).map_err(io)?;
+    fs::write(dir.join(format!("Pastre_{version}_amd64.deb")), deb).map_err(io)?;
     fs::write(dir.join("PKGBUILD"), pkgbuild(version)).map_err(io)?;
 
     // Every output in the build folder, whatever makepkg.conf says. --nodeps:
@@ -72,7 +72,7 @@ fn build(dir: &Path, version: &str, deb: &[u8]) -> Result<PathBuf, String> {
         .map(|e| e.path())
         .find(|p| {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            name.starts_with("agentshub-bin-") && name.contains(".pkg.tar") && !name.ends_with(".sig")
+            name.starts_with("pastre-bin-") && name.contains(".pkg.tar") && !name.ends_with(".sig")
         })
         .ok_or_else(|| "makepkg made no package.".to_string())
 }
@@ -110,8 +110,8 @@ mod tests {
         let text = pkgbuild("1.2.3");
         assert!(text.lines().any(|l| l == "pkgver=1.2.3"));
         assert_eq!(text.lines().filter(|l| l.starts_with("pkgver=")).count(), 1);
-        assert!(text.contains("pkgname=agentshub-bin"));
+        assert!(text.contains("pkgname=pastre-bin"));
         // The source is the .deb that build() puts next to it.
-        assert!(text.contains("source=(\"AgentsHub_${pkgver}_amd64.deb::"));
+        assert!(text.contains("source=(\"Pastre_${pkgver}_amd64.deb::"));
     }
 }

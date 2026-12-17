@@ -12,7 +12,7 @@ pub struct AppSettings {
     pub notify_waiting: bool,
     pub notify_finished: bool,
     pub notify_crashed: bool,
-    /// Closing the window keeps AgentsHub in the tray.
+    /// Closing the window keeps Pastre in the tray.
     pub close_to_tray: bool,
     /// The "still running in the tray" hint was shown once.
     pub tray_hint_shown: bool,

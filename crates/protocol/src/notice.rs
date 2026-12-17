@@ -13,7 +13,7 @@ pub enum Notice {
     Crashed(i32),
 }
 
-/// Exit codes of the signals AgentsHub itself sends when stopping a session
+/// Exit codes of the signals Pastre itself sends when stopping a session
 /// (SIGHUP, SIGINT, SIGKILL, SIGTERM): not worth a notification.
 const STOP_CODES: &[i32] = &[129, 130, 137, 143];
 

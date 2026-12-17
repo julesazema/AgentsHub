@@ -49,7 +49,7 @@ import { Settings } from "./Settings";
 import { StatusDot } from "./StatusDot";
 import "./Mobile.css";
 
-const FIT_KEY = "agentshub.mobileFit";
+const FIT_KEY = "pastre.mobileFit";
 
 /** The phone layout: the sessions, then one session full screen with an input bar. */
 export function MobileApp() {
@@ -67,10 +67,10 @@ export function MobileApp() {
   // The phone's back button leaves a session for the list.
   useEffect(() => {
     if (!session) return;
-    history.pushState({ agentshubSession: session }, "");
+    history.pushState({ pastreSession: session }, "");
     // Leaving one of the session's layers (files…) keeps the session.
     const onPop = () => {
-      if (!(history.state as { agentshubSession?: string } | null)?.agentshubSession) useApp.setState({ home: true });
+      if (!(history.state as { pastreSession?: string } | null)?.pastreSession) useApp.setState({ home: true });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -137,7 +137,7 @@ function useViewportHeight() {
 }
 
 function back() {
-  if ((history.state as { agentshubSession?: string } | null)?.agentshubSession) history.back();
+  if ((history.state as { pastreSession?: string } | null)?.pastreSession) history.back();
   else useApp.setState({ home: true });
 }
 
@@ -149,7 +149,7 @@ function ConnectionDot() {
 }
 
 /** Notifications on this device: where they stand, and the menu entry that changes it. */
-const NUDGE_KEY = "agentshub.notificationsNudge";
+const NUDGE_KEY = "pastre.notificationsNudge";
 
 /** Notifications on this device: their state, and what turning them on or off does. */
 function usePush() {
@@ -170,8 +170,8 @@ function usePush() {
     if (state === "install-first") {
       useApp.setState({
         confirm: {
-          title: "Add AgentsHub to your Home Screen",
-          body: "On iPhone, only apps on the Home Screen get notifications.\nTap Share, then “Add to Home Screen”, open AgentsHub from there and turn notifications on.",
+          title: "Add Pastre to your Home Screen",
+          body: "On iPhone, only apps on the Home Screen get notifications.\nTap Share, then “Add to Home Screen”, open Pastre from there and turn notifications on.",
           confirmLabel: "OK",
           onConfirm: () => {},
         },
@@ -179,7 +179,7 @@ function usePush() {
     } else if (state === "denied") {
       toast(
         IOS
-          ? "Notifications are off for AgentsHub: turn them on in the iPhone's Settings → Notifications → AgentsHub."
+          ? "Notifications are off for Pastre: turn them on in the iPhone's Settings → Notifications → Pastre."
           : "Notifications are blocked for this site: allow them in the browser's settings.",
       );
     } else {
@@ -431,7 +431,7 @@ function SessionRow({ info, now }: { info: SessionInfo; now: number }) {
 }
 
 /** Keys a phone keyboard lacks, as the terminal sends them. */
-const CHAT_KEYS_KEY = "agentshub.chatKeys";
+const CHAT_KEYS_KEY = "pastre.chatKeys";
 
 const KEYS: { label: string; title: string; data: string | ((t?: Terminal) => string) }[] = [
   { label: "Esc", title: "Escape", data: "\x1b" },

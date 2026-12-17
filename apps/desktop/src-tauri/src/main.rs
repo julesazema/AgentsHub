@@ -25,7 +25,7 @@ fn main() {
         .setup(|app| {
             if let Err(e) = tray::create(app.handle()) {
                 // No tray (e.g. no AppIndicator support): closing the window will quit.
-                eprintln!("AgentsHub: tray icon unavailable: {e}");
+                eprintln!("Pastre: tray icon unavailable: {e}");
             }
             app.state::<bridge::Bridge>().start(app.handle());
             Ok(())
@@ -57,5 +57,5 @@ fn main() {
             updates::restart_app
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AgentsHub");
+        .expect("error while running Pastre");
 }

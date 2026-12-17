@@ -73,7 +73,7 @@ export interface SessionInfo {
   cols: number;
   rows: number;
   spec: LaunchSpec;
-  /** The AgentsHub worktree it runs in. */
+  /** The Pastre worktree it runs in. */
   worktree: { path: string; branch: string } | null;
   /** Git repository main folder, else the session's folder. */
   project: string | null;
@@ -126,7 +126,7 @@ export interface Conversation {
   branch: string | null;
   /** Probably still open somewhere else. */
   recently_active: boolean;
-  /** The AgentsHub session running it. */
+  /** The Pastre session running it. */
   open_in: SessionId | null;
 }
 

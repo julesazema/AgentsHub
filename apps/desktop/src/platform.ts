@@ -6,10 +6,10 @@ import { useEffect, useState } from "react";
 export const IS_DESKTOP = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 /** Said when a desktop-only action is asked for in a browser. */
-export const DESKTOP_ONLY = "Only in AgentsHub on the computer itself.";
+export const DESKTOP_ONLY = "Only in Pastre on the computer itself.";
 
-/** `agentshub.uiLayout`: "mobile" or "desktop" forces one; otherwise narrow browsers get the mobile one. */
-export const LAYOUT_KEY = "agentshub.uiLayout";
+/** `pastre.uiLayout`: "mobile" or "desktop" forces one; otherwise narrow browsers get the mobile one. */
+export const LAYOUT_KEY = "pastre.uiLayout";
 const NARROW = "(max-width: 760px)";
 
 function mobileNow(): boolean {
@@ -35,7 +35,7 @@ export function useMobileLayout(): boolean {
   return mobile;
 }
 
-const LAYOUT_CHANGED = "agentshub-layout";
+const LAYOUT_CHANGED = "pastre-layout";
 
 /** Switches between the phone and the desktop layout in this browser. */
 export function setLayout(layout: "mobile" | "desktop" | null) {
@@ -46,7 +46,7 @@ export function setLayout(layout: "mobile" | "desktop" | null) {
 
 /** How the phone shows claude sessions: its terminal, or the conversation. */
 export type PhoneView = "terminal" | "chat";
-const PHONE_VIEW_KEY = "agentshub.phoneView";
+const PHONE_VIEW_KEY = "pastre.phoneView";
 
 export function phoneView(): PhoneView {
   return localStorage.getItem(PHONE_VIEW_KEY) === "chat" ? "chat" : "terminal";

@@ -14,7 +14,7 @@ import { FILES_WIDTH, useApp } from "../store";
 import { mentionFor, pasteInto, relativeTo } from "../terminals";
 
 /** Drag data type of a file dragged from the panel (dropped on a terminal: @mention). */
-export const FILE_DRAG = "application/x-agentshub-file";
+export const FILE_DRAG = "application/x-pastre-file";
 
 type Listing = { entries: DirEntry[]; truncated: boolean } | { error: string };
 

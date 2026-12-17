@@ -14,7 +14,7 @@
 //!   here: that would log claude out); otherwise claude's own cached copy is shown.
 
 use crate::Config;
-use agentshub_protocol::{AgentKind, AgentUsage, LimitWindow, PlanLimits, TokenCounts};
+use pastre_protocol::{AgentKind, AgentUsage, LimitWindow, PlanLimits, TokenCounts};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -405,7 +405,7 @@ fn fetch_limits(token: &str) -> Result<PlanLimits, String> {
         .get(USAGE_URL)
         .header("Authorization", &format!("Bearer {token}"))
         .header("anthropic-beta", "oauth-2025-04-20")
-        .header("User-Agent", concat!("agentshub/", env!("CARGO_PKG_VERSION")))
+        .header("User-Agent", concat!("pastre/", env!("CARGO_PKG_VERSION")))
         .call()
         .map_err(|e| e.to_string())?
         .body_mut()

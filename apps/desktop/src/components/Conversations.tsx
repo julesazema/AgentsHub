@@ -126,7 +126,7 @@ export function Conversations() {
         </div>
       </div>
       <p className="muted small">
-        Conversations started on this computer, in AgentsHub or in any terminal, by folder. Opening one resumes it in a
+        Conversations started on this computer, in Pastre or in any terminal, by folder. Opening one resumes it in a
         new tab with its full history (<code>claude --resume</code>, <code>agy --conversation</code>).
         {all !== null && total > 0 && ` ${total} in ${groups.length} folder${groups.length === 1 ? "" : "s"}.`}
       </p>

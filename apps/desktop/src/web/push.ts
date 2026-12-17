@@ -98,7 +98,7 @@ export async function testPush(): Promise<void> {
   if (reply.kind === "error") {
     throw new Error(
       reply.message.includes("does not support")
-        ? "Update AgentsHub on the computer to send a test notification."
+        ? "Update Pastre on the computer to send a test notification."
         : `The notification could not be sent: ${reply.message}`,
     );
   }

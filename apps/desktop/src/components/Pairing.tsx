@@ -7,7 +7,7 @@ function codeFromLink(): string {
   return match ? match[1].toUpperCase() : "";
 }
 
-/** In a browser not yet paired with this computer's AgentsHub. */
+/** In a browser not yet paired with this computer's Pastre. */
 export function Pairing({ onPaired }: { onPaired: () => void }) {
   const [code, setCode] = useState(codeFromLink);
   const [name, setName] = useState(guessDeviceName);
@@ -38,8 +38,8 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
       >
         <h1>Pair this device</h1>
         <p className="muted">
-          On the computer running AgentsHub, open Settings → Remote access and choose “Pair a device” (or run{" "}
-          <code>ahub remote pair</code>), then type the code it shows.
+          On the computer running Pastre, open Settings → Remote access and choose “Pair a device” (or run{" "}
+          <code>pastre remote pair</code>), then type the code it shows.
         </p>
         <label className="field">
           <span>Pairing code</span>
@@ -63,7 +63,7 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
           {busy ? "Pairing…" : "Pair"}
         </button>
         <p className="muted small">
-          This device then reaches your sessions until you revoke it in AgentsHub on the computer.
+          This device then reaches your sessions until you revoke it in Pastre on the computer.
         </p>
       </form>
     </div>

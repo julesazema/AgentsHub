@@ -79,7 +79,7 @@ function PhoneViewPicker() {
   );
 }
 
-/** The shell of shell sessions, kept by the daemon (so `ahub new shell` uses it too). */
+/** The shell of shell sessions, kept by the daemon (so `pastre new shell` uses it too). */
 function ShellPicker() {
   const [shell, setShell] = useState<ShellSetting | null>(null);
   // Typing a path of one's own ("Other…"), before it is applied.
@@ -125,7 +125,7 @@ function ShellPicker() {
         label="Shell sessions start"
         hint={
           <>
-            For new shell sessions and profiles with no command, in the app and with <code>ahub new shell</code>. Agents
+            For new shell sessions and profiles with no command, in the app and with <code>pastre new shell</code>. Agents
             are not affected.
           </>
         }
@@ -189,7 +189,7 @@ export function Settings() {
         close();
         offerUpdate(info);
       } else {
-        setChecked("AgentsHub is up to date (development builds never update).");
+        setChecked("Pastre is up to date (development builds never update).");
       }
     } catch (e) {
       setChecked(`Could not check: ${e}`);
@@ -319,7 +319,7 @@ export function Settings() {
         return (
           <Group>
             <CheckRow
-              label="Closing the window keeps AgentsHub in the tray"
+              label="Closing the window keeps Pastre in the tray"
               hint="sessions always keep running in the daemon either way"
               checked={settings.close_to_tray}
               onChange={(v) => change({ close_to_tray: v })}
@@ -384,10 +384,10 @@ export function Settings() {
             note={
               <>
                 Without a hook, agy's status is guessed from its output. The hook reports turns precisely and lets
-                AgentsHub resume agy conversations. agy only reads hooks from a global file, so this adds an
-                <code> agentshub </code> entry to <code>{agy?.path ?? "~/.gemini/config/hooks.json"}</code> (your other
+                Pastre resume agy conversations. agy only reads hooks from a global file, so this adds an
+                <code> pastre </code> entry to <code>{agy?.path ?? "~/.gemini/config/hooks.json"}</code> (your other
                 hooks are kept, and the file is backed up first). It does nothing in agy sessions not started by
-                AgentsHub.
+                Pastre.
               </>
             }
           >

@@ -1,6 +1,6 @@
 //! Tray icon: how many sessions need you, and a menu to jump to them.
 
-use agentshub_protocol::{SessionInfo, SessionStatus};
+use pastre_protocol::{SessionInfo, SessionStatus};
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -17,7 +17,7 @@ const MAX_LISTED: usize = 10;
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(NORMAL)?)
-        .tooltip("AgentsHub")
+        .tooltip("Pastre")
         .menu(&build_menu(app, &[])?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| crate::bridge::on_tray_menu(app, event.id().as_ref()))
@@ -50,7 +50,7 @@ fn label(s: &SessionInfo) -> String {
 
 fn build_menu(app: &AppHandle, attention: &[&SessionInfo]) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
-    menu.append(&MenuItem::with_id(app, "show", "Show AgentsHub", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "show", "Show Pastre", true, None::<&str>)?)?;
     if !attention.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
         for s in attention.iter().take(MAX_LISTED) {
@@ -62,7 +62,7 @@ fn build_menu(app: &AppHandle, attention: &[&SessionInfo]) -> tauri::Result<Menu
         }
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Quit AgentsHub (sessions keep running)", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", "Quit Pastre (sessions keep running)", true, None::<&str>)?)?;
     Ok(menu)
 }
 
@@ -85,16 +85,16 @@ pub fn update(app: &AppHandle, sessions: &[SessionInfo], last: &mut String) {
             let _ = tray.set_icon(Some(image));
         }
         let tooltip = match n {
-            0 => "AgentsHub".to_string(),
-            1 => "AgentsHub — 1 session needs you".to_string(),
-            n => format!("AgentsHub — {n} sessions need you"),
+            0 => "Pastre".to_string(),
+            1 => "Pastre — 1 session needs you".to_string(),
+            n => format!("Pastre — {n} sessions need you"),
         };
         let _ = tray.set_tooltip(Some(&tooltip));
         // Shown next to the icon by the GNOME AppIndicator extension.
         let _ = tray.set_title(if n > 0 { Some(n.to_string()) } else { None });
     }
     if let Some(window) = app.get_webview_window("main") {
-        let title = if n > 0 { format!("AgentsHub ({n})") } else { "AgentsHub".into() };
+        let title = if n > 0 { format!("Pastre ({n})") } else { "Pastre".into() };
         let _ = window.set_title(&title);
     }
 }

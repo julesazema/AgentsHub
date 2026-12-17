@@ -135,10 +135,10 @@ interface AppState {
   set(partial: Partial<AppState>): void;
 }
 
-const LAYOUT_KEY = "agentshub.layout";
-const SIDEBAR_KEY = "agentshub.sidebar";
-const COLLAPSED_KEY = "agentshub.collapsedProjects";
-const PROJECT_ORDER_KEY = "agentshub.projectOrder";
+const LAYOUT_KEY = "pastre.layout";
+const SIDEBAR_KEY = "pastre.sidebar";
+const COLLAPSED_KEY = "pastre.collapsedProjects";
+const PROJECT_ORDER_KEY = "pastre.projectOrder";
 
 function loadPaths(key: string): string[] {
   try {
@@ -148,12 +148,12 @@ function loadPaths(key: string): string[] {
     return [];
   }
 }
-const USAGE_OPEN_KEY = "agentshub.usageOpen";
-const FILES_KEY = "agentshub.files";
-const FILES_WIDTH_KEY = "agentshub.filesWidth";
+const USAGE_OPEN_KEY = "pastre.usageOpen";
+const FILES_KEY = "pastre.files";
+const FILES_WIDTH_KEY = "pastre.filesWidth";
 export const FILES_WIDTH = { min: 200, max: 640, initial: 300 };
-const THEME_KEY = "agentshub.theme";
-const TAB_STYLE_KEY = "agentshub.tabStyle";
+const THEME_KEY = "pastre.theme";
+const TAB_STYLE_KEY = "pastre.tabStyle";
 
 export const TAB_STYLES = [
   { id: "pills", name: "Pills", description: "Rounded, floating" },
@@ -168,8 +168,8 @@ function loadTabStyle(): TabStyle {
 }
 
 // The sidebar's selection style was a setting while being tried out: forget it.
-localStorage.removeItem("agentshub.selectionStyle");
-const OLD_TABS_KEY = "agentshub.tabs";
+localStorage.removeItem("pastre.selectionStyle");
+const OLD_TABS_KEY = "pastre.tabs";
 
 function loadLayout(): { tabs: Tab[]; active: SessionId | null } {
   try {

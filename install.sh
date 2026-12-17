@@ -1,15 +1,15 @@
 #!/bin/sh
-# Installs (or updates) the latest AgentsHub release:
+# Installs (or updates) the latest Pastre release:
 #
-#   curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/julesazema/pastre/main/install.sh | sh
 #
 # Ubuntu, Debian and derivatives: the .deb, with apt.
-# Arch and derivatives: the agentshub-bin package (from the AUR with paru or yay
+# Arch and derivatives: the pastre-bin package (from the AUR with paru or yay
 #   when it is there, else built from the release's PKGBUILD).
 # Anything else: the AppImage, in ~/.local/bin, with a menu entry.
 set -eu
 
-REPO="julesazema/AgentsHub"
+REPO="julesazema/pastre"
 RELEASES="https://github.com/$REPO/releases"
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
@@ -30,7 +30,7 @@ download() { # url file
     fi
 }
 
-[ "$(uname -s)" = Linux ] || die "AgentsHub runs on Linux only"
+[ "$(uname -s)" = Linux ] || die "Pastre runs on Linux only"
 [ "$(uname -m)" = x86_64 ] || die "only x86_64 builds exist for now (this machine is $(uname -m))"
 
 TMP=$(mktemp -d)
@@ -41,30 +41,30 @@ download "$RELEASES/latest/download/latest.json" "$TMP/latest.json" || die "cann
 VERSION=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$TMP/latest.json" | head -n 1)
 [ -n "$VERSION" ] || die "cannot read the latest version"
 BASE="$RELEASES/download/v$VERSION"
-say "AgentsHub $VERSION"
+say "Pastre $VERSION"
 
 install_deb() {
     say "Installing the .deb (asks for your password)"
-    download "$BASE/AgentsHub_${VERSION}_amd64.deb" "$TMP/agentshub.deb"
-    chmod 644 "$TMP/agentshub.deb"
-    as_root apt-get install -y "$TMP/agentshub.deb"
+    download "$BASE/Pastre_${VERSION}_amd64.deb" "$TMP/pastre.deb"
+    chmod 644 "$TMP/pastre.deb"
+    as_root apt-get install -y "$TMP/pastre.deb"
 }
 
 in_aur() {
-    download "https://aur.archlinux.org/rpc/v5/info?arg[]=agentshub-bin" "$TMP/aur.json" 2>/dev/null &&
+    download "https://aur.archlinux.org/rpc/v5/info?arg[]=pastre-bin" "$TMP/aur.json" 2>/dev/null &&
         grep -q '"resultcount":1' "$TMP/aur.json"
 }
 
 install_arch() {
     for helper in paru yay; do
         if have "$helper" && in_aur; then
-            say "Installing agentshub-bin from the AUR with $helper"
-            "$helper" -S --needed --noconfirm agentshub-bin
+            say "Installing pastre-bin from the AUR with $helper"
+            "$helper" -S --needed --noconfirm pastre-bin
             return
         fi
     done
     [ "$(id -u)" -ne 0 ] || die "on Arch, run this as your user (makepkg refuses root)"
-    say "Building the agentshub-bin package (asks for your password)"
+    say "Building the pastre-bin package (asks for your password)"
     as_root pacman -S --needed --noconfirm base-devel
     download "$BASE/PKGBUILD" "$TMP/PKGBUILD"
     (cd "$TMP" && makepkg -si --noconfirm)
@@ -76,27 +76,27 @@ install_appimage() {
     icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/128x128/apps"
     mkdir -p "$bin" "$apps" "$icons"
     say "Installing the AppImage in $bin"
-    download "$BASE/AgentsHub_${VERSION}_amd64.AppImage" "$TMP/AgentsHub.AppImage"
-    chmod 755 "$TMP/AgentsHub.AppImage"
-    mv -f "$TMP/AgentsHub.AppImage" "$bin/AgentsHub.AppImage"
+    download "$BASE/Pastre_${VERSION}_amd64.AppImage" "$TMP/Pastre.AppImage"
+    chmod 755 "$TMP/Pastre.AppImage"
+    mv -f "$TMP/Pastre.AppImage" "$bin/Pastre.AppImage"
     download "https://raw.githubusercontent.com/$REPO/v$VERSION/apps/desktop/src-tauri/icons/128x128.png" \
-        "$icons/agentshub.png" || true
+        "$icons/pastre.png" || true
 
     # Without FUSE 2 an AppImage cannot mount itself: it unpacks to /tmp at each start instead.
-    exec_line="$bin/AgentsHub.AppImage"
+    exec_line="$bin/Pastre.AppImage"
     if ! ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; then
         exec_line="env APPIMAGE_EXTRACT_AND_RUN=1 $exec_line"
     fi
-    cat >"$apps/agentshub.desktop" <<EOF
+    cat >"$apps/pastre.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=AgentsHub
+Name=Pastre
 Comment=Tabs for your local AI agent sessions
 Exec=$exec_line
-Icon=agentshub
+Icon=pastre
 Categories=Development;
 Terminal=false
-StartupWMClass=agentshub-desktop
+StartupWMClass=pastre-desktop
 EOF
     have update-desktop-database && update-desktop-database "$apps" >/dev/null 2>&1 || true
 }
@@ -112,5 +112,5 @@ else
     updates="It updates itself from now on."
 fi
 
-say "Done. Open AgentsHub from your applications menu. $updates"
+say "Done. Open Pastre from your applications menu. $updates"
 have git || say "Note: install git for worktrees and the files panel."

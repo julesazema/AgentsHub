@@ -1,7 +1,7 @@
 //! Session status: precise from agent hooks when available, heuristic otherwise.
 
 use crate::{hub::Hub, now_ms, session::Session};
-use agentshub_protocol::{activity::one_line, AgentKind, HistoryKind, SessionStatus, TOUCHED_MAX};
+use pastre_protocol::{activity::one_line, AgentKind, HistoryKind, SessionStatus, TOUCHED_MAX};
 use std::{
     path::PathBuf,
     sync::Arc,

@@ -1,18 +1,18 @@
 <p align="center"><img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="112" alt=""></p>
 
-# AgentsHub
+# Pastre
 
 Tabs for your local AI agent sessions (`claude`, `agy`, any shell). A small daemon owns the sessions, so they keep running when the UI is closed. See [PLAN.md](PLAN.md).
 
-> **Alpha.** AgentsHub works day to day on Linux, but expect rough edges and changes between versions. Linux only (x86_64) for now.
+> **Alpha.** Pastre works day to day on Linux, but expect rough edges and changes between versions. Linux only (x86_64) for now.
 
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/julesazema/AgentsHub/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/julesazema/pastre/main/install.sh | sh
 ```
 
-That's all: AgentsHub then appears in your applications menu. The command works on Ubuntu, Debian, Arch, Fedora and the others, and asks for your password when it installs a system package.
+That's all: Pastre then appears in your applications menu. The command works on Ubuntu, Debian, Arch, Fedora and the others, and asks for your password when it installs a system package.
 
 **Updates**: the app tells you when a new version is out ("Update to …" in the status bar) and installs it in one click. On Arch it rebuilds the package from the signed release and installs it with pacman, after asking for your password; if that cannot work (no polkit agent, for one), it offers to run the install command in a terminal tab instead.
 
@@ -21,15 +21,15 @@ You also need the agents themselves ([Claude Code](https://docs.anthropic.com/en
 <details>
 <summary>Manual install, uninstall, details</summary>
 
-The script picks one of the files of the [latest release](https://github.com/julesazema/AgentsHub/releases/latest):
+The script picks one of the files of the [latest release](https://github.com/julesazema/pastre/releases/latest):
 
 | System | Manual install | Uninstall |
 |---|---|---|
-| Ubuntu, Debian, Mint… | `sudo apt install ./AgentsHub_<version>_amd64.deb` | `sudo apt remove agents-hub` |
-| Arch, Manjaro, EndeavourOS… | the release's `PKGBUILD`: `makepkg -si` in its folder | `sudo pacman -R agentshub-bin` |
-| Others | the `.AppImage`: `chmod +x`, then run it | delete `~/.local/bin/AgentsHub.AppImage` and `~/.local/share/applications/agentshub.desktop` |
+| Ubuntu, Debian, Mint… | `sudo apt install ./Pastre_<version>_amd64.deb` | `sudo apt remove agents-hub` |
+| Arch, Manjaro, EndeavourOS… | the release's `PKGBUILD`: `makepkg -si` in its folder | `sudo pacman -R pastre-bin` |
+| Others | the `.AppImage`: `chmod +x`, then run it | delete `~/.local/bin/Pastre.AppImage` and `~/.local/share/applications/pastre.desktop` |
 
-- Each package holds the app, the daemon (`agentshubd`) and the CLI (`ahub`). The AppImage copies the last two to `~/.local/share/agentshub/bin/<version>/`, because the daemon outlives the app.
+- Each package holds the app, the daemon (`pastred`) and the CLI (`pastre`). The AppImage copies the last two to `~/.local/share/pastre/bin/<version>/`, because the daemon outlives the app.
 - Updates are signed. Sessions keep running during an update; afterwards the status bar offers to restart the daemon, and the sessions resume their conversations. Settings → Updates turns the checks off.
 - The tray icon needs AppIndicator support (on GNOME, the "AppIndicator and KStatusNotifierItem Support" extension).
 - Linux x86_64 only for now.
@@ -39,7 +39,7 @@ The script picks one of the files of the [latest release](https://github.com/jul
 ## Build
 
 ```sh
-cargo build --release   # target/release/{agentshubd,ahub}
+cargo build --release   # target/release/{pastred,pastre}
 cargo test --workspace
 ```
 
@@ -55,24 +55,24 @@ sudo pacman -S --needed webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg xdot
 ```
 
 ```sh
-cargo build -p agentshubd -p ahub     # the app starts target/debug/agentshubd itself
+cargo build -p pastred -p pastre     # the app starts target/debug/pastred itself
 cd apps/desktop && npm install && npx tauri dev
 npm test                              # UI logic tests (split-pane layout), from apps/desktop
 ```
 
-Closing the window keeps AgentsHub in the tray (configurable in Settings); quitting from the tray menu leaves the sessions running in the daemon, and the next launch reattaches to them. Desktop notifications tell you when an agent finishes or waits for you; click one to open the session. If the window stays blank on Wayland, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 npx tauri dev`.
+Closing the window keeps Pastre in the tray (configurable in Settings); quitting from the tray menu leaves the sessions running in the daemon, and the next launch reattaches to them. Desktop notifications tell you when an agent finishes or waits for you; click one to open the session. If the window stays blank on Wayland, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 npx tauri dev`.
 
 ## Remote access (phone, other computers)
 
 Your sessions in a browser on your phone or another computer, through [Tailscale](https://tailscale.com): nothing is exposed to the internet, and only devices you pair get in.
 
-1. Install Tailscale on the computer and on the phone, signed in to the same account. On the computer, once: `sudo tailscale up` and `sudo tailscale set --operator=$USER` (so AgentsHub can run `tailscale serve`); turn on HTTPS certificates in the admin console (DNS page).
-2. In AgentsHub, Settings → Remote access: allow access, then **Publish** (an `https://<computer>.<tailnet>.ts.net` address).
+1. Install Tailscale on the computer and on the phone, signed in to the same account. On the computer, once: `sudo tailscale up` and `sudo tailscale set --operator=$USER` (so Pastre can run `tailscale serve`); turn on HTTPS certificates in the admin console (DNS page).
+2. In Pastre, Settings → Remote access: allow access, then **Publish** (an `https://<computer>.<tailnet>.ts.net` address).
 3. **Pair a device** and scan the QR code with the phone (or open the address and type the code). Revoke devices from the same page.
 
 On a phone the page is laid out for it: the sessions as an inbox (what needs you first, claude's last answer under each, a search and filters, and **Allow** / **Deny** right there when claude asks to use a tool), then each session full screen with its terminal (at the computer's size, scaled to fit; "Fit the session to this screen" when you want), an input bar, the keys a phone keyboard lacks, and one-tap answers to permission prompts. Beyond that:
 
-- **Pictures**: the picture button in the input bar (or pasting one) sends a photo or screenshot to the computer, shrunk on the phone first; it goes into the prompt with your message (claude shows it as `[Image #1]`). Pictures are kept a week in `~/.local/state/agentshub/uploads/`.
+- **Pictures**: the picture button in the input bar (or pasting one) sends a photo or screenshot to the computer, shrunk on the phone first; it goes into the prompt with your message (claude shows it as `[Image #1]`). Pictures are kept a week in `~/.local/state/pastre/uploads/`.
 - **Conversation view** for claude sessions: your messages and claude's answers, formatted, with the tools it used (a tap shows the command, the edit or the result). Switch from a session's header; Settings → Sessions chooses which one opens first.
 - **Files and changes** (session menu): the uncommitted changes, the agent's first, each as a diff, and the session's folder to read any file or see a picture; **@** puts a file in your message.
 - The terminal scrolls through its history with a finger; **Select text** in the session menu shows it as plain text to copy.
@@ -80,37 +80,37 @@ On a phone the page is laid out for it: the sessions as an inbox (what needs you
 
 Add it to the Home Screen to use it as an app; then **Turn on notifications** in its menu to hear when a session waits for you, finishes or fails (on iPhone, iOS 16.4 or later, from the Home Screen app only).
 
-The same from the command line: `ahub remote on|off|status|pair|publish|unpublish|revoke <device>`. The daemon listens on 127.0.0.1 only (port 7458); devices and their hashed tokens are in `~/.local/state/agentshub/remote.json`.
+The same from the command line: `pastre remote on|off|status|pair|publish|unpublish|revoke <device>`. The daemon listens on 127.0.0.1 only (port 7458); devices and their hashed tokens are in `~/.local/state/pastre/remote.json`.
 
-## CLI (`ahub`)
+## CLI (`pastre`)
 
-The daemon starts automatically on first use (log: `~/.local/state/agentshub/daemon.log`).
+The daemon starts automatically on first use (log: `~/.local/state/pastre/daemon.log`).
 
 ```sh
-ahub new claude -a                # start claude here and attach (Ctrl+] detaches)
-ahub new agy -C ~/code/x          # start agy in another folder, in the background
-ahub new shell -- htop            # any command
-ahub new -p "Opus plan" -a        # start from a saved profile
-ahub profiles                     # list profiles (~/.config/agentshub/profiles.toml)
-ahub ls                           # status; `*` = needs your attention
-ahub attach <id-prefix|name>
-ahub send <session> "run the tests"
-ahub tail <session>               # print recent output without attaching
-ahub kill <session> && ahub rm <session>
-ahub shutdown                     # stop the daemon and all sessions (e.g. after an upgrade)
-ahub convs [--agent claude] [-C dir]  # conversations on this computer (resume: ahub new claude -r <id>)
-ahub history <session>            # what the agent did: prompts, tools, turns
-ahub usage                        # tokens per agent (today, 7 days) and Claude's plan limits
-ahub agy-hooks on|off|status      # precise agy status via ~/.gemini/config/hooks.json (opt-in)
-ahub new claude -w fix/login      # in a new git worktree + branch (next to the repo, in <repo>.worktrees/)
-ahub wt ls                        # AgentsHub worktrees: uncommitted changes, commits ahead/behind
-ahub wt merge fix/login -m "msg"  # commit leftovers, merge into the base branch, delete (--keep to keep)
-ahub wt rm fix/login [--force]    # delete worktree + branch (refuses to lose work without --force)
+pastre new claude -a                # start claude here and attach (Ctrl+] detaches)
+pastre new agy -C ~/code/x          # start agy in another folder, in the background
+pastre new shell -- htop            # any command
+pastre new -p "Opus plan" -a        # start from a saved profile
+pastre profiles                     # list profiles (~/.config/pastre/profiles.toml)
+pastre ls                           # status; `*` = needs your attention
+pastre attach <id-prefix|name>
+pastre send <session> "run the tests"
+pastre tail <session>               # print recent output without attaching
+pastre kill <session> && pastre rm <session>
+pastre shutdown                     # stop the daemon and all sessions (e.g. after an upgrade)
+pastre convs [--agent claude] [-C dir]  # conversations on this computer (resume: pastre new claude -r <id>)
+pastre history <session>            # what the agent did: prompts, tools, turns
+pastre usage                        # tokens per agent (today, 7 days) and Claude's plan limits
+pastre agy-hooks on|off|status      # precise agy status via ~/.gemini/config/hooks.json (opt-in)
+pastre new claude -w fix/login      # in a new git worktree + branch (next to the repo, in <repo>.worktrees/)
+pastre wt ls                        # Pastre worktrees: uncommitted changes, commits ahead/behind
+pastre wt merge fix/login -m "msg"  # commit leftovers, merge into the base branch, delete (--keep to keep)
+pastre wt rm fix/login [--force]    # delete worktree + branch (refuses to lose work without --force)
 ```
 
 ## Profiles
 
-`~/.config/agentshub/profiles.toml` holds the launch profiles. You can edit them in the app (New session → Edit profiles…) or by hand:
+`~/.config/pastre/profiles.toml` holds the launch profiles. You can edit them in the app (New session → Edit profiles…) or by hand:
 
 ```toml
 [[profile]]
@@ -127,22 +127,22 @@ command = ["htop"]
 TERM = "xterm-256color"
 ```
 
-A `custom` profile with no command starts a shell: your login shell (`$SHELL`), or the one chosen in Settings → Shell, which is saved in `~/.config/agentshub/settings.toml` (`shell = "/usr/bin/fish"`).
+A `custom` profile with no command starts a shell: your login shell (`$SHELL`), or the one chosen in Settings → Shell, which is saved in `~/.config/pastre/settings.toml` (`shell = "/usr/bin/fish"`).
 
 claude sessions report their status through per-session hooks (`claude --settings`); your own Claude settings are never modified. Other agents use output heuristics.
 
 ## Layout
 
 - `crates/protocol`: wire format (length-prefixed JSON and binary frames over a Unix socket), plus the async client
-- `crates/daemon`: `agentshubd` (PTYs, scrollback ring buffer, status engine)
-- `crates/cli`: `ahub` (CLI and hook relay)
+- `crates/daemon`: `pastred` (PTYs, scrollback ring buffer, status engine)
+- `crates/cli`: `pastre` (CLI and hook relay)
 - `apps/desktop`: Tauri 2 app (`src-tauri/` is the bridge to the daemon, `src/` is the React UI)
 
 ## Releasing
 
 1. Bump `version` in `Cargo.toml` (`[workspace.package]`; the app takes its version from there) and commit.
 2. `git tag -a v0.2.0 -m "What changed (shown in the app's update dialog)"` and `git push --follow-tags`.
-3. `.github/workflows/release.yml` tests, builds and signs the `.deb` and the AppImage, and publishes them with `latest.json` (read by installed copies) and the `PKGBUILD` (copy it to the AUR repository `agentshub-bin`, with `makepkg --printsrcinfo > .SRCINFO`).
+3. `.github/workflows/release.yml` tests, builds and signs the `.deb` and the AppImage, and publishes them with `latest.json` (read by installed copies) and the `PKGBUILD` (copy it to the AUR repository `pastre-bin`, with `makepkg --printsrcinfo > .SRCINFO`).
 
 The updater key pair: the public key is in `tauri.conf.json`; the private key must be in the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, empty if none). Losing it means installed copies can no longer update themselves.
 

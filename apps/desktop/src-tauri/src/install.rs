@@ -1,12 +1,12 @@
 //! Where the daemon and the CLI run from.
 //!
-//! Installed from a .deb or the AUR, `agentshubd` and `ahub` sit next to the app in
+//! Installed from a .deb or the AUR, `pastred` and `pastre` sit next to the app in
 //! /usr/bin and are found there. An AppImage, though, is mounted under /tmp only
 //! while the app runs, and the daemon outlives the app (claude's hooks also call
-//! `ahub` by its path). So the AppImage copies both binaries to
-//! `~/.local/share/agentshub/bin/<version>/` and starts the daemon from there.
+//! `pastre` by its path). So the AppImage copies both binaries to
+//! `~/.local/share/pastre/bin/<version>/` and starts the daemon from there.
 
-use agentshub_protocol::paths;
+use pastre_protocol::paths;
 use std::{
     fs,
     io,
@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const BINARIES: [&str; 2] = ["agentshubd", "ahub"];
+const BINARIES: [&str; 2] = ["pastred", "pastre"];
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn bin_root() -> PathBuf {
@@ -33,8 +33,8 @@ pub fn prepare_daemon_binaries() {
     let dest = bin_root().join(VERSION);
     match copy_binaries(&src, &dest) {
         // Read by `daemon_binary`. Safe here: no other thread runs yet.
-        Ok(()) => std::env::set_var("AGENTSHUBD_BIN", dest.join("agentshubd")),
-        Err(e) => eprintln!("AgentsHub: cannot copy the daemon out of the AppImage: {e}"),
+        Ok(()) => std::env::set_var("PASTRED_BIN", dest.join("pastred")),
+        Err(e) => eprintln!("Pastre: cannot copy the daemon out of the AppImage: {e}"),
     }
 }
 
@@ -80,21 +80,21 @@ mod tests {
 
     #[test]
     fn copies_and_refreshes() {
-        let root = std::env::temp_dir().join(format!("agentshub-install-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("pastre-install-{}", uuid::Uuid::new_v4()));
         let (src, dest) = (root.join("mount"), root.join("bin/0.1.0"));
         fs::create_dir_all(&src).unwrap();
-        fs::write(src.join("agentshubd"), b"daemon v1").unwrap();
-        fs::write(src.join("ahub"), b"cli v1").unwrap();
+        fs::write(src.join("pastred"), b"daemon v1").unwrap();
+        fs::write(src.join("pastre"), b"cli v1").unwrap();
 
         copy_binaries(&src, &dest).unwrap();
-        assert_eq!(fs::read(dest.join("agentshubd")).unwrap(), b"daemon v1");
-        assert_eq!(fs::metadata(dest.join("ahub")).unwrap().permissions().mode() & 0o777, 0o755);
+        assert_eq!(fs::read(dest.join("pastred")).unwrap(), b"daemon v1");
+        assert_eq!(fs::metadata(dest.join("pastre")).unwrap().permissions().mode() & 0o777, 0o755);
 
-        fs::write(src.join("ahub"), b"cli v2").unwrap();
+        fs::write(src.join("pastre"), b"cli v2").unwrap();
         copy_binaries(&src, &dest).unwrap();
-        assert_eq!(fs::read(dest.join("ahub")).unwrap(), b"cli v2");
+        assert_eq!(fs::read(dest.join("pastre")).unwrap(), b"cli v2");
 
-        fs::remove_file(src.join("agentshubd")).unwrap();
+        fs::remove_file(src.join("pastred")).unwrap();
         assert!(copy_binaries(&src, &dest).is_err());
         fs::remove_dir_all(&root).unwrap();
     }

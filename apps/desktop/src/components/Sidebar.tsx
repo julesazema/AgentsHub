@@ -90,7 +90,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
-        <span className="brand">AgentsHub</span>
+        <span className="brand">Pastre</span>
         {!IS_DESKTOP && (
           <button className="icon-button" title="Phone layout" aria-label="Phone layout" onClick={() => setLayout(null)}>
             <Smartphone size={16} />

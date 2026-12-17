@@ -401,17 +401,17 @@ if (view === "tabs" || view === "split") {
       : tab(a.id);
   const rest = sessions.slice(view === "split" ? 2 : 1).map((s) => tab(s.id));
   const tabs = [first, ...rest];
-  localStorage.setItem("agentshub.layout", JSON.stringify({ tabs, active: a.id }));
+  localStorage.setItem("pastre.layout", JSON.stringify({ tabs, active: a.id }));
 }
-if (params.get("theme")) localStorage.setItem("agentshub.theme", params.get("theme")!);
-if (params.get("tabs")) localStorage.setItem("agentshub.tabStyle", params.get("tabs")!);
-if (params.get("sidebar") === "0") localStorage.setItem("agentshub.sidebar", "0");
-if (params.get("files")) localStorage.setItem("agentshub.files", "1");
+if (params.get("theme")) localStorage.setItem("pastre.theme", params.get("theme")!);
+if (params.get("tabs")) localStorage.setItem("pastre.tabStyle", params.get("tabs")!);
+if (params.get("sidebar") === "0") localStorage.setItem("pastre.sidebar", "0");
+if (params.get("files")) localStorage.setItem("pastre.files", "1");
 // ?mobile=1: the phone layout (&open=N shows the Nth session).
-if (params.get("mobile")) localStorage.setItem("agentshub.uiLayout", "mobile");
-if (params.get("fit") === "0") localStorage.setItem("agentshub.mobileFit", "0");
+if (params.get("mobile")) localStorage.setItem("pastre.uiLayout", "mobile");
+if (params.get("fit") === "0") localStorage.setItem("pastre.mobileFit", "0");
 // ?usage=0: the sidebar's usage block closed (its gauge button off).
-localStorage.setItem("agentshub.usageOpen", params.get("usage") === "0" ? "0" : "1");
+localStorage.setItem("pastre.usageOpen", params.get("usage") === "0" ? "0" : "1");
 
 await import("../main");
 

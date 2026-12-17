@@ -4,7 +4,7 @@ use crate::{
     conversations, files, hub::Hub, integrations, profiles, recent, session::Session, shell, status, transcript,
     uploads, worktrees,
 };
-use agentshub_protocol::{
+use pastre_protocol::{
     frame::{read_frame, write_frame},
     AgentKind, ClientMsg, Event, Frame, Reply, Request, ServerMsg, SessionId, SessionStatus, PROTOCOL_VERSION,
 };
@@ -63,7 +63,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream
             ClientMsg::Hello { protocol, client } if protocol == PROTOCOL_VERSION => client,
             ClientMsg::Hello { protocol, .. } => {
                 let message = format!(
-                    "agentshubd speaks protocol v{PROTOCOL_VERSION}, client v{protocol}"
+                    "pastred speaks protocol v{PROTOCOL_VERSION}, client v{protocol}"
                 );
                 let reply = ServerMsg::Response { id: 0, result: Reply::Error { message: message.clone() } };
                 write_frame(&mut wr, &Frame::json(&reply)).await?;
@@ -113,7 +113,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream
                                 .ok()
                                 .and_then(|v| v.get("id")?.as_u64());
                             let Some(id) = id else { return Err(e.into()) };
-                            let result = Reply::Error { message: format!("this agentshubd does not support that request: {e}") };
+                            let result = Reply::Error { message: format!("this pastred does not support that request: {e}") };
                             out.send(Frame::json(&ServerMsg::Response { id, result })).await?;
                             continue;
                         }

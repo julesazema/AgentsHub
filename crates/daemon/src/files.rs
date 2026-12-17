@@ -2,7 +2,7 @@
 //! changes, a file's text and its diff. Read-only.
 
 use crate::worktrees::git;
-use agentshub_protocol::{DirEntry, FileChange, FILE_READ_MAX, PICTURE_READ_MAX};
+use pastre_protocol::{DirEntry, FileChange, FILE_READ_MAX, PICTURE_READ_MAX};
 use anyhow::{Context, Result};
 use std::{
     io::{Read, Write},

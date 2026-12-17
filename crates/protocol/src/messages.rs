@@ -126,7 +126,7 @@ pub struct RepoInfo {
     pub web_url: Option<String>,
 }
 
-/// A worktree AgentsHub created, with its current state.
+/// A worktree Pastre created, with its current state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorktreeInfo {
     pub path: PathBuf,
@@ -218,7 +218,7 @@ pub struct SessionInfo {
     pub rows: u16,
     /// How the session was launched, to restart or resume it identically.
     pub spec: LaunchSpec,
-    /// The AgentsHub worktree the session runs in.
+    /// The Pastre worktree the session runs in.
     #[serde(default)]
     pub worktree: Option<SessionWorktree>,
     /// Project the session belongs to: its git repository's main folder, else its folder.
@@ -311,7 +311,7 @@ pub struct Conversation {
     pub branch: Option<String>,
     /// Written to in the last two minutes: probably still open somewhere.
     pub recently_active: bool,
-    /// The AgentsHub session already running it.
+    /// The Pastre session already running it.
     pub open_in: Option<SessionId>,
 }
 
@@ -436,7 +436,7 @@ pub enum Request {
     Ack {
         session: SessionId,
     },
-    /// Agent hook relay (sent by `ahub hook`).
+    /// Agent hook relay (sent by `pastre hook`).
     Hook {
         session: SessionId,
         agent: AgentKind,
@@ -453,7 +453,7 @@ pub enum Request {
     RecentDirs,
     /// Stop the daemon. Its sessions are hung up.
     Shutdown,
-    /// Query (`enable: None`), install or remove the AgentsHub hook in agy's global
+    /// Query (`enable: None`), install or remove the Pastre hook in agy's global
     /// hooks file, which gives agy sessions precise status.
     AgyHooks {
         #[serde(default)]
@@ -463,7 +463,7 @@ pub enum Request {
     RepoInfo {
         path: PathBuf,
     },
-    /// Worktrees created by AgentsHub, with their state.
+    /// Worktrees created by Pastre, with their state.
     ListWorktrees,
     /// A session's activity log, oldest first.
     History {

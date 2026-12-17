@@ -1,5 +1,5 @@
 use crate::{now_ms, ring::Ring, status};
-use agentshub_protocol::{
+use pastre_protocol::{
     AgentKind, Event, HistoryEvent, HistoryKind, LaunchSpec, SessionId, SessionInfo, SessionStatus,
 };
 use std::collections::VecDeque;
@@ -38,7 +38,7 @@ pub struct SpawnArgs {
     pub ring_capacity: usize,
     pub dir: PathBuf,
     pub spec: LaunchSpec,
-    pub worktree: Option<agentshub_protocol::SessionWorktree>,
+    pub worktree: Option<pastre_protocol::SessionWorktree>,
     pub project: Option<PathBuf>,
     pub restarted_from: Option<SessionId>,
 }

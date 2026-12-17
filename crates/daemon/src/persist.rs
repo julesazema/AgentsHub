@@ -7,7 +7,7 @@
 //! the ones a system shutdown sends) don't record those sessions as exited.
 
 use crate::{conversations, fsutil::write_atomic, hub::Hub, Config};
-use agentshub_protocol::{AgentKind, Event, SessionInfo, SessionStatus};
+use pastre_protocol::{AgentKind, Event, SessionInfo, SessionStatus};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

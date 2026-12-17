@@ -1,13 +1,13 @@
 //! Launch profiles, stored as TOML so they can also be edited by hand.
 
 use crate::{fsutil::write_atomic, Config};
-use agentshub_protocol::{AgentKind, Profile};
+use pastre_protocol::{AgentKind, Profile};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf};
 
 const HEADER: &str = "\
-# AgentsHub launch profiles. The app rewrites this file when you edit profiles
+# Pastre launch profiles. The app rewrites this file when you edit profiles
 # there, so comments are not kept.
 #
 # [[profile]]

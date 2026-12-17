@@ -1,13 +1,13 @@
 //! Git worktrees per session: create one for a new session, then merge, delete or
 //! keep it when the work is done.
 //!
-//! Worktrees go next to the repository, in `<repo>.worktrees/<branch>`. AgentsHub
+//! Worktrees go next to the repository, in `<repo>.worktrees/<branch>`. Pastre
 //! records the ones it creates in `worktrees.json` (state dir), because they outlive
 //! sessions. Every git call runs non-interactively; nothing destructive happens to
 //! uncommitted or unmerged work without an explicit `force`.
 
 use crate::{fsutil::write_atomic, now_ms, Config};
-use agentshub_protocol::{RepoInfo, SessionId, WorktreeAction, WorktreeInfo, WorktreeSpec};
+use pastre_protocol::{RepoInfo, SessionId, WorktreeAction, WorktreeInfo, WorktreeSpec};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,7 +22,7 @@ pub struct Record {
     pub repo: PathBuf,
     pub branch: String,
     pub base: String,
-    /// AgentsHub created the branch (so deleting the worktree deletes it too).
+    /// Pastre created the branch (so deleting the worktree deletes it too).
     pub created_branch: bool,
     pub created_at_ms: u64,
 }
@@ -348,13 +348,13 @@ pub fn act(cfg: &Config, path: &Path, action: &WorktreeAction, live: &[SessionId
     let i = records
         .iter()
         .position(|r| r.path == path)
-        .ok_or_else(|| anyhow!("{} is not a worktree created by AgentsHub", path.display()))?;
+        .ok_or_else(|| anyhow!("{} is not a worktree created by Pastre", path.display()))?;
     let r = records[i].clone();
     if !matches!(action, WorktreeAction::Forget) {
         ensure!(live.is_empty(), "{} session(s) still running in this worktree: stop them first", live.len());
     }
     let (keep, message) = match action {
-        WorktreeAction::Forget => (false, "AgentsHub no longer tracks this worktree; it was left on disk".to_string()),
+        WorktreeAction::Forget => (false, "Pastre no longer tracks this worktree; it was left on disk".to_string()),
         WorktreeAction::Delete { force } => (false, delete(&r, *force)?),
         WorktreeAction::Merge { commit_message, delete: then_delete } => {
             let merged = merge(&r, commit_message.as_deref())?;
