@@ -216,6 +216,9 @@ export interface GhIssue {
   comments: number;
   labels: { name: string; color: string }[];
   milestone: string | null;
+  /** The milestone's due date and number (absent from an older daemon). */
+  milestone_due_on?: string | null;
+  milestone_number?: number | null;
   assignees: string[];
 }
 

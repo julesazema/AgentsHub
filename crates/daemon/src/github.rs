@@ -278,7 +278,7 @@ const PULLS: &str = query!(
 const ISSUES: &str = query!(
     "issues(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes {
       number title url body createdAt updatedAt author { login } comments { totalCount }
-      labels(first: 10) { nodes { name color } } milestone { title } assignees(first: 5) { nodes { login } }
+      labels(first: 10) { nodes { name color } } milestone { title number dueOn } assignees(first: 5) { nodes { login } }
     } }"
 );
 
@@ -528,8 +528,16 @@ struct Issue {
     author: Option<Login>,
     comments: Count,
     labels: Nodes<Label>,
-    milestone: Option<Title>,
+    milestone: Option<IssueMilestone>,
     assignees: Nodes<Login>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IssueMilestone {
+    title: String,
+    number: u32,
+    due_on: Option<String>,
 }
 
 /// Issue bodies past this are cut (the page links to the whole issue).
@@ -553,11 +561,6 @@ struct Label {
     color: String,
 }
 
-#[derive(Deserialize)]
-struct Title {
-    title: String,
-}
-
 impl Issue {
     fn into_issue(self) -> GhIssue {
         GhIssue {
@@ -570,6 +573,8 @@ impl Issue {
             updated_at: self.updated_at,
             comments: self.comments.total_count,
             labels: self.labels.nodes.into_iter().map(|l| GhLabel { name: l.name, color: l.color }).collect(),
+            milestone_due_on: self.milestone.as_ref().and_then(|m| m.due_on.clone()),
+            milestone_number: self.milestone.as_ref().map(|m| m.number),
             milestone: self.milestone.map(|m| m.title),
             assignees: self.assignees.nodes.into_iter().map(|a| a.login).collect(),
         }

@@ -33,6 +33,7 @@ import {
 import { projectOf } from "../sessionText";
 import { useApp } from "../store";
 import { pasteWhenReady } from "../terminals";
+import { byMilestone } from "../githubOrder";
 import { pullState, recordPulls, useProjectGitHub } from "../githubState";
 import { IS_DESKTOP } from "../platform";
 import { Markdown, MarkdownFiles } from "./Markdown";
@@ -628,7 +629,8 @@ function excerpt(body: string, max = 280): string {
   return text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/, "")}…` : text;
 }
 
-function IssueMeta({ issue }: { issue: GhIssue }) {
+/** `milestone`: name it (not when the issue shows under its milestone). */
+function IssueMeta({ issue, milestone = true }: { issue: GhIssue; milestone?: boolean }) {
   return (
     <span className="gh-row-meta">
       {issue.labels.map((l) => (
@@ -638,7 +640,7 @@ function IssueMeta({ issue }: { issue: GhIssue }) {
       ))}
       <span>
         {[
-          issue.milestone,
+          milestone && issue.milestone,
           `opened ${ago(Date.parse(issue.created_at))} by ${issue.author}`,
           issue.assignees.length > 0 && `assigned to ${issue.assignees.join(", ")}`,
           issue.comments > 0 && `${issue.comments} comment${issue.comments > 1 ? "s" : ""}`,
@@ -736,6 +738,9 @@ function Overview({
   const shown = rest.filter((i) =>
     filter === "open" ? true : filter === "mine" ? i.assignees.includes(repo.viewer) : i.labels.some((l) => l.name === filter),
   );
+  // In the project's order, under their milestone (when the project uses them).
+  const groups = byMilestone(shown);
+  const milestones = rest.some((i) => i.milestone !== null);
   const filters = [
     { id: "open", label: "Open", n: work?.issue ? total - 1 : total },
     { id: "mine", label: "Assigned to me", n: rest.filter((i) => i.assignees.includes(repo.viewer)).length },
@@ -753,28 +758,46 @@ function Overview({
             <Filters items={filters} value={filter} onChange={setFilter}>
               <span className="gh-hint">Start a session: a new worktree and branch, claude given the issue.</span>
             </Filters>
-            {shown.map((issue) => {
-              const session = links.forIssue(issue.number);
-              return (
-                <div key={issue.number} className="gh-row" onDoubleClick={() => browse(issue.url)}>
-                  <CircleDot size={16} className="gh-icon open" />
-                  <span className="gh-row-main">
-                    <button className="gh-row-title link" onClick={() => browse(issue.url)} title="Open on GitHub">
-                      {issue.title} <span className="gh-muted">#{issue.number}</span>
-                    </button>
-                    <IssueMeta issue={issue} />
-                  </span>
-                  {session ? (
-                    <SessionChip info={session} />
-                  ) : (
-                    <button className="gh-start" onClick={() => startFromIssue(project, issue, repo)}>
-                      <Play size={12} />
-                      Start a session
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            {groups.map((group) => (
+              <div key={group.title ?? ""} className="gh-group">
+                {milestones && (
+                  <h3 className="gh-group-head">
+                    {group.title ?? "No milestone"}
+                    <span className="gh-muted">
+                      {[
+                        group.due &&
+                          `due ${new Date(group.due).toLocaleDateString(undefined, { day: "numeric", month: "long" })}`,
+                        `${group.issues.length} open`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </h3>
+                )}
+                {group.issues.map((issue) => {
+                  const session = links.forIssue(issue.number);
+                  return (
+                    <div key={issue.number} className="gh-row" onDoubleClick={() => browse(issue.url)}>
+                      <CircleDot size={16} className="gh-icon open" />
+                      <span className="gh-row-main">
+                        <button className="gh-row-title link" onClick={() => browse(issue.url)} title="Open on GitHub">
+                          {issue.title} <span className="gh-muted">#{issue.number}</span>
+                        </button>
+                        <IssueMeta issue={issue} milestone={!milestones} />
+                      </span>
+                      {session ? (
+                        <SessionChip info={session} />
+                      ) : (
+                        <button className="gh-start" onClick={() => startFromIssue(project, issue, repo)}>
+                          <Play size={12} />
+                          Start a session
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
             {shown.length === 0 && <div className="gh-empty small">None here.</div>}
             {total > issues.length && (
               <button className="gh-more" onClick={() => browse(`${repo.url}/issues`)}>

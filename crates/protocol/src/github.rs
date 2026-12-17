@@ -137,6 +137,11 @@ pub struct GhIssue {
     pub comments: u32,
     pub labels: Vec<GhLabel>,
     pub milestone: Option<String>,
+    /// The milestone's due date and number, to put issues in the project's order.
+    #[serde(default)]
+    pub milestone_due_on: Option<String>,
+    #[serde(default)]
+    pub milestone_number: Option<u32>,
     pub assignees: Vec<String>,
 }
 
