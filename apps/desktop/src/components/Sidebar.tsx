@@ -10,6 +10,7 @@ import {
   Home,
   PanelLeftClose,
   Plus,
+  Smartphone,
   Settings,
 } from "lucide-react";
 import { closeSession, openContextMenu, openPort, portItems, revealFolder, selectProject, showToast, startRename } from "../actions";
@@ -17,7 +18,7 @@ import { openUrl, recentDirs, repoInfo } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
-import { IS_DESKTOP } from "../platform";
+import { IS_DESKTOP, setLayout } from "../platform";
 import { moveProject } from "../projectOrder";
 import { currentProject, useApp } from "../store";
 import { StatusDot } from "./StatusDot";
@@ -90,6 +91,11 @@ export function Sidebar() {
     <aside className="sidebar">
       <div className="sidebar-head">
         <span className="brand">AgentsHub</span>
+        {!IS_DESKTOP && (
+          <button className="icon-button" title="Phone layout" aria-label="Phone layout" onClick={() => setLayout(null)}>
+            <Smartphone size={16} />
+          </button>
+        )}
         <button
           className="icon-button"
           title="Hide sidebar (Ctrl+Shift+B)"

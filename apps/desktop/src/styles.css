@@ -1266,6 +1266,9 @@ button svg {
   justify-content: space-between;
   padding: 12px 10px 8px 16px;
 }
+.sidebar-head .brand {
+  flex: 1;
+}
 .brand {
   font-size: 14px;
   font-weight: 700;
