@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  BookOpen,
   CircleCheck,
   CircleDot,
   CircleX,
@@ -17,7 +18,7 @@ import {
   Tag,
 } from "lucide-react";
 import { launch, lastProfileName, showToast } from "../actions";
-import { github, openUrl, repoInfo, sendInput } from "../daemon";
+import { github, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
 import { ago, baseName, duration } from "../format";
 import {
   profileSpec,
@@ -32,13 +33,16 @@ import {
 import { projectOf } from "../sessionText";
 import { useApp } from "../store";
 import { pasteWhenReady } from "../terminals";
-import { recordPulls } from "../githubState";
+import { pullState, recordPulls, useProjectGitHub } from "../githubState";
+import { IS_DESKTOP } from "../platform";
+import { Markdown, MarkdownFiles } from "./Markdown";
 import { GitHubMark } from "./GitHubMark";
 import "./GitHubView.css";
 
+// The issues page is the first one: the issue in progress, the others, the README.
 const PAGES: { id: GitHubPage; label: string }[] = [
+  { id: "issues", label: "Overview" },
   { id: "pulls", label: "Pull requests" },
-  { id: "issues", label: "Issues" },
   { id: "roadmap", label: "Roadmap" },
   { id: "actions", label: "Actions & releases" },
 ];
@@ -69,7 +73,7 @@ export function GitHubView() {
 
 /** A project's GitHub view; `phone`: inside the phone's layer, below its own header. */
 export function ProjectGitHub({ project, phone = false }: { project: string; phone?: boolean }) {
-  const [page, setPage] = useState<GitHubPage>(() => lastPage.get(project) ?? "pulls");
+  const [page, setPage] = useState<GitHubPage>(() => lastPage.get(project) ?? "issues");
   const [loaded, setLoaded] = useState<Loaded | undefined>(() => cache.get(`${project}|${page}`));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +122,6 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
   const count = (p: GitHubPage) => {
     const d = cache.get(`${project}|${p}`)?.data;
     if (d?.page === "pulls") return d.total;
-    if (d?.page === "issues") return d.total;
     return undefined;
   };
 
@@ -180,7 +183,9 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
         {data?.page === "pulls" && repo && (
           <Pulls pulls={data.pulls} total={data.total} repo={repo} links={links} project={project} phone={phone} />
         )}
-        {data?.page === "issues" && repo && <Issues issues={data.issues} total={data.total} repo={repo} links={links} project={project} />}
+        {data?.page === "issues" && repo && (
+          <Overview issues={data.issues} total={data.total} repo={repo} links={links} project={project} />
+        )}
         {data?.page === "roadmap" && repo && <Roadmap data={data} repo={repo} links={links} project={project} />}
         {data?.page === "actions" && <Actions data={data} />}
       </div>
@@ -572,7 +577,143 @@ function labelStyle(color: string) {
   return { background: `color-mix(in srgb, ${hex} 18%, transparent)`, color: `color-mix(in srgb, ${hex} 60%, var(--text))` };
 }
 
-function Issues({
+/** A session's branch for issue `n`: `issue-<n>-…`. */
+const ISSUE_BRANCH = /^issue-(\d+)(?:-|$)/;
+
+interface CurrentWork {
+  number: number;
+  /** None when it is not among the open issues read (closed, or further down). */
+  issue?: GhIssue;
+  session: SessionInfo;
+  /** The pull request of the session's branch. */
+  pull?: GhPull;
+  /** Other issues sessions work on. */
+  others: { number: number; session: SessionInfo }[];
+}
+
+/** The issue the project's sessions work on: the last used session's first. */
+function useCurrentWork(project: string, links: SessionLinks, issues: GhIssue[]): CurrentWork | null {
+  const last = useApp((s) => s.lastInProject[project]);
+  const pulls = useProjectGitHub(project).pulls;
+  return useMemo(() => {
+    const working = [...links.byBranch]
+      .flatMap(([branch, session]) => {
+        const m = ISSUE_BRANCH.exec(branch);
+        return m ? [{ number: Number(m[1]), branch, session }] : [];
+      })
+      .sort((a, b) =>
+        a.session.id === last ? -1 : b.session.id === last ? 1 : b.session.status_changed_at_ms - a.session.status_changed_at_ms,
+      );
+    const first = working[0];
+    if (!first) return null;
+    return {
+      number: first.number,
+      issue: issues.find((i) => i.number === first.number),
+      session: first.session,
+      pull: pulls?.find((p) => p.branch === first.branch),
+      others: working.slice(1).map(({ number, session }) => ({ number, session })),
+    };
+  }, [links, last, issues, pulls]);
+}
+
+/** The first paragraph of an issue, as plain text. */
+function excerpt(body: string, max = 280): string {
+  const text = body
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/[#>*_`]/g, "").replace(/\s+/g, " ").trim())
+    .find((p) => p.length > 0);
+  if (!text) return "";
+  return text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/, "")}…` : text;
+}
+
+function IssueMeta({ issue }: { issue: GhIssue }) {
+  return (
+    <span className="gh-row-meta">
+      {issue.labels.map((l) => (
+        <span key={l.name} className="gh-label" style={labelStyle(l.color)}>
+          {l.name}
+        </span>
+      ))}
+      <span>
+        {[
+          issue.milestone,
+          `opened ${ago(Date.parse(issue.created_at))} by ${issue.author}`,
+          issue.assignees.length > 0 && `assigned to ${issue.assignees.join(", ")}`,
+          issue.comments > 0 && `${issue.comments} comment${issue.comments > 1 ? "s" : ""}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+    </span>
+  );
+}
+
+/** The issue in progress, as a band across the top. */
+function CurrentIssue({ work, repo }: { work: CurrentWork; repo: GhRepo }) {
+  const { issue, number, session, pull } = work;
+  const state = pull && pullState(pull);
+  const feedback = pull && (pull.failed_checks.length > 0 || pull.open_threads.length > 0);
+  const summary = issue ? excerpt(issue.body) : "";
+  return (
+    <section className="gh-current" aria-label={`Issue #${number}, in progress`}>
+      <div className="gh-current-main">
+        <span className="gh-current-kicker">
+          <span className="gh-kicker">In progress</span>
+          <SessionChip info={session} />
+        </span>
+        <h2>
+          <CircleDot size={17} className="gh-icon open" />
+          <span>
+            {issue?.title ?? session.name} <span className="gh-muted">#{number}</span>
+          </span>
+        </h2>
+        {issue && <IssueMeta issue={issue} />}
+        {summary && <p className="gh-current-body">{summary}</p>}
+        {pull && state && (
+          <button className={`gh-current-pull ${state.kind}`} onClick={() => browse(pull.url)} title="Open the pull request">
+            <GitPullRequest size={14} />
+            Pull request #{pull.number} · {state.text}
+            {pull.open_threads.length > 0 &&
+              ` · ${pull.open_threads.length} open comment${pull.open_threads.length > 1 ? "s" : ""}`}
+          </button>
+        )}
+        {work.others.length > 0 && (
+          <span className="gh-muted gh-current-others">
+            Also in progress:{" "}
+            {work.others.map((o, i) => (
+              <span key={o.number}>
+                {i > 0 && ", "}#{o.number} ({o.session.name})
+              </span>
+            ))}
+          </span>
+        )}
+      </div>
+      <div className="gh-current-actions">
+        <button className="primary" onClick={() => useApp.getState().activate(session.id)}>
+          Show the session
+        </button>
+        {pull && feedback && (
+          <button onClick={() => sendTo(session, feedbackFor(pull, repo))} title="Writes them into the session’s prompt, for you to send">
+            {pull.failed_checks.length === 0
+              ? "Send the review comments"
+              : pull.open_threads.length === 0
+                ? "Send the failed checks"
+                : "Send the failures and comments"}
+          </button>
+        )}
+        <button onClick={() => browse(issue?.url ?? `${repo.url}/issues/${number}`)}>
+          <ExternalLink size={13} />
+          Open on GitHub
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** The first page: the issue in progress, the other open issues, the README beside them. */
+function Overview({
   issues,
   total,
   repo,
@@ -586,71 +727,128 @@ function Issues({
   project: string;
 }) {
   const [filter, setFilter] = useState<string>("open");
-  if (issues.length === 0) {
-    return <Empty title="No open issues" text="Issues show here, and a session can start from one in a click." />;
-  }
+  const work = useCurrentWork(project, links, issues);
+  const rest = work ? issues.filter((i) => i.number !== work.number) : issues;
   // The most used labels as filters.
   const used = new Map<string, number>();
-  for (const i of issues) for (const l of i.labels) used.set(l.name, (used.get(l.name) ?? 0) + 1);
+  for (const i of rest) for (const l of i.labels) used.set(l.name, (used.get(l.name) ?? 0) + 1);
   const labels = [...used].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const shown = issues.filter((i) =>
+  const shown = rest.filter((i) =>
     filter === "open" ? true : filter === "mine" ? i.assignees.includes(repo.viewer) : i.labels.some((l) => l.name === filter),
   );
   const filters = [
-    { id: "open", label: "Open", n: total },
-    { id: "mine", label: "Assigned to me", n: issues.filter((i) => i.assignees.includes(repo.viewer)).length },
+    { id: "open", label: "Open", n: work?.issue ? total - 1 : total },
+    { id: "mine", label: "Assigned to me", n: rest.filter((i) => i.assignees.includes(repo.viewer)).length },
     ...labels.map(([name, n]) => ({ id: name, label: name, n })),
   ];
   return (
-    <div className="gh-list wide">
-      <Filters items={filters} value={filter} onChange={setFilter}>
-        <span className="gh-hint">Start a session: a new worktree and branch, claude given the issue.</span>
-      </Filters>
-      {shown.map((issue) => {
-        const session = links.forIssue(issue.number);
-        return (
-          <div key={issue.number} className="gh-row" onDoubleClick={() => browse(issue.url)}>
-            <CircleDot size={16} className="gh-icon open" />
-            <span className="gh-row-main">
-              <button className="gh-row-title link" onClick={() => browse(issue.url)} title="Open on GitHub">
-                {issue.title} <span className="gh-muted">#{issue.number}</span>
-              </button>
-              <span className="gh-row-meta">
-                {issue.labels.map((l) => (
-                  <span key={l.name} className="gh-label" style={labelStyle(l.color)}>
-                    {l.name}
+    <div className="gh-split gh-overview">
+      <div className="gh-list">
+        {work && <CurrentIssue work={work} repo={repo} />}
+        {rest.length === 0 ? (
+          !work && <Empty title="No open issues" text="Issues show here, and a session can start from one in a click." />
+        ) : (
+          <>
+            <h2 className="gh-overview-title">{work ? "Other issues" : "Issues"}</h2>
+            <Filters items={filters} value={filter} onChange={setFilter}>
+              <span className="gh-hint">Start a session: a new worktree and branch, claude given the issue.</span>
+            </Filters>
+            {shown.map((issue) => {
+              const session = links.forIssue(issue.number);
+              return (
+                <div key={issue.number} className="gh-row" onDoubleClick={() => browse(issue.url)}>
+                  <CircleDot size={16} className="gh-icon open" />
+                  <span className="gh-row-main">
+                    <button className="gh-row-title link" onClick={() => browse(issue.url)} title="Open on GitHub">
+                      {issue.title} <span className="gh-muted">#{issue.number}</span>
+                    </button>
+                    <IssueMeta issue={issue} />
                   </span>
-                ))}
-                <span>
-                  {[
-                    issue.milestone,
-                    `opened ${ago(Date.parse(issue.created_at))} by ${issue.author}`,
-                    issue.assignees.length > 0 && `assigned to ${issue.assignees.join(", ")}`,
-                    issue.comments > 0 && `${issue.comments} comment${issue.comments > 1 ? "s" : ""}`,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </span>
-            </span>
-            {session ? (
-              <SessionChip info={session} />
-            ) : (
-              <button className="gh-start" onClick={() => startFromIssue(project, issue, repo)}>
-                <Play size={12} />
-                Start a session
+                  {session ? (
+                    <SessionChip info={session} />
+                  ) : (
+                    <button className="gh-start" onClick={() => startFromIssue(project, issue, repo)}>
+                      <Play size={12} />
+                      Start a session
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {shown.length === 0 && <div className="gh-empty small">None here.</div>}
+            {total > issues.length && (
+              <button className="gh-more" onClick={() => browse(`${repo.url}/issues`)}>
+                {total - issues.length} more on GitHub
               </button>
             )}
-          </div>
-        );
-      })}
-      {shown.length === 0 && <div className="gh-empty small">None here.</div>}
-      {total > issues.length && (
-        <button className="gh-more" onClick={() => browse(`${repo.url}/issues`)}>
-          {total - issues.length} more on GitHub
-        </button>
-      )}
+          </>
+        )}
+      </div>
+      <Readme project={project} repo={repo} />
     </div>
+  );
+}
+
+// ---- README ---------------------------------------------------------------
+
+type ReadmeFile = { path: string; root: string; text: string } | null;
+
+/** READMEs read, by project (null: none). */
+const readmes = new Map<string, ReadmeFile>();
+
+/** What the Markdown view can show of a README: no pictures (badges), no HTML. */
+export function plainReadme(text: string): string {
+  return text
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, "") // linked badges
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "") // pictures
+    .replace(/<\/?[a-zA-Z][^>]*>/g, "") // HTML tags, keeping their text
+    .replace(/^[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** The README of the project's local checkout, beside the issues. */
+function Readme({ project, repo }: { project: string; repo: GhRepo }) {
+  const [readme, setReadme] = useState<ReadmeFile | undefined>(() => readmes.get(project));
+  useEffect(() => {
+    let current = true;
+    (async () => {
+      const root = (await repoInfo(project))?.root ?? project;
+      const name = (await listDir(root)).entries.find((e) => !e.dir && /^readme(\.(md|markdown|txt))?$/i.test(e.name))?.name;
+      if (!name) return null;
+      const path = `${root}/${name}`;
+      const { text } = await readFile(path);
+      return text === null ? null : { path, root, text };
+    })()
+      .then((file) => {
+        readmes.set(project, file);
+        if (current) setReadme(file);
+      })
+      .catch(() => current && setReadme(null));
+    return () => {
+      current = false;
+    };
+  }, [project]);
+  if (readme === undefined) return <aside className="gh-readme gh-muted">Reading the README…</aside>;
+  if (readme === null) return null;
+  const open = IS_DESKTOP
+    ? (file: string) => openFile(file.startsWith("/") ? file : `${readme.root}/${file.replace(/^\.\//, "").replace(/#.*$/, "")}`).catch((e) => showToast(errorText(e)))
+    : null;
+  return (
+    <aside className="gh-readme" aria-label="README">
+      <div className="gh-readme-head">
+        <BookOpen size={14} />
+        <span>{baseName(readme.path)}</span>
+        <span className="m-spacer" />
+        <button className="icon-button small" title="Open on GitHub" aria-label="Open the README on GitHub" onClick={() => browse(`${repo.url}#readme`)}>
+          <ExternalLink size={13} />
+        </button>
+      </div>
+      <MarkdownFiles.Provider value={open}>
+        <Markdown text={plainReadme(readme.text)} />
+      </MarkdownFiles.Provider>
+    </aside>
   );
 }
 

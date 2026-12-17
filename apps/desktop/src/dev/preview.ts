@@ -230,6 +230,34 @@ const gitChanges = [
   { path: `${SHOP}/package.json`, status: "M " },
 ];
 
+const SHOP_README = `<p align="center"><img src="docs/logo.png" width="120"></p>
+
+# shop-api
+
+[![CI](https://github.com/alex/shop-api/actions/workflows/ci.yml/badge.svg)](https://github.com/alex/shop-api/actions)
+
+The HTTP API behind the shop: products, carts, orders and payments. Node 22, PostgreSQL 16.
+
+## Running it
+
+\`\`\`sh
+npm install
+docker compose up -d db
+npm run dev
+\`\`\`
+
+The API listens on port 3000. See [the API reference](docs/api.md) for every endpoint.
+
+## Tests
+
+- \`npm test\`: unit tests
+- \`npm run test:e2e\`: against a real database
+
+## Deploying
+
+Tags \`v*\` deploy to production through the **Deploy** workflow.
+`;
+
 // The GitHub view of shop-api (&github=pulls|issues|roadmap|actions opens it).
 const ghRepo = { name: "alex/shop-api", url: "https://github.com/alex/shop-api", visibility: "PRIVATE", default_branch: "main", viewer: "alex" };
 const ghAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
@@ -241,8 +269,13 @@ const ghPull = (o: Record<string, unknown>) => ({
 const ghPages: Record<string, unknown> = {
   pulls: {
     page: "pulls",
-    total: 4,
+    total: 5,
     pulls: [
+      ghPull({
+        number: 25, title: "Orders: stream the list instead of loading it", branch: "issue-22-orders-list-times-out",
+        updated_at: ghAgo(6), comments: 1, review: "changes_requested", reviews: [{ login: "sam", state: "CHANGES_REQUESTED" }],
+        open_threads: [{ path: "src/routes/orders.ts", line: 88, author: "sam", body: "The cursor should be opaque, not the raw id." }],
+      }),
       ghPull({
         number: 23, title: "Auth: refresh tokens before they expire", branch: "fix-auth", updated_at: ghAgo(12), comments: 5,
         additions: 312, deletions: 41, changed_files: 6, checks: "failing", passed_checks: 2, review: "changes_requested",
@@ -262,7 +295,7 @@ const ghPages: Record<string, unknown> = {
     page: "issues",
     total: 5,
     issues: [
-      { number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", body: "GET /orders takes 30 s and times out.", author: "sam", created_at: ghAgo(2900), updated_at: ghAgo(60), comments: 3, labels: [{ name: "bug", color: "d73a4a" }, { name: "orders", color: "1d76db" }], milestone: "1.4", assignees: ["alex"] },
+      { number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", body: "GET /orders takes 30 s and times out once a shop has more than 10k orders. It loads every order, then paginates in memory.\n\nSteps: create 10k orders, call GET /orders?limit=20.", author: "sam", created_at: ghAgo(2900), updated_at: ghAgo(60), comments: 3, labels: [{ name: "bug", color: "d73a4a" }, { name: "orders", color: "1d76db" }], milestone: "1.4", assignees: ["alex"] },
       { number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", body: "", author: "alex", created_at: ghAgo(5800), updated_at: ghAgo(300), comments: 0, labels: [{ name: "security", color: "e99695" }], milestone: "1.4", assignees: [] },
       { number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", body: "", author: "alex", created_at: ghAgo(10000), updated_at: ghAgo(900), comments: 1, labels: [{ name: "feature", color: "a2eeef" }], milestone: null, assignees: [] },
       { number: 17, title: "Webhooks for order status changes", url: "https://github.com/alex/shop-api/issues/17", body: "", author: "sam", created_at: ghAgo(12000), updated_at: ghAgo(2000), comments: 6, labels: [{ name: "feature", color: "a2eeef" }], milestone: "Later", assignees: [] },
@@ -349,6 +382,11 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
     }
     case "session_folders":
       return { kind: "folders", folders: claudeFolders };
+    case "read_file": {
+      const path = String(request.params?.path ?? "");
+      if (path.endsWith("/README.md")) return { kind: "file", text: SHOP_README, size: SHOP_README.length, truncated: false };
+      return { kind: "file", text: `// ${path}\n`, size: 10, truncated: false };
+    }
     case "list_dir": {
       const entries = (tree[request.params!.path as string] ?? []).map(([name, dir, ignored]) => ({ name, dir, ignored: !!ignored }));
       return { kind: "dir", entries, truncated: false };
@@ -502,6 +540,22 @@ const settings = {
   },
 };
 
+// &github=…: a session working on issue #22.
+if (params.get("github") || params.get("mgithub")) {
+  sessions.push(
+    session({
+      id: "66666666-6666-4666-8666-666666666666",
+      name: "Orders timeout",
+      agent: "claude",
+      cwd: `${HOME}/code/shop-api.worktrees/issue-22-orders-list-times-out`,
+      project: `${HOME}/code/shop-api`,
+      worktree: { path: `${HOME}/code/shop-api.worktrees/issue-22-orders-list-times-out`, branch: "issue-22-orders-list-times-out" },
+      status: "idle",
+      last_turn_ms: 120_000,
+    }),
+  );
+}
+
 // ?many=1: a busy day, eight tabs.
 if (params.get("many")) {
   const extra: [string, SessionInfo["agent"], SessionInfo["status"], string | null][] = [
@@ -567,7 +621,7 @@ if (params.get("github")) {
   setTimeout(() => {
     useApp.getState().activate(sessions[0].id);
     openGitHub(SHOP);
-    const label = { pulls: "Pull requests", issues: "Issues", roadmap: "Roadmap", actions: "Actions" }[params.get("github")!];
+    const label = { pulls: "Pull requests", issues: "Overview", roadmap: "Roadmap", actions: "Actions" }[params.get("github")!];
     setTimeout(() => {
       const tab = [...document.querySelectorAll<HTMLButtonElement>(".gh-pages button")].find((b) => label && b.textContent?.startsWith(label));
       tab?.click();

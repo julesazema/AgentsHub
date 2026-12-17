@@ -729,3 +729,120 @@ button.gh-check:hover {
 .github-view.phone .gh-actions button {
   min-height: 36px;
 }
+
+/* Overview: the issue in progress as a band, the other issues below, the README beside. */
+.gh-overview .gh-list {
+  flex-basis: 520px;
+}
+.gh-overview-title {
+  margin-top: 8px !important;
+}
+.gh-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 20px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 12px;
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel);
+}
+.gh-current-main {
+  flex: 999 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gh-current-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.gh-current h2 {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.gh-current h2 .gh-icon {
+  margin-top: 3px;
+}
+.gh-current-body {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.5;
+  opacity: 0.9;
+}
+.gh-current-pull {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: 12px;
+}
+.gh-current-pull.bad {
+  color: var(--danger);
+}
+.gh-current-pull.warn,
+.gh-current-pull.pending {
+  color: var(--waiting);
+}
+.gh-current-pull.good {
+  color: var(--idle);
+}
+.gh-current-others {
+  font-size: 12px;
+}
+.gh-current-actions {
+  flex: 1 1 200px;
+  max-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gh-current-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+
+/* The README, beside the issues. */
+.gh-readme {
+  flex: 1 1 340px;
+  min-width: 0;
+  max-width: 620px;
+  box-sizing: border-box;
+  padding: 14px 18px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.gh-readme-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: -2px 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.gh-readme-head .m-spacer {
+  flex: 1;
+}
+.github-view.phone .gh-current-actions {
+  max-width: none;
+}
