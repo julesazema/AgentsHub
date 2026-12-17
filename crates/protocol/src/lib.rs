@@ -7,9 +7,11 @@
 pub mod activity;
 pub mod client;
 pub mod frame;
+pub mod github;
 pub mod messages;
 pub mod notice;
 pub mod paths;
 
 pub use frame::Frame;
+pub use github::*;
 pub use messages::*;

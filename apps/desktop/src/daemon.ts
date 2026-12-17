@@ -24,6 +24,9 @@ import type {
   SessionId,
   SessionInfo,
   SessionFolder,
+  GhPageData,
+  GhRepo,
+  GitHubPage,
   ShellSetting,
   UpdateAction,
   UpdateState,
@@ -144,6 +147,13 @@ export async function updates(action: UpdateAction): Promise<UpdateState> {
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "update") throw new Error("unexpected reply");
   return reply.state;
+}
+
+/** A page of the GitHub view of the repository around `path`. */
+export async function github(path: string, page: GitHubPage): Promise<{ repo: GhRepo; data: GhPageData }> {
+  const reply = await request({ method: "github", params: { path, page } });
+  if (reply.kind !== "github") throw new Error("this pastred is too old for the GitHub view: restart it");
+  return { repo: reply.repo, data: reply.data };
 }
 
 /** The folders the agent keeps for `session` (claude: scratchpad, temporary files, memory); none from an older daemon. */

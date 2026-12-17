@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Bot, FolderGit2, FolderTree, Home, PanelLeftOpen, Plus, Settings, Sparkles, SquareTerminal, X } from "lucide-react";
 import {
+  closeGitHub,
   closeTab,
   dropInTabBar,
   endDrag,
   newSession,
   openContextMenu,
+  openGitHub,
   portItems,
   startDrag,
   startRename,
@@ -17,7 +19,8 @@ import { request } from "../daemon";
 import { baseName } from "../format";
 import { leaves, type Tab as TabModel } from "../layout";
 import type { SessionInfo, SessionStatus } from "../protocol";
-import { activeTab, currentProject, projectTabs, useApp } from "../store";
+import { activeTab, currentProject, mainView, projectTabs, useApp } from "../store";
+import { GitHubMark } from "./GitHubMark";
 import { StatusDot } from "./StatusDot";
 
 const AGENT_ICON = { claude: Sparkles, agy: Bot, custom: SquareTerminal } as const;
@@ -27,10 +30,13 @@ export function TabBar() {
   const tabs = useApp(useShallow(projectTabs));
   const project = useApp(currentProject);
   const shown = useApp(activeTab);
-  const home = useApp((s) => s.home || s.tabs.length === 0);
+  const view = useApp(mainView);
+  const home = view === "home";
+  // The project's GitHub tab, when it has one.
+  const githubTab = useApp((s) => (project && s.githubTabs.includes(project) ? project : null));
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
-  const current = home ? undefined : shown;
+  const current = view === "terminals" ? shown : undefined;
   const tabStyle = useApp((s) => s.tabStyle);
   const filesOpen = useApp((s) => s.filesOpen);
   const backTo = useApp((s) => (s.home && s.active ? s.sessions[s.active]?.name : undefined));
@@ -101,6 +107,7 @@ export function TabBar() {
           {waiting > 0 && <span className="tab-home-badge">{waiting > 9 ? "9+" : waiting}</span>}
         </span>
       </button>
+      {githubTab && <GitHubTab project={githubTab} active={view === "github"} />}
       {tabs.map((tab, i) => (
         <Tab key={tab.id} tab={tab} index={i} active={tab === current} dropBefore={marker === tab.id} />
       ))}
@@ -129,6 +136,43 @@ export function TabBar() {
           <Settings size={15} />
         </button>
       )}
+    </div>
+  );
+}
+
+/** A project's GitHub view, first among its tabs. */
+function GitHubTab({ project, active }: { project: string; active: boolean }) {
+  return (
+    <div
+      className={`tab tab-github${active ? " active" : ""}`}
+      role="tab"
+      aria-selected={active}
+      title={`GitHub: ${baseName(project)}`}
+      onMouseDown={(e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          closeGitHub(project);
+        }
+      }}
+      onClick={() => openGitHub(project)}
+      onContextMenu={(e) => openContextMenu(e, [{ label: "Close", run: () => closeGitHub(project) }])}
+    >
+      <span className="tab-agent">
+        <GitHubMark size={14} />
+      </span>
+      <span className="tab-text">
+        <span className="tab-name">GitHub</span>
+      </span>
+      <button
+        className="tab-close"
+        title="Close"
+        onClick={(e) => {
+          e.stopPropagation();
+          closeGitHub(project);
+        }}
+      >
+        <X size={13} />
+      </button>
     </div>
   );
 }

@@ -1,0 +1,104 @@
+//! The GitHub view end to end: a daemon, a repository whose remote is on GitHub,
+//! and a stand-in for `gh` that answers as GitHub would.
+
+use pastre_protocol::{client::Client, GhChecks, GhPageData, GitHubPage, Reply, Request};
+use std::{
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
+};
+use tokio::sync::oneshot;
+
+const PULLS: &str = r#"{"data":{"viewer":{"login":"me"},"repository":{"nameWithOwner":"acme/app","url":"https://github.com/acme/app","visibility":"PUBLIC","defaultBranchRef":{"name":"main"},
+"pullRequests":{"totalCount":1,"nodes":[{"number":7,"title":"Fix it","url":"https://github.com/acme/app/pull/7","isDraft":false,"headRefName":"fix","baseRefName":"main","updatedAt":"2026-12-17T10:00:00Z","additions":1,"deletions":2,"changedFiles":1,"author":{"login":"me"},"reviewDecision":null,"comments":{"totalCount":0},"reviewRequests":{"nodes":[]},"latestReviews":{"nodes":[]},"reviewThreads":{"nodes":[]},
+"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://x","title":null}]}}}}]}}]}}}}"#;
+
+const RELEASES: &str = r#"{"data":{"viewer":{"login":"me"},"repository":{"nameWithOwner":"acme/app","url":"https://github.com/acme/app","visibility":"PUBLIC","defaultBranchRef":{"name":"main"},
+"releases":{"nodes":[{"name":"","tagName":"v1.0.0","url":"https://github.com/acme/app/releases/tag/v1.0.0","isLatest":true,"isDraft":false,"isPrerelease":false,"publishedAt":"2026-12-01T00:00:00Z"}]}}}}"#;
+
+const RUNS: &str = r#"{"total_count":1,"workflow_runs":[{"id":9,"name":"CI","display_title":"Fix it","head_branch":"fix","event":"push","status":"completed","conclusion":"success","html_url":"https://github.com/acme/app/actions/runs/9","created_at":"2026-12-17T10:00:00Z","run_started_at":"2026-12-17T10:00:00Z","updated_at":"2026-12-17T10:02:05Z"}]}"#;
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+        .args(args)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+#[tokio::test]
+async fn reads_a_github_repository_through_gh() {
+    let dir = tempfile::tempdir().unwrap();
+    // The stand-in gh: answers by what is asked.
+    let answers = dir.path().join("answers");
+    std::fs::create_dir(&answers).unwrap();
+    std::fs::write(answers.join("pulls"), PULLS).unwrap();
+    std::fs::write(answers.join("releases"), RELEASES).unwrap();
+    std::fs::write(answers.join("runs"), RUNS).unwrap();
+    let gh = dir.path().join("gh");
+    std::fs::write(
+        &gh,
+        format!(
+            "#!/bin/sh\nd={}\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
+            answers.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Only this test runs in this binary: setting the variable is safe.
+    unsafe { std::env::set_var("PASTRE_GH", &gh) };
+
+    // A repository on GitHub, released at v1.0.0, then one commit.
+    let repo = dir.path().join("app");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["remote", "add", "origin", "git@github.com:acme/app.git"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&repo, &["tag", "v1.0.0"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "after the release"]);
+
+    let cfg = pastred::Config::in_dir(&dir.path().join("state"), "/nonexistent/pastre".into());
+    let socket = cfg.socket.clone();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let task = tokio::spawn(pastred::run(cfg, async {
+        let _ = stopped.await;
+    }));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !socket.exists() {
+        assert!(Instant::now() < deadline, "daemon did not start");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let (client, _events) = Client::connect(&socket, "test").await.unwrap();
+
+    let reply = client.request(Request::GitHub { path: repo.clone(), page: GitHubPage::Pulls }).await.unwrap();
+    let Reply::GitHub { repo: gh_repo, data: GhPageData::Pulls { pulls, total } } = reply else { panic!("{reply:?}") };
+    assert_eq!((gh_repo.name.as_str(), gh_repo.viewer.as_str(), total), ("acme/app", "me", 1));
+    assert_eq!((pulls[0].number, pulls[0].checks), (7, GhChecks::Failing));
+
+    let reply = client.request(Request::GitHub { path: repo.clone(), page: GitHubPage::Actions }).await.unwrap();
+    let Reply::GitHub { data: GhPageData::Actions { runs, releases, unreleased }, .. } = reply else { panic!("{reply:?}") };
+    assert_eq!((runs[0].duration_secs, releases[0].name.as_str()), (Some(125), "v1.0.0"));
+    let unreleased = unreleased.unwrap();
+    let subjects: Vec<_> = unreleased.commits.iter().map(|c| (c.subject.as_str(), c.unpushed)).collect();
+    // No upstream: nothing counted as unpushed.
+    assert_eq!(subjects, [("after the release", false)]);
+
+    // gh failing: its message comes through.
+    let reply = client.request(Request::GitHub { path: repo.clone(), page: GitHubPage::Issues }).await;
+    assert!(format!("{reply:?}").contains("unknown"), "{reply:?}");
+
+    // Not on GitHub.
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    git(&elsewhere, &["init", "-q"]);
+    let reply = client.request(Request::GitHub { path: elsewhere, page: GitHubPage::Pulls }).await;
+    assert!(format!("{reply:?}").contains("not on GitHub"), "{reply:?}");
+
+    stop.send(()).unwrap();
+    task.await.unwrap().unwrap();
+}

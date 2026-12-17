@@ -1,0 +1,862 @@
+// The GitHub view of a project, in place of its terminals: pull requests, issues,
+// roadmap (milestones, GitHub projects), workflow runs and releases. The daemon
+// asks GitHub through the user's `gh`. Each page is kept once read, so it shows at
+// once and refreshes behind.
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  CircleCheck,
+  CircleDot,
+  CircleX,
+  ExternalLink,
+  GitPullRequest,
+  LoaderCircle,
+  MessageSquare,
+  Play,
+  RefreshCw,
+  Tag,
+} from "lucide-react";
+import { launch, lastProfileName, showToast } from "../actions";
+import { github, openUrl, repoInfo } from "../daemon";
+import { ago, baseName, duration } from "../format";
+import {
+  profileSpec,
+  type GhIssue,
+  type GhPageData,
+  type GhPull,
+  type GhRepo,
+  type GitHubPage,
+  type LaunchSpec,
+  type SessionInfo,
+} from "../protocol";
+import { projectOf } from "../sessionText";
+import { useApp } from "../store";
+import { pasteWhenReady } from "../terminals";
+import { GitHubMark } from "./GitHubMark";
+import "./GitHubView.css";
+
+const PAGES: { id: GitHubPage; label: string }[] = [
+  { id: "pulls", label: "Pull requests" },
+  { id: "issues", label: "Issues" },
+  { id: "roadmap", label: "Roadmap" },
+  { id: "actions", label: "Actions & releases" },
+];
+
+/** Refreshed this often while in view. */
+const REFRESH_MS = 2 * 60_000;
+
+type Loaded = { repo: GhRepo; data: GhPageData; at: number };
+
+/** Pages read, by project and page, kept while Pastre runs. */
+const cache = new Map<string, Loaded>();
+/** The page last shown, by project. */
+const lastPage = new Map<string, GitHubPage>();
+
+function errorText(e: unknown): string {
+  return String(e).replace(/^Error: /, "");
+}
+
+function browse(url: string) {
+  openUrl(url).catch((e) => showToast(errorText(e)));
+}
+
+export function GitHubView() {
+  const project = useApp((s) => s.github);
+  if (!project) return null;
+  return <ProjectGitHub key={project} project={project} />;
+}
+
+function ProjectGitHub({ project }: { project: string }) {
+  const [page, setPage] = useState<GitHubPage>(() => lastPage.get(project) ?? "pulls");
+  const [loaded, setLoaded] = useState<Loaded | undefined>(() => cache.get(`${project}|${page}`));
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+  const links = useSessionLinks(project);
+
+  const load = useCallback(
+    (which: GitHubPage) => {
+      setLoading(true);
+      github(project, which)
+        .then(({ repo, data }) => {
+          const entry = { repo, data, at: Date.now() };
+          cache.set(`${project}|${which}`, entry);
+          setError(null);
+          setLoaded((current) => (current === undefined || current.data.page === which ? entry : current));
+        })
+        .catch((e) => setError(errorText(e)))
+        .finally(() => setLoading(false));
+    },
+    [project],
+  );
+
+  useEffect(() => {
+    lastPage.set(project, page);
+    setLoaded(cache.get(`${project}|${page}`));
+    setError(null);
+    load(page);
+    const timer = window.setInterval(() => load(page), REFRESH_MS);
+    const onFocus = () => {
+      const at = cache.get(`${project}|${page}`)?.at ?? 0;
+      if (Date.now() - at > 30_000) load(page);
+    };
+    window.addEventListener("focus", onFocus);
+    // "Updated N min ago" moves on.
+    const clock = window.setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(clock);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [project, page, load]);
+
+  const repo = loaded?.repo ?? cache.get(`${project}|pulls`)?.repo;
+  const data = loaded?.data.page === page ? loaded.data : undefined;
+  const count = (p: GitHubPage) => {
+    const d = cache.get(`${project}|${p}`)?.data;
+    if (d?.page === "pulls") return d.total;
+    if (d?.page === "issues") return d.total;
+    return undefined;
+  };
+
+  return (
+    <div className="github-view">
+      <header className="gh-head">
+        <div className="gh-title">
+          <h1>
+            <GitHubMark size={18} />
+            {repo?.name ?? baseName(project)}
+          </h1>
+          <span className="gh-sub">
+            {repo
+              ? [
+                  repo.visibility.charAt(0) + repo.visibility.slice(1).toLowerCase(),
+                  repo.default_branch,
+                  `signed in as ${repo.viewer} through gh`,
+                  loaded && `updated ${ago(loaded.at)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : error
+                ? "GitHub could not be read"
+                : "Asking GitHub…"}
+          </span>
+        </div>
+        <button className="icon-button" title="Refresh" aria-label="Refresh" onClick={() => load(page)} disabled={loading}>
+          <RefreshCw size={15} className={loading ? "spin" : undefined} />
+        </button>
+        {repo && (
+          <button className="small-button gh-open" onClick={() => browse(repo.url)}>
+            <ExternalLink size={13} />
+            Open on GitHub
+          </button>
+        )}
+      </header>
+      <nav className="gh-pages" role="tablist" aria-label="GitHub pages">
+        {PAGES.map((p) => (
+          <button
+            key={p.id}
+            role="tab"
+            aria-selected={page === p.id}
+            className={page === p.id ? "on" : ""}
+            onClick={() => setPage(p.id)}
+          >
+            {p.label}
+            {count(p.id) !== undefined && <span className="gh-count">{count(p.id)}</span>}
+          </button>
+        ))}
+      </nav>
+      <div className="gh-body">
+        {error && (
+          <div className="gh-error">
+            {error}
+            {data && <span className="gh-muted"> · showing what was read {ago(loaded!.at)}</span>}
+          </div>
+        )}
+        {!data && !error && <div className="gh-empty">Asking GitHub…</div>}
+        {data?.page === "pulls" && repo && (
+          <Pulls pulls={data.pulls} total={data.total} repo={repo} links={links} project={project} />
+        )}
+        {data?.page === "issues" && repo && <Issues issues={data.issues} total={data.total} repo={repo} links={links} project={project} />}
+        {data?.page === "roadmap" && repo && <Roadmap data={data} repo={repo} links={links} project={project} />}
+        {data?.page === "actions" && <Actions data={data} />}
+      </div>
+    </div>
+  );
+}
+
+// ---- sessions and branches ----------------------------------------------
+
+interface SessionLinks {
+  /** Sessions by the branch they work on. */
+  byBranch: Map<string, SessionInfo>;
+  /** Local branches. */
+  branches: Set<string>;
+  /** The session working on issue `n` (on a branch named `issue-<n>-…`). */
+  forIssue(n: number): SessionInfo | undefined;
+}
+
+/** The project's sessions, by branch: a pull request's branch finds its session. */
+function useSessionLinks(project: string): SessionLinks {
+  const sessions = useApp((s) => s.sessions);
+  const epoch = useApp((s) => s.epoch);
+  const [repo, setRepo] = useState<{ head: string | null; branches: string[] } | null>(null);
+  useEffect(() => {
+    let current = true;
+    repoInfo(project)
+      .then((r) => current && setRepo(r && { head: r.head, branches: r.branches }))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [project, epoch]);
+  return useMemo(() => {
+    const byBranch = new Map<string, SessionInfo>();
+    const mine = Object.values(sessions)
+      .filter((s) => projectOf(s) === project && s.status !== "exited")
+      .sort((a, b) => b.created_at_ms - a.created_at_ms);
+    for (const s of mine) {
+      // A session outside a worktree works on the main checkout's branch.
+      const branch = s.worktree?.branch ?? repo?.head;
+      if (branch && !byBranch.has(branch)) byBranch.set(branch, s);
+    }
+    return {
+      byBranch,
+      branches: new Set(repo?.branches ?? []),
+      forIssue: (n) => [...byBranch].find(([b]) => b === `issue-${n}` || b.startsWith(`issue-${n}-`))?.[1],
+    };
+  }, [sessions, project, repo]);
+}
+
+const STATUS_COLOR: Record<string, string> = {
+  working: "var(--working)",
+  waiting: "var(--waiting)",
+  idle: "var(--idle)",
+  starting: "var(--starting)",
+  exited: "var(--exited)",
+};
+
+function SessionChip({ info }: { info: SessionInfo }) {
+  return (
+    <button
+      className="gh-chip gh-session"
+      title="Show the session"
+      onClick={(e) => {
+        e.stopPropagation();
+        useApp.getState().activate(info.id);
+      }}
+    >
+      <span className="gh-dot" style={{ background: STATUS_COLOR[info.status] }} />
+      {info.name}
+    </button>
+  );
+}
+
+/** The claude profile used last, else the first one, else plain claude. */
+function claudeSpec(cwd: string): LaunchSpec {
+  const profiles = useApp.getState().profiles.filter((p) => p.agent === "claude");
+  const profile = profiles.find((p) => p.name === lastProfileName()) ?? profiles[0];
+  return profile ? profileSpec(profile, cwd) : { agent: "claude", cwd };
+}
+
+/** Starts claude in a worktree on `branch` and writes `prompt` into it, unsent. */
+async function startSession(project: string, name: string, branch: string, base: string | null, prompt: string) {
+  try {
+    const info = await launch({ ...claudeSpec(project), name, worktree: { branch, base } });
+    pasteWhenReady(info.id, prompt, () => useApp.getState().sessions[info.id]?.status);
+  } catch (e) {
+    showToast(errorText(e));
+  }
+}
+
+/** Writes `text` into a running session's prompt (unsent) and shows it. */
+function sendTo(info: SessionInfo, text: string) {
+  useApp.getState().activate(info.id);
+  pasteWhenReady(info.id, text, () => useApp.getState().sessions[info.id]?.status);
+}
+
+function slug(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .split("-")
+    .slice(0, 5)
+    .join("-");
+}
+
+// ---- pull requests --------------------------------------------------------
+
+const CHECKS: Record<GhPull["checks"], { label: (p: GhPull) => string; color: string }> = {
+  passing: { label: () => "Checks pass", color: "var(--idle)" },
+  failing: { label: (p) => `${p.failed_checks.length} check${p.failed_checks.length > 1 ? "s" : ""} failing`, color: "var(--danger)" },
+  pending: { label: () => "Checks running", color: "var(--waiting)" },
+  none: { label: () => "No checks", color: "var(--muted)" },
+};
+
+const CONCLUSION: Record<string, string> = {
+  FAILURE: "failed",
+  TIMED_OUT: "timed out",
+  STARTUP_FAILURE: "failed to start",
+  ACTION_REQUIRED: "needs an action",
+  ERROR: "error",
+};
+
+function reviewText(p: GhPull): { text: string; kind: string } {
+  if (p.review_requested) return { text: "Your review is requested", kind: "accent" };
+  if (p.review === "approved") return { text: "Approved", kind: "good" };
+  if (p.review === "changes_requested") return { text: "Changes requested", kind: "warn" };
+  if (p.review === "required") return { text: "Review required", kind: "muted" };
+  return { text: p.reviews.length ? "Commented" : "No review yet", kind: "muted" };
+}
+
+/** What a pull request's session needs to hear: failed checks, open review comments. */
+export function feedbackFor(pull: GhPull, repo: GhRepo): string {
+  const lines = [`Pull request #${pull.number} (${pull.title}) on ${repo.name} needs work: ${pull.url}`];
+  if (pull.failed_checks.length) {
+    lines.push("", "Failed checks:");
+    for (const c of pull.failed_checks) {
+      lines.push(`- ${c.name}${c.title ? `: ${c.title}` : ""}${c.url ? ` (${c.url})` : ""}`);
+    }
+    lines.push("Their logs: gh run view <run id> --log-failed (the run id is in the link).");
+  }
+  if (pull.open_threads.length) {
+    lines.push("", "Open review comments:");
+    for (const t of pull.open_threads) {
+      lines.push(`- ${t.path}${t.line ? `:${t.line}` : ""} (${t.author}): ${t.body.replace(/\s+/g, " ").trim()}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function Pulls({
+  pulls,
+  total,
+  repo,
+  links,
+  project,
+}: {
+  pulls: GhPull[];
+  total: number;
+  repo: GhRepo;
+  links: SessionLinks;
+  project: string;
+}) {
+  const [filter, setFilter] = useState<"open" | "review" | "sessions">("open");
+  const [selected, setSelected] = useState<number | null>(null);
+  const shown = pulls.filter((p) =>
+    filter === "review" ? p.review_requested : filter === "sessions" ? links.byBranch.has(p.branch) : true,
+  );
+  // The selected one, else the first that needs something.
+  const pick =
+    shown.find((p) => p.number === selected) ??
+    shown.find((p) => p.checks === "failing" || p.review === "changes_requested") ??
+    shown[0];
+  if (pulls.length === 0) {
+    return (
+      <Empty
+        title="No open pull requests"
+        text="Pull requests opened from this repository's branches show here, with their checks and reviews."
+      />
+    );
+  }
+  const filters = [
+    { id: "open" as const, label: "Open", n: total },
+    { id: "review" as const, label: "Review requested", n: pulls.filter((p) => p.review_requested).length },
+    { id: "sessions" as const, label: "From my sessions", n: pulls.filter((p) => links.byBranch.has(p.branch)).length },
+  ];
+  return (
+    <div className="gh-split">
+      <div className="gh-list">
+        <Filters items={filters} value={filter} onChange={setFilter} />
+        {shown.map((p) => {
+          const session = links.byBranch.get(p.branch);
+          const review = reviewText(p);
+          return (
+            <div
+              key={p.number}
+              className={`gh-row clickable${pick === p ? " selected" : ""}`}
+              onClick={() => setSelected(p.number)}
+              onDoubleClick={() => browse(p.url)}
+            >
+              <GitPullRequest size={16} className={p.draft ? "gh-icon muted" : "gh-icon open"} />
+              <span className="gh-row-main">
+                <button className="gh-row-title link" aria-pressed={pick === p} onClick={() => setSelected(p.number)}>
+                  {p.title} <span className="gh-muted">#{p.number}</span>
+                </button>
+                <span className="gh-row-meta">
+                  <code>{p.branch}</code>
+                  <span>
+                    {p.draft ? "Draft · " : ""}
+                    {p.author} · updated {ago(Date.parse(p.updated_at))}
+                  </span>
+                </span>
+                <span className="gh-chips">
+                  <span className="gh-chip">
+                    <span className="gh-dot" style={{ background: CHECKS[p.checks].color }} />
+                    {CHECKS[p.checks].label(p)}
+                  </span>
+                  <span className={`gh-chip ${review.kind}`}>{review.text}</span>
+                  {session && <SessionChip info={session} />}
+                </span>
+              </span>
+              <span className="gh-comments" title="Comments">
+                <MessageSquare size={13} />
+                {p.comments}
+              </span>
+            </div>
+          );
+        })}
+        {shown.length === 0 && <div className="gh-empty small">None here.</div>}
+        {total > pulls.length && (
+          <button className="gh-more" onClick={() => browse(`${repo.url}/pulls`)}>
+            {total - pulls.length} more on GitHub
+          </button>
+        )}
+      </div>
+      {pick && <PullDetail key={pick.number} pull={pick} repo={repo} links={links} project={project} />}
+    </div>
+  );
+}
+
+function PullDetail({ pull, repo, links, project }: { pull: GhPull; repo: GhRepo; links: SessionLinks; project: string }) {
+  const session = links.byBranch.get(pull.branch);
+  const feedback = pull.failed_checks.length > 0 || pull.open_threads.length > 0;
+  const canStart = !session && links.branches.has(pull.branch);
+  return (
+    <section className="gh-detail" aria-label={`Pull request #${pull.number}`}>
+      <div className="gh-detail-head">
+        <span className="gh-kicker">Pull request #{pull.number}</span>
+        <h2>{pull.title}</h2>
+        <span className="gh-muted">
+          <code>{pull.branch}</code> into <code>{pull.base}</code> · +{pull.additions} −{pull.deletions} in {pull.changed_files}{" "}
+          file{pull.changed_files === 1 ? "" : "s"}
+        </span>
+      </div>
+      <div className="gh-detail-part">
+        <h3>Checks</h3>
+        {pull.failed_checks.map((c) => (
+          <button key={c.name + c.url} className="gh-check failed" onClick={() => c.url && browse(c.url)}>
+            <CircleX size={15} />
+            <span>
+              <strong>{c.name}</strong> · {CONCLUSION[c.conclusion] ?? c.conclusion.toLowerCase().replace(/_/g, " ")}
+              {c.title && <span className="gh-muted"> · {c.title}</span>}
+            </span>
+          </button>
+        ))}
+        {pull.pending_checks > 0 && (
+          <div className="gh-check">
+            <LoaderCircle size={15} className="spin" />
+            {pull.pending_checks} running
+          </div>
+        )}
+        {pull.passed_checks > 0 && (
+          <div className="gh-check passed">
+            <CircleCheck size={15} />
+            {pull.passed_checks} passed
+          </div>
+        )}
+        {pull.checks === "none" && <div className="gh-muted">No checks ran on its last commit.</div>}
+      </div>
+      <div className="gh-detail-part">
+        <h3>Review{pull.reviews.length > 0 && ` · ${reviewText(pull).text.toLowerCase()}`}</h3>
+        {pull.reviews.length === 0 && <div className="gh-muted">{reviewText(pull).text}.</div>}
+        {pull.reviews.length > 0 && (
+          <div className="gh-muted">
+            {pull.reviews.map((r) => `${r.login}: ${r.state.toLowerCase().replace("_", " ")}`).join(" · ")}
+          </div>
+        )}
+        {pull.open_threads.slice(0, 3).map((t, i) => (
+          <div key={i} className="gh-thread">
+            <span className="gh-muted">
+              {t.author} on <code>{t.path}{t.line ? `:${t.line}` : ""}</code>
+            </span>
+            <span className="gh-thread-body">{t.body}</span>
+          </div>
+        ))}
+        {pull.open_threads.length > 3 && <div className="gh-muted">and {pull.open_threads.length - 3} more open comments</div>}
+      </div>
+      <div className="gh-actions">
+        {session && feedback && (
+          <>
+            <button className="primary" onClick={() => sendTo(session, feedbackFor(pull, repo))}>
+              Send the failures and comments to “{session.name}”
+            </button>
+            <span className="gh-hint">Writes them into the session’s prompt, for you to send.</span>
+          </>
+        )}
+        {canStart && (
+          <button
+            className="primary"
+            onClick={() =>
+              startSession(
+                project,
+                `#${pull.number} ${pull.title}`.slice(0, 40),
+                pull.branch,
+                null,
+                feedback ? feedbackFor(pull, repo) : `Continue pull request #${pull.number} (${pull.title}): ${pull.url}`,
+              )
+            }
+          >
+            <Play size={13} />
+            Start a session on {pull.branch}
+          </button>
+        )}
+        <div className="gh-actions-row">
+          {session && (
+            <button className="small-button" onClick={() => useApp.getState().activate(session.id)}>
+              Show the session
+            </button>
+          )}
+          <button className="small-button" onClick={() => browse(`${pull.url}/files`)}>
+            View the changes
+          </button>
+          <button className="small-button" onClick={() => browse(pull.url)}>
+            Open on GitHub
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---- issues ---------------------------------------------------------------
+
+/** The prompt a session started from an issue gets. */
+function issuePrompt(issue: GhIssue, repo: GhRepo): string {
+  const body = issue.body.trim();
+  return `Work on issue #${issue.number} of ${repo.name}: ${issue.title}\n${issue.url}${body ? `\n\n${body}` : ""}`;
+}
+
+function startFromIssue(project: string, issue: GhIssue, repo: GhRepo) {
+  const branch = `issue-${issue.number}-${slug(issue.title)}`.replace(/-$/, "");
+  void startSession(project, `#${issue.number} ${issue.title}`.slice(0, 40), branch, repo.default_branch, issuePrompt(issue, repo));
+}
+
+/** A label's own color, readable on the dark background. */
+function labelStyle(color: string) {
+  const hex = /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : "#8a91a3";
+  return { background: `color-mix(in srgb, ${hex} 18%, transparent)`, color: `color-mix(in srgb, ${hex} 60%, var(--text))` };
+}
+
+function Issues({
+  issues,
+  total,
+  repo,
+  links,
+  project,
+}: {
+  issues: GhIssue[];
+  total: number;
+  repo: GhRepo;
+  links: SessionLinks;
+  project: string;
+}) {
+  const [filter, setFilter] = useState<string>("open");
+  if (issues.length === 0) {
+    return <Empty title="No open issues" text="Issues show here, and a session can start from one in a click." />;
+  }
+  // The most used labels as filters.
+  const used = new Map<string, number>();
+  for (const i of issues) for (const l of i.labels) used.set(l.name, (used.get(l.name) ?? 0) + 1);
+  const labels = [...used].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const shown = issues.filter((i) =>
+    filter === "open" ? true : filter === "mine" ? i.assignees.includes(repo.viewer) : i.labels.some((l) => l.name === filter),
+  );
+  const filters = [
+    { id: "open", label: "Open", n: total },
+    { id: "mine", label: "Assigned to me", n: issues.filter((i) => i.assignees.includes(repo.viewer)).length },
+    ...labels.map(([name, n]) => ({ id: name, label: name, n })),
+  ];
+  return (
+    <div className="gh-list wide">
+      <Filters items={filters} value={filter} onChange={setFilter}>
+        <span className="gh-hint">Start a session: a new worktree and branch, claude given the issue.</span>
+      </Filters>
+      {shown.map((issue) => {
+        const session = links.forIssue(issue.number);
+        return (
+          <div key={issue.number} className="gh-row" onDoubleClick={() => browse(issue.url)}>
+            <CircleDot size={16} className="gh-icon open" />
+            <span className="gh-row-main">
+              <button className="gh-row-title link" onClick={() => browse(issue.url)} title="Open on GitHub">
+                {issue.title} <span className="gh-muted">#{issue.number}</span>
+              </button>
+              <span className="gh-row-meta">
+                {issue.labels.map((l) => (
+                  <span key={l.name} className="gh-label" style={labelStyle(l.color)}>
+                    {l.name}
+                  </span>
+                ))}
+                <span>
+                  {[
+                    issue.milestone,
+                    `opened ${ago(Date.parse(issue.created_at))} by ${issue.author}`,
+                    issue.assignees.length > 0 && `assigned to ${issue.assignees.join(", ")}`,
+                    issue.comments > 0 && `${issue.comments} comment${issue.comments > 1 ? "s" : ""}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </span>
+            </span>
+            {session ? (
+              <SessionChip info={session} />
+            ) : (
+              <button className="gh-start" onClick={() => startFromIssue(project, issue, repo)}>
+                <Play size={12} />
+                Start a session
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {shown.length === 0 && <div className="gh-empty small">None here.</div>}
+      {total > issues.length && (
+        <button className="gh-more" onClick={() => browse(`${repo.url}/issues`)}>
+          {total - issues.length} more on GitHub
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- roadmap --------------------------------------------------------------
+
+const COLUMN_COLOR: Record<string, string> = {
+  GRAY: "var(--muted)",
+  BLUE: "var(--accent)",
+  GREEN: "var(--idle)",
+  YELLOW: "var(--waiting)",
+  ORANGE: "var(--waiting)",
+  RED: "var(--danger)",
+  PINK: "var(--danger)",
+  PURPLE: "#bb9af7",
+};
+
+function Roadmap({
+  data,
+  repo,
+  links,
+  project,
+}: {
+  data: Extract<GhPageData, { page: "roadmap" }>;
+  repo: GhRepo;
+  links: SessionLinks;
+  project: string;
+}) {
+  const [which, setWhich] = useState(0);
+  const board = data.projects[Math.min(which, data.projects.length - 1)];
+  // Pull requests read on their page give their branch, so their session.
+  const pulls = cache.get(`${project}|pulls`)?.data;
+  const pullBranch = new Map(pulls?.page === "pulls" ? pulls.pulls.map((p) => [p.number, p.branch]) : []);
+  const sessionOf = (kind: string, n: number | null) => {
+    if (n === null) return undefined;
+    if (kind === "issue") return links.forIssue(n);
+    const branch = pullBranch.get(n);
+    return branch ? links.byBranch.get(branch) : undefined;
+  };
+  if (data.milestones.length === 0 && data.projects.length === 0) {
+    return (
+      <>
+        <Empty
+          title="No roadmap yet"
+          text="Milestones and GitHub projects linked to this repository show here: progress per milestone, and the project's board by status."
+        >
+          <div className="gh-empty-actions">
+            <button className="small-button" onClick={() => browse(`${repo.url}/milestones/new`)}>
+              New milestone
+            </button>
+            <button className="small-button" onClick={() => browse(`${repo.url}/projects`)}>
+              GitHub projects
+            </button>
+          </div>
+        </Empty>
+        {data.projects_error && <div className="gh-error">{data.projects_error}</div>}
+      </>
+    );
+  }
+  return (
+    <div className="gh-roadmap">
+      {data.milestones.length > 0 && (
+        <div className="gh-milestones">
+          {data.milestones.map((m) => {
+            const all = m.open + m.closed;
+            return (
+              <button key={m.url} className="gh-milestone" onClick={() => browse(m.url)}>
+                <span className="gh-milestone-head">
+                  <strong>{m.title}</strong>
+                  <span className="gh-muted">
+                    {m.due_on
+                      ? `due ${new Date(m.due_on).toLocaleDateString(undefined, { day: "numeric", month: "long" })}`
+                      : "no due date"}
+                  </span>
+                </span>
+                <span className="gh-bar">
+                  <span style={{ width: `${all ? (100 * m.closed) / all : 0}%` }} />
+                </span>
+                <span className="gh-muted">
+                  {m.closed} of {all} closed
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {data.projects_error && <div className="gh-error">{data.projects_error}</div>}
+      {board && (
+        <>
+          <div className="gh-board-head">
+            <h2>{board.title}</h2>
+            {data.projects.length > 1 &&
+              data.projects.map((p, i) => (
+                <button key={p.url} className={`gh-chip filter${p === board ? " on" : ""}`} onClick={() => setWhich(i)}>
+                  {p.title}
+                </button>
+              ))}
+            <button className="small-button" onClick={() => browse(board.url)}>
+              <ExternalLink size={13} />
+              Open the board
+            </button>
+          </div>
+          <div className="gh-columns">
+            {board.columns.map((c) => (
+              <div key={c.name} className="gh-column">
+                <div className="gh-column-head">
+                  <span className="gh-dot" style={{ background: COLUMN_COLOR[c.color ?? "GRAY"] ?? "var(--muted)" }} />
+                  <strong>{c.name}</strong>
+                  <span className="gh-muted">{c.items.length}</span>
+                </div>
+                {c.items.slice(0, 30).map((item, i) => {
+                  const session = sessionOf(item.kind, item.number);
+                  return (
+                    <div
+                      key={i}
+                      className={`gh-card${item.url ? " link" : ""}`}
+                      onClick={() => item.url && browse(item.url)}
+                    >
+                      <span className="gh-muted">
+                        {item.kind === "draft" ? "Draft" : `${item.kind === "pull" ? "PR " : ""}#${item.number}`}
+                        {item.state && item.state !== "OPEN" && ` · ${item.state.toLowerCase()}`}
+                      </span>
+                      <span>{item.title}</span>
+                      {session && <SessionChip info={session} />}
+                    </div>
+                  );
+                })}
+                {c.items.length > 30 && <span className="gh-muted">and {c.items.length - 30} more</span>}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---- actions & releases ---------------------------------------------------
+
+function runState(status: string, conclusion: string | null): { icon: ReactNode; kind: string; word: string } {
+  if (status !== "completed") return { icon: <LoaderCircle size={15} className="spin" />, kind: "pending", word: "running" };
+  if (conclusion === "success") return { icon: <CircleCheck size={15} />, kind: "passed", word: "" };
+  if (conclusion === "failure" || conclusion === "timed_out" || conclusion === "startup_failure")
+    return { icon: <CircleX size={15} />, kind: "failed", word: "failed" };
+  return { icon: <CircleDot size={15} />, kind: "muted", word: (conclusion ?? status).replace("_", " ") };
+}
+
+function Actions({ data }: { data: Extract<GhPageData, { page: "actions" }> }) {
+  const unpushed = data.unreleased?.commits.filter((c) => c.unpushed).length ?? 0;
+  return (
+    <div className="gh-split">
+      <section className="gh-list" aria-label="Workflow runs">
+        <h2>Workflow runs</h2>
+        {data.runs.length === 0 && <div className="gh-empty small">No workflow has run yet.</div>}
+        {data.runs.map((r) => {
+          const state = runState(r.status, r.conclusion);
+          return (
+            <button key={r.id} className="gh-row compact" onClick={() => browse(r.url)}>
+              <span className={`gh-run ${state.kind}`}>{state.icon}</span>
+              <span className="gh-row-main">
+                <span className="gh-row-title one-line">{r.title || r.workflow}</span>
+                <span className="gh-row-meta">
+                  {[r.workflow, r.branch, r.duration_secs !== null && duration(r.duration_secs * 1000), state.word]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </span>
+              <span className="gh-muted gh-when">{ago(Date.parse(r.started_at))}</span>
+            </button>
+          );
+        })}
+      </section>
+      <section className="gh-list gh-side" aria-label="Releases">
+        <h2>Releases</h2>
+        {data.unreleased && data.unreleased.commits.length > 0 && (
+          <div className="gh-unreleased">
+            <strong>
+              Since {data.unreleased.tag} · {data.unreleased.commits.length}
+              {data.unreleased.more ? "+" : ""} commit{data.unreleased.commits.length > 1 ? "s" : ""} on{" "}
+              {data.unreleased.branch}
+              {unpushed > 0 && `, ${unpushed} not pushed yet`}
+            </strong>
+            {data.unreleased.commits.slice(0, 8).map((c) => (
+              <code key={c.hash} className={c.unpushed ? "unpushed" : undefined} title={c.unpushed ? "Not pushed yet" : undefined}>
+                {c.hash} {c.subject}
+              </code>
+            ))}
+          </div>
+        )}
+        {data.releases.length === 0 && <div className="gh-empty small">No release yet.</div>}
+        {data.releases.map((r) => (
+          <button key={r.tag} className="gh-row compact" onClick={() => browse(r.url)}>
+            <Tag size={15} className="gh-icon muted" />
+            <span className="gh-row-main">
+              <span className="gh-row-title one-line">{r.name}</span>
+            </span>
+            {r.latest && <span className="gh-chip good">Latest</span>}
+            {r.draft && <span className="gh-chip muted">Draft</span>}
+            {r.prerelease && <span className="gh-chip warn">Pre-release</span>}
+            <span className="gh-muted gh-when">{r.published_at ? ago(Date.parse(r.published_at)) : ""}</span>
+          </button>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+// ---- shared ---------------------------------------------------------------
+
+function Filters<T extends string>({
+  items,
+  value,
+  onChange,
+  children,
+}: {
+  items: { id: T; label: string; n: number }[];
+  value: T;
+  onChange: (v: T) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="gh-filters">
+      {items.map((f) => (
+        <button key={f.id} className={`gh-chip filter${value === f.id ? " on" : ""}`} onClick={() => onChange(f.id)}>
+          {f.label} {f.n}
+        </button>
+      ))}
+      {children}
+    </div>
+  );
+}
+
+function Empty({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="gh-empty">
+      <strong>{title}</strong>
+      <span>{text}</span>
+      {children}
+    </div>
+  );
+}

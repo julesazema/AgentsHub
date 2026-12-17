@@ -113,6 +113,10 @@ export interface AppState {
   filesWidth: number;
   /** Home (overview) instead of the terminals. */
   home: boolean;
+  /** Project whose GitHub view is shown instead of the terminals (unless Home is). */
+  github: string | null;
+  /** Projects with a GitHub tab in the tab bar. */
+  githubTabs: string[];
   sidebarOpen: boolean;
   /** Projects folded in the sidebar (their folders). */
   collapsedProjects: string[];
@@ -151,6 +155,16 @@ function loadPaths(key: string): string[] {
 }
 const USAGE_OPEN_KEY = "pastre.usageOpen";
 const FILES_KEY = "pastre.files";
+const GITHUB_TABS_KEY = "pastre.githubTabs";
+
+function loadGitHubTabs(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GITHUB_TABS_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((p) => typeof p === "string") : [];
+  } catch {
+    return [];
+  }
+}
 const FILES_WIDTH_KEY = "pastre.filesWidth";
 export const FILES_WIDTH = { min: 200, max: 640, initial: 300 };
 const THEME_KEY = "pastre.theme";
@@ -208,20 +222,33 @@ export function activeTab(s: Pick<AppState, "tabs" | "active">): Tab | undefined
   return s.active ? findTab(s.tabs, s.active) : undefined;
 }
 
-/** The project shown in the tab bar: the active tab's. */
-export function currentProject(s: Pick<AppState, "tabs" | "active" | "sessions">): string | null {
+type GitHubShown = Partial<Pick<AppState, "github" | "home">>;
+
+/** The project shown in the tab bar: the one of its GitHub view in view, else the active tab's. */
+export function currentProject(s: Pick<AppState, "tabs" | "active" | "sessions"> & GitHubShown): string | null {
+  if (s.github && !s.home) return s.github;
   const tab = activeTab(s);
   return tab ? tabProject(tab, s.sessions) : null;
 }
 
 /** Tabs of `project` (by default the current one), in order. */
-export function projectTabs(s: Pick<AppState, "tabs" | "active" | "sessions">, project = currentProject(s)): Tab[] {
+export function projectTabs(
+  s: Pick<AppState, "tabs" | "active" | "sessions"> & GitHubShown,
+  project = currentProject(s),
+): Tab[] {
   return project === null ? [] : s.tabs.filter((t) => tabProject(t, s.sessions) === project);
 }
 
+/** What the main area shows: Home, a GitHub view, or the terminals. */
+export function mainView(s: Pick<AppState, "home" | "github" | "tabs">): "home" | "github" | "terminals" {
+  if (s.home) return "home";
+  if (s.github) return "github";
+  return s.tabs.length === 0 ? "home" : "terminals";
+}
+
 /** Sessions on screen: the active tab's panes (only the focused one when zoomed). */
-export function visibleSessions(s: Pick<AppState, "tabs" | "active" | "home">): SessionId[] {
-  if (s.home) return [];
+export function visibleSessions(s: Pick<AppState, "tabs" | "active" | "home"> & GitHubShown): SessionId[] {
+  if (s.home || s.github) return [];
   const tab = activeTab(s);
   if (!tab) return [];
   return tab.zoomed ? [tab.focus] : leaves(tab.root);
@@ -262,6 +289,8 @@ export const useApp = create<AppState>((set, get) => ({
   filesOpen: localStorage.getItem(FILES_KEY) === "1",
   filesWidth: Math.min(FILES_WIDTH.max, Math.max(FILES_WIDTH.min, Number(localStorage.getItem(FILES_WIDTH_KEY)) || FILES_WIDTH.initial)),
   home: saved.active === null,
+  github: null,
+  githubTabs: loadGitHubTabs(),
   sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
   collapsedProjects: loadPaths(COLLAPSED_KEY),
   projectOrder: loadPaths(PROJECT_ORDER_KEY),
@@ -375,6 +404,7 @@ export const useApp = create<AppState>((set, get) => ({
         active: id,
         tabs: id ? setFocus(s.tabs, id) : s.tabs,
         home: id === null ? s.home : false,
+        github: id === null ? s.github : null,
         lastInProject: id && project ? { ...s.lastInProject, [project]: id } : s.lastInProject,
       };
     });
@@ -407,6 +437,7 @@ useApp.subscribe((s, prev) => {
   }
   if (s.usageOpen !== prev.usageOpen) localStorage.setItem(USAGE_OPEN_KEY, s.usageOpen ? "1" : "0");
   if (s.filesOpen !== prev.filesOpen) localStorage.setItem(FILES_KEY, s.filesOpen ? "1" : "0");
+  if (s.githubTabs !== prev.githubTabs) localStorage.setItem(GITHUB_TABS_KEY, JSON.stringify(s.githubTabs));
   if (s.filesWidth !== prev.filesWidth) localStorage.setItem(FILES_WIDTH_KEY, String(Math.round(s.filesWidth)));
   if (s.tabStyle !== prev.tabStyle) localStorage.setItem(TAB_STYLE_KEY, s.tabStyle);
   if (s.theme !== prev.theme) {

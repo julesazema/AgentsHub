@@ -148,6 +148,129 @@ export interface RecentDir {
 /** Must match PROTOCOL_VERSION in crates/protocol/src/messages.rs (checked by a Rust test). */
 export const PROTOCOL_VERSION = 5;
 
+// ---- GitHub view (crates/protocol/src/github.rs) ----
+
+export type GitHubPage = "pulls" | "issues" | "roadmap" | "actions";
+
+export interface GhRepo {
+  /** `owner/name`. */
+  name: string;
+  url: string;
+  visibility: string;
+  default_branch: string | null;
+  /** Who `gh` is signed in as. */
+  viewer: string;
+}
+
+export type GhPageData =
+  | { page: "pulls"; pulls: GhPull[]; total: number }
+  | { page: "issues"; issues: GhIssue[]; total: number }
+  | { page: "roadmap"; milestones: GhMilestone[]; projects: GhProject[]; projects_error: string | null }
+  | { page: "actions"; runs: GhRun[]; releases: GhRelease[]; unreleased: GhUnreleased | null };
+
+export interface GhPull {
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  draft: boolean;
+  branch: string;
+  base: string;
+  updated_at: string;
+  additions: number;
+  deletions: number;
+  changed_files: number;
+  comments: number;
+  checks: "passing" | "failing" | "pending" | "none";
+  failed_checks: GhCheck[];
+  pending_checks: number;
+  passed_checks: number;
+  review: "approved" | "changes_requested" | "required" | "none";
+  review_requested: boolean;
+  reviews: { login: string; state: string }[];
+  open_threads: GhThread[];
+}
+
+export interface GhCheck {
+  name: string;
+  conclusion: string;
+  url: string | null;
+  title: string | null;
+}
+
+export interface GhThread {
+  path: string;
+  line: number | null;
+  author: string;
+  body: string;
+}
+
+export interface GhIssue {
+  number: number;
+  title: string;
+  url: string;
+  body: string;
+  author: string;
+  created_at: string;
+  updated_at: string;
+  comments: number;
+  labels: { name: string; color: string }[];
+  milestone: string | null;
+  assignees: string[];
+}
+
+export interface GhMilestone {
+  title: string;
+  url: string;
+  due_on: string | null;
+  open: number;
+  closed: number;
+}
+
+export interface GhProject {
+  title: string;
+  url: string;
+  columns: { name: string; color: string | null; items: GhItem[] }[];
+}
+
+export interface GhItem {
+  kind: "issue" | "pull" | "draft";
+  number: number | null;
+  title: string;
+  url: string | null;
+  state: string | null;
+}
+
+export interface GhRun {
+  id: number;
+  workflow: string;
+  title: string;
+  branch: string | null;
+  event: string;
+  status: string;
+  conclusion: string | null;
+  url: string;
+  started_at: string;
+  duration_secs: number | null;
+}
+
+export interface GhRelease {
+  name: string;
+  tag: string;
+  url: string;
+  latest: boolean;
+  draft: boolean;
+  prerelease: boolean;
+  published_at: string | null;
+}
+
+export interface GhUnreleased {
+  tag: string;
+  branch: string;
+  commits: { hash: string; subject: string; unpushed: boolean }[];
+  more: boolean;
+}
+
 /** A folder the agent keeps for a session besides its own (claude's scratchpad…). */
 export interface SessionFolder {
   label: string;
@@ -229,6 +352,7 @@ export type Request =
   | { method: "remote"; params: RemoteAction }
   | { method: "update"; params: UpdateAction }
   | { method: "session_folders"; params: { session: SessionId } }
+  | { method: "github"; params: { path: string; page: GitHubPage } }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
   | { method: "upload"; params: { name: string; data: string } }
@@ -292,6 +416,7 @@ export type Reply =
   | { kind: "ok" }
   | { kind: "update"; state: UpdateState }
   | { kind: "folders"; folders: SessionFolder[] }
+  | { kind: "github"; repo: GhRepo; data: GhPageData }
   | { kind: "sessions"; sessions: SessionInfo[] }
   | { kind: "session"; session: SessionInfo }
   | { kind: "profiles"; profiles: Profile[] }

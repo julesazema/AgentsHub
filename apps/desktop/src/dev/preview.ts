@@ -230,6 +230,100 @@ const gitChanges = [
   { path: `${SHOP}/package.json`, status: "M " },
 ];
 
+// The GitHub view of shop-api (&github=pulls|issues|roadmap|actions opens it).
+const ghRepo = { name: "alex/shop-api", url: "https://github.com/alex/shop-api", visibility: "PRIVATE", default_branch: "main", viewer: "alex" };
+const ghAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+const ghPull = (o: Record<string, unknown>) => ({
+  url: "https://github.com/alex/shop-api/pull/1", author: "alex", draft: false, base: "main", updated_at: ghAgo(12),
+  additions: 120, deletions: 30, changed_files: 4, comments: 0, checks: "passing", failed_checks: [], pending_checks: 0,
+  passed_checks: 3, review: "none", review_requested: false, reviews: [], open_threads: [], ...o,
+});
+const ghPages: Record<string, unknown> = {
+  pulls: {
+    page: "pulls",
+    total: 4,
+    pulls: [
+      ghPull({
+        number: 23, title: "Auth: refresh tokens before they expire", branch: "fix-auth", updated_at: ghAgo(12), comments: 5,
+        additions: 312, deletions: 41, changed_files: 6, checks: "failing", passed_checks: 2, review: "changes_requested",
+        failed_checks: [{ name: "test", conclusion: "FAILURE", url: "https://github.com/alex/shop-api/actions/runs/1/job/2", title: "1 test failed: auth::refresh_wraps" }],
+        reviews: [{ login: "sam", state: "CHANGES_REQUESTED" }],
+        open_threads: [
+          { path: "src/auth/refresh.ts", line: 212, author: "sam", body: "This retries forever when the refresh token itself has expired. Give up after one try?" },
+          { path: "src/auth/session.ts", line: 40, author: "sam", body: "Could this read the expiry from the token instead of a second request?" },
+        ],
+      }),
+      ghPull({ number: 24, title: "Orders: paginate the list endpoint", branch: "orders-v2", updated_at: ghAgo(70), comments: 2, review: "approved", reviews: [{ login: "sam", state: "APPROVED" }] }),
+      ghPull({ number: 21, title: "Move the database client to a pool", branch: "db-pool", draft: true, updated_at: ghAgo(190), checks: "pending", pending_checks: 2, passed_checks: 1 }),
+      ghPull({ number: 19, title: "Docs: the API's error codes", branch: "docs-errors", author: "sam", updated_at: ghAgo(1500), comments: 1, review_requested: true, review: "required" }),
+    ],
+  },
+  issues: {
+    page: "issues",
+    total: 5,
+    issues: [
+      { number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", body: "GET /orders takes 30 s and times out.", author: "sam", created_at: ghAgo(2900), updated_at: ghAgo(60), comments: 3, labels: [{ name: "bug", color: "d73a4a" }, { name: "orders", color: "1d76db" }], milestone: "1.4", assignees: ["alex"] },
+      { number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", body: "", author: "alex", created_at: ghAgo(5800), updated_at: ghAgo(300), comments: 0, labels: [{ name: "security", color: "e99695" }], milestone: "1.4", assignees: [] },
+      { number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", body: "", author: "alex", created_at: ghAgo(10000), updated_at: ghAgo(900), comments: 1, labels: [{ name: "feature", color: "a2eeef" }], milestone: null, assignees: [] },
+      { number: 17, title: "Webhooks for order status changes", url: "https://github.com/alex/shop-api/issues/17", body: "", author: "sam", created_at: ghAgo(12000), updated_at: ghAgo(2000), comments: 6, labels: [{ name: "feature", color: "a2eeef" }], milestone: "Later", assignees: [] },
+      { number: 15, title: "README: how to run the tests locally", url: "https://github.com/alex/shop-api/issues/15", body: "", author: "sam", created_at: ghAgo(20000), updated_at: ghAgo(5000), comments: 0, labels: [{ name: "docs", color: "0075ca" }], milestone: null, assignees: [] },
+    ],
+  },
+  roadmap: {
+    page: "roadmap",
+    milestones: [
+      { title: "1.4", url: "https://github.com/alex/shop-api/milestone/3", due_on: "2027-01-15T00:00:00Z", open: 5, closed: 4 },
+      { title: "Later", url: "https://github.com/alex/shop-api/milestone/4", due_on: null, open: 5, closed: 0 },
+    ],
+    projects: [
+      {
+        title: "shop-api roadmap",
+        url: "https://github.com/users/alex/projects/1",
+        columns: [
+          { name: "Todo", color: "GRAY", items: [
+            { kind: "issue", number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", state: "OPEN" },
+            { kind: "issue", number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", state: "OPEN" },
+            { kind: "draft", number: null, title: "Look at a CDN for product pictures", url: null, state: null },
+          ] },
+          { name: "In progress", color: "BLUE", items: [
+            { kind: "issue", number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", state: "OPEN" },
+          ] },
+          { name: "In review", color: "YELLOW", items: [
+            { kind: "pull", number: 23, title: "Auth: refresh tokens before they expire", url: "https://github.com/alex/shop-api/pull/23", state: "OPEN" },
+            { kind: "pull", number: 24, title: "Orders: paginate the list endpoint", url: "https://github.com/alex/shop-api/pull/24", state: "OPEN" },
+          ] },
+          { name: "Done", color: "PURPLE", items: [
+            { kind: "issue", number: 12, title: "Health check endpoint", url: "https://github.com/alex/shop-api/issues/12", state: "CLOSED" },
+          ] },
+        ],
+      },
+    ],
+    projects_error: null,
+  },
+  actions: {
+    page: "actions",
+    runs: [
+      { id: 5, workflow: "CI", title: "Auth: refresh tokens before they expire", branch: "fix-auth", event: "pull_request", status: "completed", conclusion: "failure", url: "https://github.com/alex/shop-api/actions/runs/5", started_at: ghAgo(14), duration_secs: 192 },
+      { id: 4, workflow: "CI", title: "Move the database client to a pool", branch: "db-pool", event: "pull_request", status: "in_progress", conclusion: null, url: "https://github.com/alex/shop-api/actions/runs/4", started_at: ghAgo(3), duration_secs: null },
+      { id: 3, workflow: "CI", title: "Orders: paginate the list endpoint", branch: "orders-v2", event: "pull_request", status: "completed", conclusion: "success", url: "https://github.com/alex/shop-api/actions/runs/3", started_at: ghAgo(72), duration_secs: 251 },
+      { id: 2, workflow: "Deploy", title: "Release 1.3.0", branch: "v1.3.0", event: "push", status: "completed", conclusion: "success", url: "https://github.com/alex/shop-api/actions/runs/2", started_at: ghAgo(2000), duration_secs: 405 },
+    ],
+    releases: [
+      { name: "1.3.0", tag: "v1.3.0", url: "https://github.com/alex/shop-api/releases/tag/v1.3.0", latest: true, draft: false, prerelease: false, published_at: ghAgo(1990) },
+      { name: "1.2.1", tag: "v1.2.1", url: "https://github.com/alex/shop-api/releases/tag/v1.2.1", latest: false, draft: false, prerelease: false, published_at: ghAgo(15000) },
+    ],
+    unreleased: {
+      tag: "v1.3.0",
+      branch: "main",
+      more: false,
+      commits: [
+        { hash: "9c1e2f0", subject: "Orders: an index on created_at", unpushed: true },
+        { hash: "41aa7d3", subject: "Health check reports the database", unpushed: false },
+      ],
+    },
+  },
+};
+
 function reply(request: { method: string; params?: Record<string, unknown> }): unknown {
   switch (request.method) {
     case "usage": {
@@ -283,7 +377,22 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       const path = String(request.params?.path ?? "");
       if (!path.includes("shop-api")) return { kind: "repo", repo: null };
       const root = `${HOME}/code/shop-api`;
-      return { kind: "repo", repo: { root, toplevel: root, head: "main", branches: ["main", "fix-auth", "orders-v2"] } };
+      return {
+        kind: "repo",
+        repo: {
+          root,
+          toplevel: root,
+          head: "main",
+          branches: ["main", "fix-auth", "orders-v2"],
+          web_url: "https://github.com/alex/shop-api",
+        },
+      };
+    }
+    case "github": {
+      const page = request.params!.page as string;
+      // &gh=error: gh signed out.
+      if (params.get("gh") === "error") throw new Error("gh is not signed in to GitHub: run gh auth login in a terminal");
+      return { kind: "github", repo: ghRepo, data: ghPages[page] };
     }
     case "shell":
       return { kind: "shell", chosen: null, login: "/bin/bash", available: ["/bin/bash", "/usr/bin/zsh", "/usr/bin/fish"] };
@@ -451,6 +560,19 @@ await import("../main");
 if (params.get("open")) {
   const { useApp } = await import("../store");
   setTimeout(() => useApp.getState().activate(sessions[Number(params.get("open"))].id), 300);
+}
+
+if (params.get("github")) {
+  const [{ useApp }, { openGitHub }] = await Promise.all([import("../store"), import("../actions")]);
+  setTimeout(() => {
+    useApp.getState().activate(sessions[0].id);
+    openGitHub(SHOP);
+    const label = { pulls: "Pull requests", issues: "Issues", roadmap: "Roadmap", actions: "Actions" }[params.get("github")!];
+    setTimeout(() => {
+      const tab = [...document.querySelectorAll<HTMLButtonElement>(".gh-pages button")].find((b) => label && b.textContent?.startsWith(label));
+      tab?.click();
+    }, 300);
+  }, 300);
 }
 
 // &sheet=1: the update dialog as the phone shows it, over the desktop layout.

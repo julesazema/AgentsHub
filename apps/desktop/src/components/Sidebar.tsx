@@ -13,14 +13,15 @@ import {
   Smartphone,
   Settings,
 } from "lucide-react";
-import { closeSession, openContextMenu, openPort, portItems, revealFolder, selectProject, showToast, startRename } from "../actions";
+import { closeSession, openContextMenu, openGitHub, openPort, portItems, revealFolder, selectProject, showToast, startRename } from "../actions";
 import { openUrl, recentDirs, repoInfo } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, stateLine } from "../sessionText";
 import { IS_DESKTOP, setLayout } from "../platform";
 import { moveProject } from "../projectOrder";
-import { currentProject, useApp } from "../store";
+import { currentProject, mainView, useApp } from "../store";
+import { GitHubMark } from "./GitHubMark";
 import { StatusDot } from "./StatusDot";
 import { RenameInput } from "./TabBar";
 import { UsagePanel } from "./UsagePanel";
@@ -363,7 +364,8 @@ function SessionRow({ info }: { info: SessionInfo }) {
   );
 }
 
-/** Opens the project's remote (GitHub, GitLab…) in the browser; absent without one. */
+/** On GitHub: opens the project's GitHub view (Ctrl+click: the repository in the browser).
+ *  Elsewhere (GitLab…): opens the remote's page in the browser. Absent without a remote. */
 function RepoPageButton({ path }: { path: string }) {
   const epoch = useApp((s) => s.epoch);
   const [url, setUrl] = useState<string | null>(null);
@@ -377,17 +379,35 @@ function RepoPageButton({ path }: { path: string }) {
       current = false;
     };
   }, [path, epoch]);
+  const shown = useApp((s) => s.github === path && mainView(s) === "github");
   if (!url) return null;
+  const browse = () => openUrl(url).catch((err) => showToast(String(err).replace(/^Error: /, "")));
+  if (!/^https:\/\/github\.com\//.test(url)) {
+    return (
+      <button
+        className="icon-button small"
+        title={`Open ${url.replace(/^https?:\/\//, "")} in the browser`}
+        onClick={(e) => {
+          e.stopPropagation();
+          void browse();
+        }}
+      >
+        <ExternalLink size={13} />
+      </button>
+    );
+  }
   return (
     <button
-      className="icon-button small"
-      title={`Open ${url.replace(/^https?:\/\//, "")} in the browser`}
+      className={`icon-button small github-button${shown ? " on" : ""}`}
+      title={`GitHub: ${url.replace(/^https:\/\/github\.com\//, "")}\nCtrl+click: open it in the browser`}
+      aria-label="GitHub"
       onClick={(e) => {
         e.stopPropagation();
-        openUrl(url).catch((err) => showToast(String(err).replace(/^Error: /, "")));
+        if (e.ctrlKey || e.metaKey) void browse();
+        else openGitHub(path);
       }}
     >
-      <ExternalLink size={13} />
+      <GitHubMark size={13} />
     </button>
   );
 }

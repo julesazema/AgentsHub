@@ -63,7 +63,27 @@ export function toggleFiles() {
 /** Opens Home, or goes back to the session that was in view. */
 export function toggleHome() {
   const s = useApp.getState();
-  if (s.home && s.active && s.sessions[s.active]) s.activate(s.active);
+  if (s.home && s.github) useApp.setState({ home: false });
+  else if (s.home && s.active && s.sessions[s.active]) s.activate(s.active);
+  else useApp.setState({ home: true });
+}
+
+/** Shows a project's GitHub view, giving it a tab in its tab bar. */
+export function openGitHub(project: string) {
+  useApp.setState((s) => ({
+    github: project,
+    home: false,
+    githubTabs: s.githubTabs.includes(project) ? s.githubTabs : [...s.githubTabs, project],
+  }));
+}
+
+/** Closes a project's GitHub tab; back to its sessions when it was in view. */
+export function closeGitHub(project: string) {
+  const s = useApp.getState();
+  useApp.setState({ githubTabs: s.githubTabs.filter((p) => p !== project) });
+  if (s.github !== project) return;
+  useApp.setState({ github: null });
+  if (projectTabs(s, project).length > 0) selectProject(project);
   else useApp.setState({ home: true });
 }
 

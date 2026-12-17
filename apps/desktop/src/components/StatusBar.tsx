@@ -4,7 +4,7 @@ import { restartDaemon } from "../daemon";
 import { duration, tildePath, useNow } from "../format";
 import { AGENT_LABEL, type SessionInfo, type UpdatePhase } from "../protocol";
 import { stateLine } from "../sessionText";
-import { useApp } from "../store";
+import { mainView, useApp } from "../store";
 import { IS_DESKTOP, setLayout } from "../platform";
 import { offerUpdate } from "../updates";
 
@@ -45,7 +45,7 @@ export function StatusBar() {
   const info = useApp((s) => (s.active ? s.sessions[s.active] : undefined));
   const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
   const working = useApp((s) => Object.values(s.sessions).filter((x) => x.status === "working").length);
-  const home = useApp((s) => s.home || s.tabs.length === 0);
+  const home = useApp((s) => mainView(s) !== "terminals");
 
   if (connection === "outdated") {
     return (

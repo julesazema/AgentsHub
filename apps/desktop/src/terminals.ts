@@ -16,6 +16,26 @@ export function pasteInto(id: SessionId, text: string) {
   t.focus();
 }
 
+/**
+ * Types `text` into a session's prompt once its agent is up and its terminal is on
+ * screen (a session just started, or one in another tab): not sent, for the user to
+ * read and send. Gives up after a minute.
+ */
+export function pasteWhenReady(id: SessionId, text: string, status: () => string | undefined) {
+  const until = Date.now() + 60_000;
+  const tick = () => {
+    const state = status();
+    if (state === undefined || state === "exited" || Date.now() > until) return;
+    if (state !== "starting" && terminals.has(id)) {
+      // The agent draws its prompt right after it says it is ready.
+      window.setTimeout(() => pasteInto(id, text), 400);
+      return;
+    }
+    window.setTimeout(tick, 200);
+  };
+  tick();
+}
+
 /** `path` relative to `dir` when inside it, else null. */
 export function relativeTo(dir: string, path: string): string | null {
   const base = dir.endsWith("/") ? dir : dir + "/";

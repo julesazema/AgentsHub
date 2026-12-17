@@ -1,0 +1,865 @@
+//! The GitHub view of a project: its pull requests, issues, roadmap (milestones,
+//! GitHub projects), workflow runs and releases. Asked through the user's `gh`
+//! command, which is signed in already: Pastre keeps no token of its own.
+
+use crate::worktrees;
+use anyhow::{anyhow, bail, Context, Result};
+use pastre_protocol::*;
+use serde::{de::DeserializeOwned, Deserialize};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+pub fn page(path: &Path, page: GitHubPage) -> Result<(GhRepo, GhPageData)> {
+    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
+    let url = repo.web_url.as_deref().unwrap_or_default();
+    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let vars = [("owner", owner), ("name", name)];
+    match page {
+        GitHubPage::Pulls => {
+            let data: Data<PullsRepo> = graphql(PULLS, &vars)?;
+            let viewer = data.viewer.login.clone();
+            let pulls = data.repository.pull_requests.nodes.into_iter().map(|p| p.into_pull(&viewer)).collect();
+            let total = data.repository.pull_requests.total_count;
+            Ok((data.repository.repo.into_repo(viewer), GhPageData::Pulls { pulls, total }))
+        }
+        GitHubPage::Issues => {
+            let data: Data<IssuesRepo> = graphql(ISSUES, &vars)?;
+            let issues = data.repository.issues.nodes.into_iter().map(Issue::into_issue).collect();
+            let total = data.repository.issues.total_count;
+            Ok((data.repository.repo.into_repo(data.viewer.login), GhPageData::Issues { issues, total }))
+        }
+        GitHubPage::Roadmap => {
+            let data: Data<MilestonesRepo> = graphql(MILESTONES, &vars)?;
+            let milestones = data.repository.milestones.nodes.into_iter().map(Milestone::into_milestone).collect();
+            // Projects need the `read:project` scope, which `gh auth login` does not ask for.
+            let (projects, projects_error) = match graphql::<Data<ProjectsRepo>>(PROJECTS, &vars) {
+                Ok(p) => (p.repository.projects_v2.nodes.into_iter().filter(|p| !p.closed).map(Project::into_project).collect(), None),
+                Err(e) if format!("{e:#}").contains("read:project") => (
+                    Vec::new(),
+                    Some("Pastre may not read GitHub projects yet: run gh auth refresh -s read:project in a terminal.".into()),
+                ),
+                Err(e) => (Vec::new(), Some(format!("{e:#}"))),
+            };
+            let repo = data.repository.repo.into_repo(data.viewer.login);
+            Ok((repo, GhPageData::Roadmap { milestones, projects, projects_error }))
+        }
+        GitHubPage::Actions => {
+            let runs_path = format!("repos/{owner}/{name}/actions/runs?per_page=20");
+            let runs = std::thread::spawn(move || gh::<Runs>(&["api", &runs_path]));
+            let data: Data<ReleasesRepo> = graphql(RELEASES, &vars)?;
+            let runs = runs.join().map_err(|_| anyhow!("reading the workflow runs failed"))??;
+            let releases: Vec<GhRelease> = data.repository.releases.nodes.into_iter().map(Release::into_release).collect();
+            let default = data.repository.repo.default_branch_ref.as_ref().map(|b| b.name.clone());
+            let tag = releases.iter().find(|r| r.latest).or(releases.first()).map(|r| r.tag.clone());
+            let unreleased = match (tag, default) {
+                (Some(tag), Some(branch)) => unreleased(&repo.root, &tag, &branch),
+                _ => None,
+            };
+            let runs = runs.workflow_runs.into_iter().map(Run::into_run).collect();
+            Ok((data.repository.repo.into_repo(data.viewer.login), GhPageData::Actions { runs, releases, unreleased }))
+        }
+    }
+}
+
+/// `owner` and `name` of a github.com page URL.
+fn slug(url: &str) -> Option<(&str, &str)> {
+    let rest = url.strip_prefix("https://github.com/").or_else(|| url.strip_prefix("http://github.com/"))?;
+    let (owner, name) = rest.trim_end_matches('/').split_once('/')?;
+    let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    (ok(owner) && ok(name)).then_some((owner, name))
+}
+
+/// Commits on the local `branch` since `tag` (none when the tag is not here: not fetched).
+fn unreleased(root: &Path, tag: &str, branch: &str) -> Option<GhUnreleased> {
+    const MAX: usize = 30;
+    let range = format!("{tag}..{branch}");
+    let log = worktrees::run(root, &["log", "--format=%h%x09%s", "-n", &(MAX + 1).to_string(), &range]).ok()?;
+    // Commits the remote's branch lacks (no upstream: none counted).
+    let unpushed: Vec<String> = worktrees::run(root, &["rev-list", "--abbrev-commit", &format!("{branch}@{{upstream}}..{branch}")])
+        .map(|out| out.lines().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let mut commits: Vec<GhCommit> = log
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(hash, subject)| GhCommit {
+            unpushed: unpushed.iter().any(|u| u.starts_with(hash) || hash.starts_with(u.as_str())),
+            hash: hash.into(),
+            subject: subject.into(),
+        })
+        .collect();
+    let more = commits.len() > MAX;
+    commits.truncate(MAX);
+    Some(GhUnreleased { tag: tag.into(), branch: branch.into(), commits, more })
+}
+
+// ---- gh -----------------------------------------------------------------
+
+/// The `gh` program (tests point `PASTRE_GH` at a stand-in).
+fn program() -> PathBuf {
+    std::env::var_os("PASTRE_GH").map(PathBuf::from).unwrap_or_else(|| "gh".into())
+}
+
+fn graphql<T: DeserializeOwned>(query: &str, vars: &[(&str, &str)]) -> Result<T> {
+    let mut args = vec!["api".to_string(), "graphql".into(), "-f".into(), format!("query={query}")];
+    for (k, v) in vars {
+        args.push("-F".into());
+        args.push(format!("{k}={v}"));
+    }
+    let reply: GraphQl<T> = gh(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
+    match (reply.data, reply.errors) {
+        (Some(data), None) => Ok(data),
+        (_, Some(errors)) => bail!("{}", errors.into_iter().map(|e| e.message).collect::<Vec<_>>().join("; ")),
+        (None, None) => bail!("GitHub sent nothing back"),
+    }
+}
+
+/// Runs `gh` and reads its JSON output, with a clear word when it is missing or signed out.
+fn gh<T: DeserializeOwned>(args: &[&str]) -> Result<T> {
+    let mut child = Command::new(program())
+        .args(args)
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => {
+                anyhow!("the GitHub view needs the gh command: install it (cli.github.com), then run gh auth login")
+            }
+            _ => anyhow!("running gh: {e}"),
+        })?;
+    // Read both pipes while it runs (a big reply would fill one and stall it).
+    let mut stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let out = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        stdout.read_to_end(&mut buf).map(|_| buf)
+    });
+    let err = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = stderr.read_to_string(&mut buf);
+        buf
+    });
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if start.elapsed() > TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("GitHub did not answer within {} s", TIMEOUT.as_secs());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let stdout = out.join().map_err(|_| anyhow!("reading gh's output"))?.context("reading gh's output")?;
+    let stderr = err.join().unwrap_or_default();
+    if !status.success() {
+        // GraphQL errors come back as JSON with a failing status: keep their message.
+        if let Ok(GraphQl::<serde_json::Value> { errors: Some(errors), .. }) = serde_json::from_slice(&stdout) {
+            bail!("{}", errors.into_iter().map(|e| e.message).collect::<Vec<_>>().join("; "));
+        }
+        let message = stderr.trim();
+        if message.contains("gh auth login") || message.contains("not logged") {
+            bail!("gh is not signed in to GitHub: run gh auth login in a terminal");
+        }
+        bail!("gh: {}", if message.is_empty() { "failed" } else { message });
+    }
+    serde_json::from_slice(&stdout).context("reading GitHub's answer")
+}
+
+// ---- GitHub's answers ---------------------------------------------------
+
+#[derive(Deserialize)]
+struct GraphQl<T> {
+    data: Option<T>,
+    errors: Option<Vec<GqlError>>,
+}
+
+#[derive(Deserialize)]
+struct GqlError {
+    message: String,
+}
+
+#[derive(Deserialize)]
+struct Data<R> {
+    viewer: Login,
+    repository: R,
+}
+
+#[derive(Deserialize, Clone, Default)]
+struct Login {
+    login: String,
+}
+
+/// An author: none for a deleted account.
+fn login(l: Option<Login>) -> String {
+    l.map(|l| l.login).unwrap_or_else(|| "ghost".into())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Count {
+    total_count: u32,
+}
+
+#[derive(Deserialize)]
+struct Nodes<T> {
+    nodes: Vec<T>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Page<T> {
+    total_count: u32,
+    nodes: Vec<T>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RepoFields {
+    name_with_owner: String,
+    url: String,
+    visibility: String,
+    default_branch_ref: Option<Name>,
+}
+
+#[derive(Deserialize)]
+struct Name {
+    name: String,
+}
+
+impl RepoFields {
+    fn into_repo(self, viewer: String) -> GhRepo {
+        GhRepo {
+            name: self.name_with_owner,
+            url: self.url,
+            visibility: self.visibility,
+            default_branch: self.default_branch_ref.map(|b| b.name),
+            viewer,
+        }
+    }
+}
+
+macro_rules! query {
+    ($body:literal) => {
+        concat!(
+            "query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) { ",
+            "nameWithOwner url visibility defaultBranchRef { name } ",
+            $body,
+            " } }"
+        )
+    };
+}
+
+const PULLS: &str = query!(
+    "pullRequests(states: OPEN, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes {
+      number title url isDraft headRefName baseRefName updatedAt additions deletions changedFiles
+      author { login } reviewDecision comments { totalCount }
+      reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
+      latestReviews(first: 20) { nodes { state author { login } } }
+      reviewThreads(first: 30) { nodes { isResolved path line comments(first: 1) { nodes { author { login } body } } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
+        __typename
+        ... on CheckRun { name status conclusion detailsUrl title }
+        ... on StatusContext { context state targetUrl description }
+      } } } } } }
+    } }"
+);
+
+const ISSUES: &str = query!(
+    "issues(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes {
+      number title url body createdAt updatedAt author { login } comments { totalCount }
+      labels(first: 10) { nodes { name color } } milestone { title } assignees(first: 5) { nodes { login } }
+    } }"
+);
+
+const MILESTONES: &str = query!(
+    "milestones(states: OPEN, first: 20, orderBy: {field: DUE_DATE, direction: ASC}) { nodes {
+      title url dueOn open: issues(states: OPEN) { totalCount } closed: issues(states: CLOSED) { totalCount }
+    } }"
+);
+
+const PROJECTS: &str = query!(
+    "projectsV2(first: 5, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {
+      title url closed
+      field(name: \"Status\") { ... on ProjectV2SingleSelectField { options { name color } } }
+      items(first: 100) { nodes {
+        isArchived
+        fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+        content { __typename
+          ... on Issue { number title url state }
+          ... on PullRequest { number title url state }
+          ... on DraftIssue { title }
+        }
+      } }
+    } }"
+);
+
+const RELEASES: &str = query!(
+    "releases(first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes {
+      name tagName url isLatest isDraft isPrerelease publishedAt
+    } }"
+);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PullsRepo {
+    #[serde(flatten)]
+    repo: RepoFields,
+    pull_requests: Page<Pull>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pull {
+    number: u32,
+    title: String,
+    url: String,
+    is_draft: bool,
+    head_ref_name: String,
+    base_ref_name: String,
+    updated_at: String,
+    additions: u32,
+    deletions: u32,
+    changed_files: u32,
+    author: Option<Login>,
+    review_decision: Option<String>,
+    comments: Count,
+    review_requests: Nodes<ReviewRequest>,
+    latest_reviews: Nodes<Review>,
+    review_threads: Nodes<Thread>,
+    commits: Nodes<CommitNode>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewRequest {
+    requested_reviewer: Option<Login>,
+}
+
+#[derive(Deserialize)]
+struct Review {
+    state: String,
+    author: Option<Login>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Thread {
+    is_resolved: bool,
+    path: String,
+    line: Option<u32>,
+    comments: Nodes<ThreadComment>,
+}
+
+#[derive(Deserialize)]
+struct ThreadComment {
+    author: Option<Login>,
+    body: String,
+}
+
+#[derive(Deserialize)]
+struct CommitNode {
+    commit: Commit,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Commit {
+    status_check_rollup: Option<Rollup>,
+}
+
+#[derive(Deserialize)]
+struct Rollup {
+    contexts: Nodes<CheckContext>,
+}
+
+/// A check run (GitHub Actions…) or a commit status (older CI services).
+#[derive(Deserialize)]
+#[serde(tag = "__typename")]
+enum CheckContext {
+    CheckRun {
+        name: String,
+        status: String,
+        conclusion: Option<String>,
+        #[serde(rename = "detailsUrl")]
+        details_url: Option<String>,
+        title: Option<String>,
+    },
+    StatusContext {
+        context: String,
+        state: String,
+        #[serde(rename = "targetUrl")]
+        target_url: Option<String>,
+        description: Option<String>,
+    },
+}
+
+enum Outcome {
+    Passed,
+    Failed(GhCheck),
+    Pending,
+    /// Skipped, neutral, cancelled by a newer run…: counted neither way.
+    Neither,
+}
+
+impl CheckContext {
+    fn outcome(self) -> Outcome {
+        match self {
+            CheckContext::CheckRun { name, status, conclusion, details_url, title } => {
+                if status != "COMPLETED" {
+                    return Outcome::Pending;
+                }
+                match conclusion.as_deref() {
+                    Some("SUCCESS") => Outcome::Passed,
+                    Some("FAILURE" | "TIMED_OUT" | "STARTUP_FAILURE" | "ACTION_REQUIRED") => Outcome::Failed(GhCheck {
+                        name,
+                        conclusion: conclusion.unwrap_or_default(),
+                        url: details_url,
+                        title,
+                    }),
+                    _ => Outcome::Neither,
+                }
+            }
+            CheckContext::StatusContext { context, state, target_url, description } => match state.as_str() {
+                "SUCCESS" => Outcome::Passed,
+                "PENDING" | "EXPECTED" => Outcome::Pending,
+                _ => Outcome::Failed(GhCheck { name: context, conclusion: state, url: target_url, title: description }),
+            },
+        }
+    }
+}
+
+impl Pull {
+    fn into_pull(self, viewer: &str) -> GhPull {
+        let contexts = self.commits.nodes.into_iter().next().and_then(|c| c.commit.status_check_rollup);
+        let (mut failed, mut pending, mut passed) = (Vec::new(), 0, 0);
+        for c in contexts.map(|r| r.contexts.nodes).unwrap_or_default() {
+            match c.outcome() {
+                Outcome::Passed => passed += 1,
+                Outcome::Failed(check) => failed.push(check),
+                Outcome::Pending => pending += 1,
+                Outcome::Neither => {}
+            }
+        }
+        let checks = if !failed.is_empty() {
+            GhChecks::Failing
+        } else if pending > 0 {
+            GhChecks::Pending
+        } else if passed > 0 {
+            GhChecks::Passing
+        } else {
+            GhChecks::None
+        };
+        let review = match self.review_decision.as_deref() {
+            Some("APPROVED") => GhReview::Approved,
+            Some("CHANGES_REQUESTED") => GhReview::ChangesRequested,
+            Some("REVIEW_REQUIRED") => GhReview::Required,
+            _ => GhReview::None,
+        };
+        let review_requested =
+            self.review_requests.nodes.iter().any(|r| r.requested_reviewer.as_ref().is_some_and(|u| u.login == viewer));
+        let reviews = self
+            .latest_reviews
+            .nodes
+            .into_iter()
+            .map(|r| GhReviewer { login: login(r.author), state: r.state })
+            .collect();
+        let open_threads = self
+            .review_threads
+            .nodes
+            .into_iter()
+            .filter(|t| !t.is_resolved)
+            .filter_map(|t| {
+                let first = t.comments.nodes.into_iter().next()?;
+                Some(GhThread { path: t.path, line: t.line, author: login(first.author), body: first.body })
+            })
+            .collect();
+        GhPull {
+            number: self.number,
+            title: self.title,
+            url: self.url,
+            author: login(self.author),
+            draft: self.is_draft,
+            branch: self.head_ref_name,
+            base: self.base_ref_name,
+            updated_at: self.updated_at,
+            additions: self.additions,
+            deletions: self.deletions,
+            changed_files: self.changed_files,
+            comments: self.comments.total_count,
+            checks,
+            pending_checks: pending,
+            passed_checks: passed,
+            failed_checks: failed,
+            review,
+            review_requested,
+            reviews,
+            open_threads,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct IssuesRepo {
+    #[serde(flatten)]
+    repo: RepoFields,
+    issues: Page<Issue>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Issue {
+    number: u32,
+    title: String,
+    url: String,
+    body: String,
+    created_at: String,
+    updated_at: String,
+    author: Option<Login>,
+    comments: Count,
+    labels: Nodes<Label>,
+    milestone: Option<Title>,
+    assignees: Nodes<Login>,
+}
+
+/// Issue bodies past this are cut (the page links to the whole issue).
+const BODY_MAX: usize = 4000;
+
+fn shorten(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let mut end = max;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text.push('…');
+    }
+    text
+}
+
+#[derive(Deserialize)]
+struct Label {
+    name: String,
+    color: String,
+}
+
+#[derive(Deserialize)]
+struct Title {
+    title: String,
+}
+
+impl Issue {
+    fn into_issue(self) -> GhIssue {
+        GhIssue {
+            number: self.number,
+            title: self.title,
+            url: self.url,
+            body: shorten(self.body, BODY_MAX),
+            author: login(self.author),
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            comments: self.comments.total_count,
+            labels: self.labels.nodes.into_iter().map(|l| GhLabel { name: l.name, color: l.color }).collect(),
+            milestone: self.milestone.map(|m| m.title),
+            assignees: self.assignees.nodes.into_iter().map(|a| a.login).collect(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct MilestonesRepo {
+    #[serde(flatten)]
+    repo: RepoFields,
+    milestones: Nodes<Milestone>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Milestone {
+    title: String,
+    url: String,
+    due_on: Option<String>,
+    open: Count,
+    closed: Count,
+}
+
+impl Milestone {
+    fn into_milestone(self) -> GhMilestone {
+        GhMilestone {
+            title: self.title,
+            url: self.url,
+            due_on: self.due_on,
+            open: self.open.total_count,
+            closed: self.closed.total_count,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectsRepo {
+    projects_v2: Nodes<Project>,
+}
+
+#[derive(Deserialize)]
+struct Project {
+    title: String,
+    url: String,
+    closed: bool,
+    field: Option<StatusField>,
+    items: Nodes<ProjectItem>,
+}
+
+#[derive(Deserialize)]
+struct StatusField {
+    #[serde(default)]
+    options: Vec<StatusOption>,
+}
+
+#[derive(Deserialize)]
+struct StatusOption {
+    name: String,
+    color: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectItem {
+    is_archived: bool,
+    field_value_by_name: Option<StatusValue>,
+    content: Option<ItemContent>,
+}
+
+#[derive(Deserialize)]
+struct StatusValue {
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "__typename")]
+enum ItemContent {
+    Issue { number: u32, title: String, url: String, state: String },
+    PullRequest { number: u32, title: String, url: String, state: String },
+    DraftIssue { title: String },
+    #[serde(other)]
+    Other,
+}
+
+const NO_STATUS: &str = "No status";
+
+impl Project {
+    fn into_project(self) -> GhProject {
+        let mut columns: Vec<GhColumn> = self
+            .field
+            .map(|f| f.options)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|o| GhColumn { name: o.name, color: o.color, items: Vec::new() })
+            .collect();
+        for item in self.items.nodes.into_iter().filter(|i| !i.is_archived) {
+            let item_data = match item.content {
+                Some(ItemContent::Issue { number, title, url, state }) => {
+                    GhItem { kind: "issue".into(), number: Some(number), title, url: Some(url), state: Some(state) }
+                }
+                Some(ItemContent::PullRequest { number, title, url, state }) => {
+                    GhItem { kind: "pull".into(), number: Some(number), title, url: Some(url), state: Some(state) }
+                }
+                Some(ItemContent::DraftIssue { title }) => {
+                    GhItem { kind: "draft".into(), number: None, title, url: None, state: None }
+                }
+                Some(ItemContent::Other) | None => continue,
+            };
+            let status = item.field_value_by_name.and_then(|v| v.name).unwrap_or_else(|| NO_STATUS.into());
+            match columns.iter_mut().find(|c| c.name == status) {
+                Some(column) => column.items.push(item_data),
+                None => columns.push(GhColumn { name: status, color: None, items: vec![item_data] }),
+            }
+        }
+        // "No status" last.
+        columns.sort_by_key(|c| c.name == NO_STATUS);
+        GhProject { title: self.title, url: self.url, columns }
+    }
+}
+
+#[derive(Deserialize)]
+struct ReleasesRepo {
+    #[serde(flatten)]
+    repo: RepoFields,
+    releases: Nodes<Release>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Release {
+    name: Option<String>,
+    tag_name: String,
+    url: String,
+    is_latest: bool,
+    is_draft: bool,
+    is_prerelease: bool,
+    published_at: Option<String>,
+}
+
+impl Release {
+    fn into_release(self) -> GhRelease {
+        GhRelease {
+            name: self.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| self.tag_name.clone()),
+            tag: self.tag_name,
+            url: self.url,
+            latest: self.is_latest,
+            draft: self.is_draft,
+            prerelease: self.is_prerelease,
+            published_at: self.published_at,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Runs {
+    workflow_runs: Vec<Run>,
+}
+
+#[derive(Deserialize)]
+struct Run {
+    id: u64,
+    name: Option<String>,
+    display_title: Option<String>,
+    head_branch: Option<String>,
+    event: String,
+    status: Option<String>,
+    conclusion: Option<String>,
+    html_url: String,
+    created_at: String,
+    run_started_at: Option<String>,
+    updated_at: Option<String>,
+}
+
+impl Run {
+    fn into_run(self) -> GhRun {
+        let started = self.run_started_at.unwrap_or(self.created_at);
+        let status = self.status.unwrap_or_else(|| "completed".into());
+        let duration_secs = match (status.as_str(), &self.updated_at) {
+            ("completed", Some(end)) => seconds_between(&started, end),
+            _ => None,
+        };
+        GhRun {
+            id: self.id,
+            workflow: self.name.unwrap_or_default(),
+            title: self.display_title.unwrap_or_default(),
+            branch: self.head_branch,
+            event: self.event,
+            status,
+            conclusion: self.conclusion,
+            url: self.html_url,
+            started_at: started,
+            duration_secs,
+        }
+    }
+}
+
+/// Seconds between two `YYYY-MM-DDTHH:MM:SSZ` times (GitHub's format).
+fn seconds_between(from: &str, to: &str) -> Option<u64> {
+    let (a, b) = (epoch(from)?, epoch(to)?);
+    (b >= a).then(|| (b - a) as u64)
+}
+
+fn epoch(t: &str) -> Option<i64> {
+    let t = t.strip_suffix('Z')?;
+    let (date, time) = t.split_once('T')?;
+    let mut d = date.split('-').map(|x| x.parse::<i64>().ok());
+    let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+    let mut h = time.split(':').map(|x| x.parse::<i64>().ok());
+    let (hh, mm, ss) = (h.next()??, h.next()??, h.next()??);
+    // Days since 1970-01-01 (Howard Hinnant's days_from_civil).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(days * 86400 + hh * 3600 + mm * 60 + ss)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reads_github_page_urls() {
+        assert_eq!(slug("https://github.com/julesazema/pastre"), Some(("julesazema", "pastre")));
+        assert_eq!(slug("https://github.com/a/b.js/"), Some(("a", "b.js")));
+        assert_eq!(slug("https://gitlab.com/a/b"), None);
+        assert_eq!(slug("https://github.com/a"), None);
+        assert_eq!(slug("https://github.com/a/b/c"), None);
+    }
+
+    #[test]
+    fn counts_run_durations() {
+        assert_eq!(seconds_between("2026-12-17T13:49:46Z", "2026-12-17T14:02:48Z"), Some(782));
+        assert_eq!(seconds_between("2026-12-31T23:59:59Z", "2027-01-01T00:00:01Z"), Some(2));
+        assert_eq!(epoch("1970-01-01T00:00:00Z"), Some(0));
+    }
+
+    #[test]
+    fn sums_up_a_pull_request() {
+        let pull: Pull = serde_json::from_value(json!({
+            "number": 23, "title": "Swipe", "url": "https://github.com/o/n/pull/23", "isDraft": false,
+            "headRefName": "swipe", "baseRefName": "main", "updatedAt": "2026-12-17T14:00:00Z",
+            "additions": 3, "deletions": 1, "changedFiles": 2, "author": null,
+            "reviewDecision": "CHANGES_REQUESTED", "comments": {"totalCount": 4},
+            "reviewRequests": {"nodes": [{"requestedReviewer": null}, {"requestedReviewer": {"login": "me"}}]},
+            "latestReviews": {"nodes": [{"state": "CHANGES_REQUESTED", "author": {"login": "ann"}}]},
+            "reviewThreads": {"nodes": [
+                {"isResolved": true, "path": "a.rs", "line": 1, "comments": {"nodes": [{"author": {"login": "ann"}, "body": "old"}]}},
+                {"isResolved": false, "path": "b.rs", "line": 9, "comments": {"nodes": [{"author": {"login": "ann"}, "body": "why?"}]}}
+            ]},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE", "contexts": {"nodes": [
+                {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://x/1", "title": "1 failed"},
+                {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": null, "title": null},
+                {"__typename": "CheckRun", "name": "label", "status": "COMPLETED", "conclusion": "SKIPPED", "detailsUrl": null, "title": null},
+                {"__typename": "CheckRun", "name": "e2e", "status": "IN_PROGRESS", "conclusion": null, "detailsUrl": null, "title": null},
+                {"__typename": "StatusContext", "context": "ci/old", "state": "SUCCESS", "targetUrl": null, "description": null}
+            ]}}}}]}
+        }))
+        .unwrap();
+        let p = pull.into_pull("me");
+        assert_eq!(p.author, "ghost");
+        assert_eq!(p.checks, GhChecks::Failing);
+        assert_eq!((p.passed_checks, p.pending_checks), (2, 1));
+        assert_eq!(p.failed_checks[0].name, "test");
+        assert_eq!(p.review, GhReview::ChangesRequested);
+        assert!(p.review_requested);
+        assert_eq!(p.open_threads, [GhThread { path: "b.rs".into(), line: Some(9), author: "ann".into(), body: "why?".into() }]);
+    }
+
+    #[test]
+    fn lays_a_project_out_by_status() {
+        let project: Project = serde_json::from_value(json!({
+            "title": "Roadmap", "url": "https://github.com/users/o/projects/1", "closed": false,
+            "field": {"options": [{"name": "Todo", "color": "GREEN"}, {"name": "Done", "color": "PURPLE"}]},
+            "items": {"nodes": [
+                {"isArchived": false, "fieldValueByName": {"name": "Done"}, "content": {"__typename": "Issue", "number": 1, "title": "a", "url": "u1", "state": "CLOSED"}},
+                {"isArchived": false, "fieldValueByName": null, "content": {"__typename": "DraftIssue", "title": "idea"}},
+                {"isArchived": true, "fieldValueByName": {"name": "Todo"}, "content": {"__typename": "Issue", "number": 2, "title": "old", "url": "u2", "state": "OPEN"}},
+                {"isArchived": false, "fieldValueByName": {"name": "Todo"}, "content": {"__typename": "PullRequest", "number": 3, "title": "b", "url": "u3", "state": "OPEN"}},
+                {"isArchived": false, "fieldValueByName": {"name": "Todo"}, "content": null}
+            ]}
+        }))
+        .unwrap();
+        let p = project.into_project();
+        let names: Vec<_> = p.columns.iter().map(|c| (c.name.as_str(), c.items.len())).collect();
+        assert_eq!(names, [("Todo", 1), ("Done", 1), ("No status", 1)]);
+        assert_eq!(p.columns[0].items[0].kind, "pull");
+    }
+}

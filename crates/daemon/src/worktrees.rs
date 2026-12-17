@@ -59,7 +59,7 @@ pub(crate) fn git(dir: &Path) -> Command {
 }
 
 /// Runs git and returns trimmed stdout, or an error with git's own message.
-fn run(dir: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<String> {
     let out = git(dir).args(args).output().context("running git (is it installed?)")?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())

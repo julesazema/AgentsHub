@@ -7,7 +7,7 @@ import { IS_DESKTOP, useMobileLayout } from "./platform";
 import { MobileApp } from "./components/Mobile";
 import { remoteToken } from "./web/remote";
 import { useShortcuts } from "./shortcuts";
-import { overlayOpen, useApp } from "./store";
+import { mainView, overlayOpen, useApp } from "./store";
 import { focusTerminal } from "./terminals";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
@@ -27,6 +27,7 @@ import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
 import { Workspace } from "./components/Workspace";
 import { FilesPanel } from "./components/FilesPanel";
+import { GitHubView } from "./components/GitHubView";
 
 /** In a browser, pairing comes first; then the app, as on the desktop. */
 export function App() {
@@ -49,8 +50,9 @@ function Hub() {
   const shortcutsOpen = useApp((s) => s.shortcutsOpen);
   const historyFor = useApp((s) => s.historyFor);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
-  const showHome = useApp((s) => s.home || s.tabs.length === 0);
-  const showFiles = useApp((s) => s.filesOpen && !s.home && s.tabs.length > 0 && s.active !== null);
+  const view = useApp(mainView);
+  const showHome = view === "home";
+  const showFiles = useApp((s) => s.filesOpen && view === "terminals" && s.active !== null);
   const filesWidth = useApp((s) => s.filesWidth);
   const overlay = useApp(overlayOpen);
 
@@ -60,8 +62,8 @@ function Hub() {
 
   // Give the keyboard back to the terminal when overlays close.
   useEffect(() => {
-    if (!overlay && !showHome) focusTerminal(active);
-  }, [overlay, active, showHome]);
+    if (!overlay && view === "terminals") focusTerminal(active);
+  }, [overlay, active, view]);
 
 
   return (
@@ -70,8 +72,9 @@ function Hub() {
       <div className="main">
         <TabBar />
         <div className="main-body" style={{ "--files-w": showFiles ? `${filesWidth}px` : "0px" } as CSSProperties}>
-          <Workspace hidden={showHome} />
+          <Workspace hidden={view !== "terminals"} />
           {showHome && <Home />}
+          {view === "github" && <GitHubView />}
           {showFiles && <FilesPanel />}
         </div>
         <StatusBar />
