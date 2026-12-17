@@ -102,11 +102,18 @@ function useViewportHeight() {
   useEffect(() => {
     const vv = window.visualViewport;
     const root = document.documentElement;
+    // The tallest the visible area has been at this width (portrait, landscape): the
+    // screen without keyboard. iOS may shrink the window with the keyboard too.
+    const tallest = new Map<number, number>();
     const set = () => {
+      const height = vv?.height ?? window.innerHeight;
+      const full = Math.max(height, tallest.get(window.innerWidth) ?? 0);
+      tallest.set(window.innerWidth, full);
+      const field = document.activeElement;
+      const typing = field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.type !== "file");
+      root.toggleAttribute("data-keyboard", typing && height < full - 120);
       root.style.setProperty("--m-vh", `${Math.round(vv?.height ?? window.innerHeight)}px`);
       root.style.setProperty("--m-vtop", `${Math.max(0, Math.round(vv?.offsetTop ?? 0))}px`);
-      // The keyboard takes the bottom of the screen (the layout viewport keeps its height).
-      root.toggleAttribute("data-keyboard", window.innerHeight - (vv?.height ?? window.innerHeight) > 150);
       // Keyboard closed: nothing should stay scrolled.
       if ((vv?.offsetTop ?? 0) <= 0 && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0);
     };
@@ -115,11 +122,13 @@ function useViewportHeight() {
     vv?.addEventListener("scroll", set);
     window.addEventListener("resize", set);
     window.addEventListener("focusout", set);
+    window.addEventListener("focusin", set);
     return () => {
       vv?.removeEventListener("resize", set);
       vv?.removeEventListener("scroll", set);
       window.removeEventListener("resize", set);
       window.removeEventListener("focusout", set);
+      window.removeEventListener("focusin", set);
       root.style.removeProperty("--m-vh");
       root.style.removeProperty("--m-vtop");
       root.removeAttribute("data-keyboard");
