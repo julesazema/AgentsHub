@@ -3662,6 +3662,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pastre-install-update"
+version = "0.1.9"
+dependencies = [
+ "anyhow",
+ "base64ct",
+ "flate2",
+ "libc",
+ "minisign-verify",
+ "tar",
+ "tempfile",
+]
+
+[[package]]
 name = "pastre-protocol"
 version = "0.1.9"
 dependencies = [

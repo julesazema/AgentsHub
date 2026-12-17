@@ -6,7 +6,7 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "cargo build -p pastred -p pastre && npm run dev",
-    "beforeBuildCommand": "npm run build && cargo build --release -p pastred -p pastre"
+    "beforeBuildCommand": "npm run build && cargo build --release -p pastred -p pastre -p pastre-install-update"
   },
   "app": {
     "windows": [
@@ -44,7 +44,9 @@
           "/usr/bin/pastred": "../../../target/release/pastred",
           "/usr/bin/pastre": "../../../target/release/pastre",
           "/usr/bin/ahub": "../../../packaging/compat/ahub",
-          "/usr/bin/agentshub-desktop": "../../../packaging/compat/agentshub-desktop"
+          "/usr/bin/agentshub-desktop": "../../../packaging/compat/agentshub-desktop",
+          "/usr/lib/pastre/pastre-install-update": "../../../target/release/pastre-install-update",
+          "/usr/share/polkit-1/actions/app.pastre.install-update.policy": "../../../packaging/polkit/app.pastre.install-update.policy"
         }
       },
       "appimage": {

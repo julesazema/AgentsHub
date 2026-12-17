@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Pastre installs its own updates without a password for the user at the
+     computer: the helper only installs the pastre package, signed with the
+     release key and newer than the one installed (crates/install-update). -->
+<policyconfig>
+  <vendor>Pastre</vendor>
+  <vendor_url>https://github.com/julesazema/pastre</vendor_url>
+  <action id="app.pastre.install-update">
+    <description>Install a Pastre update</description>
+    <message>Authentication is required to install a Pastre update</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/pastre/pastre-install-update</annotate>
+  </action>
+</policyconfig>

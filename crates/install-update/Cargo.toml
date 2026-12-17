@@ -1,0 +1,21 @@
+[package]
+name = "pastre-install-update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+base64ct = { version = "1.8", features = ["alloc"] }
+flate2 = "1.1.11"
+libc = "0.2.191"
+minisign-verify = "0.3.2"
+tar = "0.4.46"
+
+[features]
+# Trusts the test key instead of the release key: for trying the helper in a
+# container. Refused in release builds.
+test-key = []
+
+[dev-dependencies]
+tempfile = "3.27.0"
