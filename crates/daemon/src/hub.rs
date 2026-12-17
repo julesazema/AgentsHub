@@ -35,6 +35,8 @@ pub struct Hub {
     pub remote: crate::remote::Remote,
     /// Pastre's own updates.
     pub updates: crate::updates::Updates,
+    /// Where claude's transcripts name its scratchpads.
+    pub scratchpads: crate::agent_folders::Scratchpads,
     /// Sessions being restarted, so each is restarted once.
     restarting: Mutex<std::collections::HashSet<SessionId>>,
 }
@@ -60,6 +62,7 @@ impl Hub {
             usage: Default::default(),
             remote: crate::remote::Remote::load(&cfg),
             updates: crate::updates::Updates::load(&cfg.state_dir),
+            scratchpads: Default::default(),
             restarting: Default::default(),
             cfg,
         })

@@ -12,9 +12,9 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { gitChanges, gitDiff, listDir, readFile, readPicture } from "../daemon";
-import { baseName } from "../format";
-import type { DirEntry, SessionInfo } from "../protocol";
+import { gitChanges, gitDiff, listDir, readFile, readPicture, sessionFolders } from "../daemon";
+import { baseName, tildePath } from "../format";
+import type { DirEntry, SessionFolder, SessionInfo } from "../protocol";
 import { mentionFor, relativeTo } from "../terminals";
 import { badge } from "./FilesPanel";
 
@@ -61,7 +61,7 @@ export function useBackLayer(name: string, onClose: () => void): () => void {
   }, [key]);
 }
 
-type Tab = "changes" | "folder";
+type Tab = "changes" | "folder" | "claude";
 
 interface Props {
   info: SessionInfo;
@@ -79,6 +79,7 @@ export function MobileFiles({ info, onClose, onMention }: Props) {
   const [listing, setListing] = useState<{ entries: DirEntry[]; truncated: boolean } | { error: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [folders, setFolders] = useState<SessionFolder[]>([]);
 
   const refresh = useCallback(() => {
     gitChanges(info.cwd)
@@ -92,6 +93,14 @@ export function MobileFiles({ info, onClose, onMention }: Props) {
       });
   }, [info.cwd]);
   useEffect(refresh, [refresh]);
+
+  // The folders claude keeps for the conversation (scratchpad…): a tab of their own.
+  useEffect(() => {
+    if (info.agent !== "claude") return;
+    sessionFolders(info.id)
+      .then(setFolders)
+      .catch(() => setFolders([]));
+  }, [info.id, info.agent, reload]);
 
   useEffect(() => {
     setListing(null);
@@ -143,6 +152,11 @@ export function MobileFiles({ info, onClose, onMention }: Props) {
         <button role="tab" aria-selected={tab === "folder"} className={tab === "folder" ? "on" : ""} onClick={() => setTab("folder")}>
           Folder
         </button>
+        {folders.length > 0 && (
+          <button role="tab" aria-selected={tab === "claude"} className={tab === "claude" ? "on" : ""} onClick={() => setTab("claude")}>
+            Claude
+          </button>
+        )}
       </div>
       <main className="m-list">
         {tab === "changes" && (
@@ -169,7 +183,9 @@ export function MobileFiles({ info, onClose, onMention }: Props) {
         {tab === "folder" && (
           <>
             <div className="m-crumb">
-              <span className="m-crumb-path">{relativeTo(info.cwd, dir) === "." ? baseName(dir) : (relativeTo(info.cwd, dir) ?? dir)}</span>
+              <span className="m-crumb-path">
+                {relativeTo(info.cwd, dir) === "." ? baseName(dir) : (relativeTo(info.cwd, dir) ?? tildePath(dir))}
+              </span>
               {dir !== "/" && (
                 <button className="m-icon" aria-label="Up one folder" onClick={() => setDir(parent(dir))}>
                   <CornerLeftUp size={17} />
@@ -203,6 +219,24 @@ export function MobileFiles({ info, onClose, onMention }: Props) {
             )}
           </>
         )}
+        {tab === "claude" &&
+          folders.map((folder) => (
+            <button
+              key={folder.path}
+              className="m-file"
+              onClick={() => {
+                setDir(folder.path);
+                setTab("folder");
+              }}
+            >
+              <Folder size={15} className="m-folder-icon" />
+              <span className="m-file-text">
+                <span className="m-file-name">{folder.label}</span>
+                <span className="m-file-dir">{folder.hint}</span>
+              </span>
+              <ChevronRight size={15} className="muted" />
+            </button>
+          ))}
       </main>
       {open && (
         <FileView

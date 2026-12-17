@@ -214,7 +214,15 @@ const tree: Record<string, [string, boolean, boolean?][]> = {
   [`${SHOP}/src/routes`]: [["orders.ts", false], ["pagination.ts", false], ["users.ts", false]],
   [`${SHOP}/src/db`]: [["client.ts", false], ["schema.ts", false]],
   [`${SHOP}/test`]: [["orders.test.ts", false], ["users.test.ts", false]],
+  "/tmp/claude-1000/s/658869307828/scratchpad": [["shots", true], ["notes-0.2.0.txt", false], ["run.sh", false]],
+  "/tmp/claude-1000/s/658869307828/scratchpad/shots": [["before.png", false], ["after.png", false]],
 };
+// Claude's own folders for a conversation (the files panel's last section).
+const claudeFolders = [
+  { label: "Scratchpad", hint: "Files claude made for itself", path: "/tmp/claude-1000/s/658869307828/scratchpad" },
+  { label: "Session files", hint: "Background task output, pasted pictures", path: `/tmp/claude-1000/-home-alex-code-shop-api/4f1c` },
+  { label: "Memory", hint: "What claude remembers of this project", path: `${HOME}/.claude/projects/-home-alex-code-shop-api/memory` },
+];
 const gitChanges = [
   { path: `${SHOP}/src/routes/orders.ts`, status: " M" },
   { path: `${SHOP}/src/routes/pagination.ts`, status: "??" },
@@ -245,6 +253,8 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
         ],
       };
     }
+    case "session_folders":
+      return { kind: "folders", folders: claudeFolders };
     case "list_dir": {
       const entries = (tree[request.params!.path as string] ?? []).map(([name, dir, ignored]) => ({ name, dir, ignored: !!ignored }));
       return { kind: "dir", entries, truncated: false };
@@ -452,6 +462,24 @@ if (params.get("sheet")) {
   ]);
   const host = document.body.appendChild(document.createElement("div"));
   createRoot(host).render(createElement(UpdateDialog, { sheet: true }));
+}
+
+// &mfiles=<tab>: the phone's files view of the first session (tab: changes, folder, claude).
+if (params.get("mfiles")) {
+  const [{ createElement }, { createRoot }, { MobileFiles }] = await Promise.all([
+    import("react"),
+    import("react-dom/client"),
+    import("../components/MobileFiles"),
+  ]);
+  const host = document.body.appendChild(document.createElement("div"));
+  host.style.cssText = "position: fixed; inset: 0; z-index: 50";
+  createRoot(host).render(createElement(MobileFiles, { info: sessions[0], onClose: () => {} }));
+  setTimeout(() => {
+    const tab = [...host.querySelectorAll<HTMLButtonElement>("[role=tab]")].find(
+      (b) => b.textContent?.toLowerCase().startsWith(params.get("mfiles")!),
+    );
+    tab?.click();
+  }, 600);
 }
 
 const dialog = params.get("dialog");

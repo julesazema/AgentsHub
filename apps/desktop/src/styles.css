@@ -2816,6 +2816,10 @@ button svg {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Claude's folders: the name whole, what it holds shortened. */
+.file-row.agent-folder .file-name {
+  flex: none;
+}
 .file-folder {
   flex: 1 1 auto;
   min-width: 0;

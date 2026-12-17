@@ -1,15 +1,16 @@
 // Files panel: beside the terminals, for the focused session. Files the agent wrote,
-// other uncommitted changes, and the session's folder as a tree. Read-only: files
-// open in the user's editor, or go into the prompt as an @mention.
+// other uncommitted changes, the session's folder as a tree, and the folders claude
+// keeps for the conversation (scratchpad…). Read-only: files open in the user's
+// editor, or go into the prompt as an @mention.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { AtSign, ChevronDown, ChevronRight, Copy, ExternalLink, FolderOpen, RefreshCw, X } from "lucide-react";
 import { copyText } from "../clipboard";
 import { IS_DESKTOP } from "../platform";
 import { showToast } from "../actions";
-import { gitChanges, listDir, openFile, revealFile } from "../daemon";
+import { gitChanges, listDir, openFile, openFolder, revealFile, sessionFolders } from "../daemon";
 import { baseName, tildePath } from "../format";
-import type { DirEntry, SessionInfo } from "../protocol";
+import type { DirEntry, SessionFolder, SessionInfo } from "../protocol";
 import { FILES_WIDTH, useApp } from "../store";
 import { mentionFor, pasteInto, relativeTo } from "../terminals";
 
@@ -61,6 +62,7 @@ function SessionFiles({ info }: { info: SessionInfo }) {
   const [gitError, setGitError] = useState<string | null>(null);
   const [otherOpen, setOtherOpen] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
+  const [folders, setFolders] = useState<SessionFolder[]>([]);
   const openedRef = useRef(opened);
   openedRef.current = opened;
 
@@ -85,7 +87,12 @@ function SessionFiles({ info }: { info: SessionInfo }) {
       })
       .catch((e) => setGitError(errorText(e)));
     for (const dir of [root, ...openedRef.current]) void load(dir);
-  }, [root, load]);
+    if (info.agent === "claude") {
+      sessionFolders(info.id)
+        .then(setFolders)
+        .catch(() => setFolders([]));
+    }
+  }, [root, load, info.id, info.agent]);
 
   // On open, when the agent writes a file, when a turn ends, and when the window comes back.
   const touched = info.touched_files ?? [];
@@ -172,6 +179,61 @@ function SessionFiles({ info }: { info: SessionInfo }) {
             rowProps={rowProps}
           />
         </section>
+        {folders.length > 0 && (
+          <section className="files-section">
+            <h4>Claude's folders</h4>
+            {folders.map((folder) => (
+              <div key={folder.path}>
+                <div
+                  className="file-row dir agent-folder"
+                  style={{ paddingLeft: 8 }}
+                  title={`${tildePath(folder.path)}\n${folder.hint}`}
+                  onClick={() => toggle(folder.path)}
+                >
+                  {opened.has(folder.path) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  <span className="file-name">{folder.label}</span>
+                  <span className="file-folder">{folder.hint}</span>
+                  <span className="file-actions">
+                    <button
+                      title="Copy path"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        copyText(folder.path)
+                          .then(() => showToast("Path copied"))
+                          .catch((err) => showToast(errorText(err)));
+                      }}
+                    >
+                      <Copy size={12} />
+                    </button>
+                    {IS_DESKTOP && (
+                      <button
+                        title="Open in the file manager"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openFolder(folder.path).catch((err) => showToast(errorText(err)));
+                        }}
+                      >
+                        <FolderOpen size={12} />
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {opened.has(folder.path) && (
+                  <Tree
+                    dir={folder.path}
+                    depth={1}
+                    listings={listings}
+                    opened={opened}
+                    changes={changes}
+                    changedDirs={changedDirs}
+                    onToggle={toggle}
+                    rowProps={rowProps}
+                  />
+                )}
+              </div>
+            ))}
+          </section>
+        )}
       </div>
     </>
   );

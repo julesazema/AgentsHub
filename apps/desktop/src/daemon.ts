@@ -23,6 +23,7 @@ import type {
   Request,
   SessionId,
   SessionInfo,
+  SessionFolder,
   ShellSetting,
   UpdateAction,
   UpdateState,
@@ -143,6 +144,12 @@ export async function updates(action: UpdateAction): Promise<UpdateState> {
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "update") throw new Error("unexpected reply");
   return reply.state;
+}
+
+/** The folders the agent keeps for `session` (claude: scratchpad, temporary files, memory); none from an older daemon. */
+export async function sessionFolders(session: SessionId): Promise<SessionFolder[]> {
+  const reply = await request({ method: "session_folders", params: { session } });
+  return reply.kind === "folders" ? reply.folders : [];
 }
 
 export async function usage(): Promise<AgentUsage[]> {

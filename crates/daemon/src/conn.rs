@@ -256,6 +256,7 @@ fn is_slow(request: &Request) -> bool {
         | Request::Worktree { .. }
         | Request::ListConversations { .. }
         | Request::ListDir { .. }
+        | Request::SessionFolders { .. }
         | Request::GitChanges { .. }
         | Request::Usage
         | Request::Remote { .. }
@@ -348,6 +349,14 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
         Request::Worktree { path, action } => {
             let (worktree, message) = hub.worktree_action(&path, &action)?;
             Reply::Worktree { worktree, message }
+        }
+        Request::SessionFolders { session } => {
+            let info = hub.get(session)?.info();
+            let folders = match (info.agent, info.agent_session_id.as_deref()) {
+                (AgentKind::Claude, Some(id)) => crate::agent_folders::claude(&hub.cfg, id, &hub.scratchpads),
+                _ => Vec::new(),
+            };
+            Reply::Folders { folders }
         }
         Request::ListDir { path } => {
             let (entries, truncated) = files::list_dir(&path)?;

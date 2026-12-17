@@ -148,6 +148,14 @@ export interface RecentDir {
 /** Must match PROTOCOL_VERSION in crates/protocol/src/messages.rs (checked by a Rust test). */
 export const PROTOCOL_VERSION = 5;
 
+/** A folder the agent keeps for a session besides its own (claude's scratchpad…). */
+export interface SessionFolder {
+  label: string;
+  /** What it holds, in a few words. */
+  hint: string;
+  path: string;
+}
+
 /** How this copy of Pastre was installed, which decides how it is updated. */
 export type InstallKind = "appimage" | "deb" | "aur" | "dev";
 
@@ -220,6 +228,7 @@ export type Request =
   | { method: "shell"; params: { set: string | null } }
   | { method: "remote"; params: RemoteAction }
   | { method: "update"; params: UpdateAction }
+  | { method: "session_folders"; params: { session: SessionId } }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
   | { method: "upload"; params: { name: string; data: string } }
@@ -282,6 +291,7 @@ export interface RemoteStatus {
 export type Reply =
   | { kind: "ok" }
   | { kind: "update"; state: UpdateState }
+  | { kind: "folders"; folders: SessionFolder[] }
   | { kind: "sessions"; sessions: SessionInfo[] }
   | { kind: "session"; session: SessionInfo }
   | { kind: "profiles"; profiles: Profile[] }

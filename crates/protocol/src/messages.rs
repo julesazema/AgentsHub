@@ -375,6 +375,15 @@ pub struct RecentDir {
     pub uses: u32,
 }
 
+/// A folder the agent keeps for a session besides its own (claude's scratchpad…).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionFolder {
+    pub label: String,
+    /// What it holds, in a few words.
+    pub hint: String,
+    pub path: PathBuf,
+}
+
 /// How this copy of Pastre was installed, which decides how it is updated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -539,6 +548,11 @@ pub enum Request {
     RecentDirs,
     /// Stop the daemon. Its sessions are hung up.
     Shutdown,
+    /// The folders the agent keeps for `session` besides its own (claude: its
+    /// scratchpad, the conversation's temporary files, the project's memory).
+    SessionFolders {
+        session: SessionId,
+    },
     /// Pastre's own updates (the daemon checks, downloads and installs them).
     Update {
         #[serde(flatten)]
@@ -785,6 +799,7 @@ pub enum ClientMsg {
 pub enum Reply {
     Ok,
     Update { state: UpdateState },
+    Folders { folders: Vec<SessionFolder> },
     Sessions { sessions: Vec<SessionInfo> },
     Session { session: SessionInfo },
     Profiles { profiles: Vec<Profile> },
