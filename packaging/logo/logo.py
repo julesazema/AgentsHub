@@ -1,46 +1,70 @@
-"""Pastre logo: stacked terminal windows with an amber "needs you" dot.
+"""Pastre logo: the shepherd's crook, dark on the app's blue.
 
-Writes icon.svg (the app icon) and tray.svg / tray-alert.svg (light, symbolic,
-for the top bar) next to this file. ./build.sh renders them into the app's icons.
+The amber dot ("a session waits for you") is never on the app icon: only on the
+tray icon, while a session waits.
+
+Writes next to this file:
+- icon.svg: the app icon (a rounded tile, transparent corners);
+- tray.svg, tray-alert.svg: the top bar's icon, one light colour, idle and waiting;
+- touch.svg: the phone's Home Screen icon (square, the system rounds it);
+- maskable.svg: Android's adaptive icon (the crook inside the safe circle);
+- badge.svg: Android's notification badge (white silhouette).
+./build.sh renders them into the app's and the phone's icons.
 """
 import os
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-G = 18  # transparent gap between layers, in 512 units
-def win(x, y, extra=0, w=352, h=290, rx=44):
-    return f'<rect x="{x-extra}" y="{y-extra}" width="{w+2*extra}" height="{h+2*extra}" rx="{rx+extra}"/>'
-F, M, B = (40, 124), (80, 82), (120, 40)
-DOT = (404, 402, 60)
-GRAD = '<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f8cff"/><stop offset="1" stop-color="#7b4dff"/></linearGradient>'
-PROMPT_P = 'M112 220 l70 56 -70 56'
-PROMPT_U = '<rect x="212" y="316" width="112" height="34" rx="17"/>'
+BLUE, INK, AMBER, LIGHT = "#7aa2f7", "#0f1117", "#e0af68", "#e8e8ec"
 
-def icon(dot=True):
-    dot_cut = f'<circle cx="{DOT[0]}" cy="{DOT[1]}" r="{DOT[2]+G}" fill="#000"/>' if dot else ''
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>{GRAD}
-<mask id="mb"><rect width="512" height="512" fill="#fff"/><g fill="#000">{win(*M, G)}</g></mask>
-<mask id="mm"><rect width="512" height="512" fill="#fff"/><g fill="#000">{win(*F, G)}</g>{dot_cut}</mask>
-<mask id="mf"><rect width="512" height="512" fill="#fff"/>{dot_cut}</mask></defs>
-<g fill="#7b4dff" opacity=".38" mask="url(#mb)">{win(*B)}</g>
-<g fill="#6466ff" opacity=".7" mask="url(#mm)">{win(*M)}</g>
-<g fill="url(#g)" mask="url(#mf)">{win(*F)}</g>
-<path d="{PROMPT_P}" fill="none" stroke="#fff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-<g fill="#fff">{PROMPT_U}</g>
-{f'<circle cx="{DOT[0]}" cy="{DOT[1]}" r="{DOT[2]}" fill="#fbbf24"/>' if dot else ''}</svg>'''
+# The crook, centred on (256, 256) of a 512 box: staff, hook, the hook's end.
+CROOK = "M196 395 V181 A64 64 0 0 1 324 181 V241"
+# Bolder and larger for the tray, where it is drawn 22 px tall.
+TRAY_CROOK = "M156 470 V200 A100 100 0 0 1 356 200 V276"
+DOT = (404, 404, 74)
+
+
+def crook(d, colour, width, scale=1.0):
+    path = f'<path d="{d}" fill="none" stroke="{colour}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"/>'
+    if scale == 1.0:
+        return path
+    return f'<g transform="translate(256 256) scale({scale}) translate(-256 -256)">{path}</g>'
+
+
+def svg(body):
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">{body}</svg>\n'
+
+
+def icon():
+    # A margin round the tile, like the other apps' icons in a menu or a dock.
+    return svg(f'<rect x="24" y="24" width="464" height="464" rx="104" fill="{BLUE}"/>' + crook(CROOK, INK, 42, 0.92))
+
 
 def tray(alert):
-    # Symbolic: one light colour, the prompt cut out; a single back layer.
-    c = "#e8e8ec"
-    dot_cut = f'<circle cx="{DOT[0]}" cy="{DOT[1]}" r="{DOT[2]+28}" fill="#000"/>' if alert else ''
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>
-<mask id="mm"><rect width="512" height="512" fill="#fff"/><g fill="#000">{win(40,124,28)}</g>{dot_cut}</mask>
-<mask id="mf"><rect width="512" height="512" fill="#fff"/>
-<path d="{PROMPT_P}" fill="none" stroke="#000" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
-<g fill="#000"><rect x="208" y="312" width="120" height="44" rx="22"/></g>{dot_cut}</mask></defs>
-<g fill="{c}" mask="url(#mm)">{win(100,62)}</g>
-<g fill="{c}" mask="url(#mf)">{win(40,124)}</g>
-{f'<circle cx="{DOT[0]}" cy="{DOT[1]}" r="{DOT[2]+12}" fill="#fbbf24"/>' if alert else ''}</svg>'''
+    if not alert:
+        return svg(crook(TRAY_CROOK, LIGHT, 64))
+    x, y, r = DOT
+    # The dot cuts a gap in the crook, so it reads on any bar colour.
+    return svg(
+        f'<defs><mask id="m"><rect width="512" height="512" fill="#fff"/>'
+        f'<circle cx="{x}" cy="{y}" r="{r + 26}" fill="#000"/></mask></defs>'
+        f'<g mask="url(#m)">{crook(TRAY_CROOK, LIGHT, 64)}</g>'
+        f'<circle cx="{x}" cy="{y}" r="{r}" fill="{AMBER}"/>'
+    )
 
-open("icon.svg", "w").write(icon())
-open("tray.svg", "w").write(tray(False))
-open("tray-alert.svg", "w").write(tray(True))
+
+def touch():
+    return svg(f'<rect width="512" height="512" fill="{BLUE}"/>' + crook(CROOK, INK, 42, 0.92))
+
+
+def maskable():
+    # Safe zone: the circle of 80 % of the width.
+    return svg(f'<rect width="512" height="512" fill="{BLUE}"/>' + crook(CROOK, INK, 42, 0.78))
+
+
+def badge():
+    return svg(crook(TRAY_CROOK, "#fff", 64))
+
+
+for name, text in [("icon", icon()), ("tray", tray(False)), ("tray-alert", tray(True)),
+                   ("touch", touch()), ("maskable", maskable()), ("badge", badge())]:
+    open(f"{name}.svg", "w").write(text)
