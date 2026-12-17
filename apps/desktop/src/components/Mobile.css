@@ -515,6 +515,19 @@
   border-top: 1px solid var(--border);
   background: var(--panel);
 }
+/* Keyboard open: it covers the home indicator, and every line counts. */
+:root[data-keyboard] .m-controls {
+  padding-bottom: 6px;
+}
+:root[data-keyboard] .m-ports {
+  display: none;
+}
+:root[data-keyboard] .m-sheet {
+  padding-bottom: 0;
+}
+:root[data-keyboard] .modal-backdrop .modal.modal {
+  padding-bottom: 20px;
+}
 .m-choices {
   display: flex;
   flex-direction: column;

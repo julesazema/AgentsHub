@@ -105,6 +105,8 @@ function useViewportHeight() {
     const set = () => {
       root.style.setProperty("--m-vh", `${Math.round(vv?.height ?? window.innerHeight)}px`);
       root.style.setProperty("--m-vtop", `${Math.max(0, Math.round(vv?.offsetTop ?? 0))}px`);
+      // The keyboard takes the bottom of the screen (the layout viewport keeps its height).
+      root.toggleAttribute("data-keyboard", window.innerHeight - (vv?.height ?? window.innerHeight) > 150);
       // Keyboard closed: nothing should stay scrolled.
       if ((vv?.offsetTop ?? 0) <= 0 && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0);
     };
@@ -120,6 +122,7 @@ function useViewportHeight() {
       window.removeEventListener("focusout", set);
       root.style.removeProperty("--m-vh");
       root.style.removeProperty("--m-vtop");
+      root.removeAttribute("data-keyboard");
     };
   }, []);
 }
