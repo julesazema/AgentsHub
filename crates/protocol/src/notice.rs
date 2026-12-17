@@ -59,6 +59,7 @@ mod tests {
         SessionInfo {
             restarted_from: None,
             ports: Vec::new(),
+            last_reply: None,
             id: Uuid::nil(),
             name: "claude · x".into(),
             agent: AgentKind::Claude,

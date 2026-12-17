@@ -247,6 +247,9 @@ pub struct SessionInfo {
     /// in that session's place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restarted_from: Option<SessionId>,
+    /// The start of the agent's last answer, as plain text (claude: from its transcript).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reply: Option<String>,
     /// TCP ports the session's programs listen on (a dev server…), to preview them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<u16>,

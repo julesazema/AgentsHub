@@ -88,6 +88,8 @@ export interface SessionInfo {
   touched_files?: string[];
   /** The exited session this one restarted: shown in its place. */
   restarted_from?: SessionId | null;
+  /** The start of the agent's last answer, as plain text. */
+  last_reply?: string | null;
   /** TCP ports its programs listen on (a dev server…), to open them. */
   ports?: number[];
 }

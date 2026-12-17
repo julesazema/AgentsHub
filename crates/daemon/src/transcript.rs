@@ -36,6 +36,47 @@ pub struct Chunk {
     pub earlier: bool,
 }
 
+/// Characters kept of the last answer, for a session's preview.
+const REPLY_MAX: usize = 200;
+
+/// The start of claude's last answer in its transcript, as plain text.
+pub fn last_reply(path: &Path) -> Option<String> {
+    let chunk = read(path, None, None).ok()?;
+    let text = chunk.items.iter().rev().find_map(|i| match &i.body {
+        ChatBody::Assistant { text } => Some(plain(text)),
+        _ => None,
+    })?;
+    (!text.is_empty()).then_some(text)
+}
+
+/// Markdown as one line of plain text (code blocks and tables left out), at most `REPLY_MAX` characters.
+fn plain(markdown: &str) -> String {
+    let mut out = String::new();
+    let mut code = false;
+    for line in markdown.lines().map(str::trim) {
+        if line.starts_with("```") {
+            code = !code;
+            continue;
+        }
+        let line = line.trim_start_matches(['#', '>']).trim_start();
+        let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).unwrap_or(line);
+        if code || line.is_empty() || line.starts_with('|') {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&line.replace("**", "").replace('`', ""));
+        if out.chars().count() > REPLY_MAX {
+            break;
+        }
+    }
+    if out.chars().count() > REPLY_MAX {
+        out = out.chars().take(REPLY_MAX).collect::<String>().trim_end().to_string() + "…";
+    }
+    out
+}
+
 /// claude's transcript of conversation `id`, if it has written one.
 pub fn find(cfg: &Config, id: &str) -> Option<PathBuf> {
     if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
@@ -319,6 +360,15 @@ fn entry(v: &Value, cwd: Option<&str>) -> Vec<ChatItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_answer_as_one_plain_line() {
+        let md = "## Done\n\nThe **login token** now lasts `24h`:\n\n```rust\nlet ttl = 24;\n```\n\n| a | b |\n|---|---|\n- fixed `auth.rs`\n";
+        assert_eq!(plain(md), "Done The login token now lasts 24h: fixed auth.rs");
+        let long = "word ".repeat(100);
+        let cut = plain(&long);
+        assert!(cut.ends_with('…') && cut.chars().count() <= REPLY_MAX + 1, "{cut}");
+    }
     use serde_json::json;
 
     fn write(path: &Path, lines: &[Value]) {

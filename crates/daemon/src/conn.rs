@@ -303,7 +303,19 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             Reply::Ok
         }
         Request::Hook { session, agent, event, payload } => {
-            status::on_hook(&*hub.get(session)?, agent, &event, &payload);
+            let s = hub.get(session)?;
+            status::on_hook(&s, agent, &event, &payload);
+            if agent == AgentKind::Claude && matches!(event.as_str(), "Stop" | "SessionStart") {
+                let hub = hub.clone();
+                tokio::task::spawn_blocking(move || {
+                    // The answer's last lines may still be on their way to the transcript.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    let id = s.info().agent_session_id;
+                    let path = id.as_deref().and_then(|id| transcript::find(&hub.cfg, id));
+                    let reply = path.and_then(|p| transcript::last_reply(&p));
+                    s.update(|i| i.last_reply = reply);
+                });
+            }
             Reply::Ok
         }
         Request::ListProfiles => Reply::Profiles { profiles: profiles::load(&hub.cfg)? },

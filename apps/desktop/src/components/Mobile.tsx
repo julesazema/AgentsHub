@@ -1,11 +1,11 @@
 import type { Terminal } from "@xterm/xterm";
 import {
   Bell,
+  Bot,
   ChevronLeft,
   Keyboard,
   Copy,
   ExternalLink,
-  FolderGit2,
   FolderOpen,
   Globe,
   History,
@@ -16,7 +16,9 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Search,
   SendHorizontal,
+  Sparkles,
   SquareTerminal,
   X,
   ZoomIn,
@@ -27,10 +29,10 @@ import { closeSession, launch, openContextMenu, openPort, restartSession } from 
 import { useDaemon } from "../useDaemon";
 import { copyText } from "../clipboard";
 import { recentDirs, request, sendInput, uploadPicture } from "../daemon";
-import { baseName, duration, tildePath, useNow } from "../format";
+import { baseName, tildePath, useNow } from "../format";
 import { phoneView, setLayout, type PhoneView } from "../platform";
 import { AGENT_LABEL, profileSpec, type RecentDir, type SessionId, type SessionInfo } from "../protocol";
-import { byProject, needsYou, stateLine } from "../sessionText";
+import { byProject, needsYou, projectOf, stateLine } from "../sessionText";
 import { useApp, type MenuItem } from "../store";
 import { terminals } from "../terminals";
 import { asPaste, pictureReference, preparePicture } from "../web/pictures";
@@ -227,19 +229,37 @@ function NotificationsNudge({ push }: { push: ReturnType<typeof usePush> }) {
   );
 }
 
+type Filter = "all" | "needs" | "working";
+
+/** The order of the list: what needs you first, then what works, then the rest; recent first. */
+function rank(info: SessionInfo): number {
+  if (info.status === "waiting") return 0;
+  if (info.attention) return 1;
+  return ({ working: 2, starting: 3, idle: 4, exited: 5 } as const)[info.status] ?? 4;
+}
+
 function ListScreen({ onNew }: { onNew: () => void }) {
   const push = usePush();
   const sessions = useApp((s) => s.sessions);
   const tabs = useApp((s) => s.tabs);
   const connection = useApp((s) => s.connection);
-  const now = useNow(1000);
-
   const projectOrder = useApp((s) => s.projectOrder);
-  const all = byProject(tabs, sessions, projectOrder).flatMap((g) => g.sessions);
-  const urgent = all.filter(needsYou).sort((a, b) => Number(b.status === "waiting") - Number(a.status === "waiting"));
-  const groups = byProject(tabs, sessions, projectOrder)
-    .map((g) => ({ ...g, sessions: g.sessions.filter((s) => !needsYou(s)) }))
-    .filter((g) => g.sessions.length > 0);
+  const now = useNow(1000);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+
+  const all = byProject(tabs, sessions, projectOrder)
+    .flatMap((g) => g.sessions)
+    .sort((a, b) => rank(a) - rank(b) || b.status_changed_at_ms - a.status_changed_at_ms);
+  const needs = all.filter(needsYou).length;
+  const working = all.filter((i) => i.status === "working").length;
+  const words = query.trim().toLowerCase();
+  const shown = all.filter(
+    (i) =>
+      (filter === "all" || (filter === "needs" ? needsYou(i) : i.status === "working")) &&
+      (!words ||
+        [i.name, baseName(projectOf(i)), i.last_prompt, i.last_reply, i.detail].some((t) => t?.toLowerCase().includes(words))),
+  );
 
   const menu = (e: React.MouseEvent) =>
     openContextMenu(e, [
@@ -248,71 +268,153 @@ function ListScreen({ onNew }: { onNew: () => void }) {
       { label: "Settings", run: () => useApp.setState({ settingsOpen: true }) },
       { label: "Desktop layout", run: () => setLayout("desktop") },
     ]);
+  const chip = (value: Filter, label: string, count?: number) => (
+    <button className={`m-chip ${value}${filter === value ? " on" : ""}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+      {label}
+      {count ? <span className="m-chip-count">{count}</span> : null}
+    </button>
+  );
 
   return (
     <div className="m-app">
-      <header className="m-header">
-        <span className="m-title">AgentsHub</span>
+      <header className="m-home-head">
+        <h1>Sessions</h1>
         <ConnectionDot />
         <span className="m-spacer" />
         <button className="m-icon" aria-label="Menu" onClick={menu}>
           <MoreVertical size={20} />
         </button>
       </header>
+      {all.length > 0 && (
+        <div className="m-home-tools">
+          <label className="m-search">
+            <Search size={16} />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search sessions"
+              aria-label="Search sessions"
+              autoCapitalize="off"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <div className="m-chips">
+            {chip("all", "All")}
+            {chip("needs", "Needs you", needs)}
+            {chip("working", "Working", working)}
+          </div>
+        </div>
+      )}
       <main className="m-list">
         <NotificationsNudge push={push} />
         {connection !== "connected" && all.length === 0 && <p className="m-empty">Connecting to your computer…</p>}
         {connection === "connected" && all.length === 0 && (
           <p className="m-empty">No sessions running. Start one with the button below.</p>
         )}
-        {urgent.length > 0 && (
-          <section>
-            <h2 className="m-section-title">Needs you</h2>
-            {urgent.map((info) => (
-              <SessionRow key={info.id} info={info} now={now} showProject />
-            ))}
-          </section>
+        {all.length > 0 && shown.length === 0 && (
+          <p className="m-empty">{words ? "No session matches." : filter === "needs" ? "Nothing needs you." : "Nothing is working."}</p>
         )}
-        {groups.map((g) => (
-          <section key={g.path}>
-            <h2 className="m-section-title">
-              <FolderGit2 size={13} /> {baseName(g.path)}
-            </h2>
-            {g.sessions.map((info) => (
-              <SessionRow key={info.id} info={info} now={now} />
-            ))}
-          </section>
+        {shown.map((info) => (
+          <SessionRow key={info.id} info={info} now={now} />
         ))}
       </main>
-      <button className="m-fab primary" onClick={onNew}>
-        <Plus size={18} /> New session
+      <button className="m-fab primary" aria-label="New session" title="New session" onClick={onNew}>
+        <Plus size={24} />
       </button>
     </div>
   );
 }
 
-function SessionRow({ info, now, showProject = false }: { info: SessionInfo; now: number; showProject?: boolean }) {
+const AGENT_ICON = { claude: Sparkles, agy: Bot, custom: SquareTerminal } as const;
+
+/** claude asks to use a tool: answered by its prompt's first choice (Yes) or Esc (No). */
+function asksPermission(info: SessionInfo): boolean {
+  return info.agent === "claude" && info.status === "waiting" && /permission/i.test(info.detail ?? "");
+}
+
+/** How long since its status changed ("5 min"); for a turn under way, its length ("1:22"). */
+function when(info: SessionInfo, now: number): string {
+  if (info.status === "working" && info.turn_started_ms) {
+    const s = Math.max(0, Math.floor((now - info.turn_started_ms) / 1000));
+    const m = Math.floor(s / 60);
+    return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60}` : `${m}:${String(s % 60).padStart(2, "0")}`;
+  }
+  const min = Math.floor((now - info.status_changed_at_ms) / 60_000);
+  if (min < 1) return "now";
+  if (min < 60) return `${min} min`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h`;
+  return `${Math.floor(min / (24 * 60))} d`;
+}
+
+/** The line under its name: what it asks, does, or last said. */
+function preview(info: SessionInfo, now: number): React.ReactNode {
+  const you = info.last_prompt ? `You: ${info.last_prompt}` : null;
+  switch (info.status) {
+    case "waiting":
+      return (
+        <span className="waiting">
+          {asksPermission(info) && info.activity ? `Allow ${info.activity}?` : (info.detail ?? "Waiting for you")}
+        </span>
+      );
+    case "working":
+      return (
+        <>
+          <span className="working">{info.activity ?? "Thinking…"}</span>
+          {you && ` · ${you}`}
+        </>
+      );
+    case "idle":
+      return info.last_reply ?? you ?? stateLine(info, now);
+    default:
+      return stateLine(info, now);
+  }
+}
+
+function SessionRow({ info, now }: { info: SessionInfo; now: number }) {
+  const [answered, setAnswered] = useState<string | null>(null);
+  const Icon = AGENT_ICON[info.agent] ?? SquareTerminal;
+  const unread = needsYou(info);
+  const ports = info.status !== "exited" ? (info.ports ?? []) : [];
+  // Answered, until the session moves on.
+  const asking = asksPermission(info) && answered !== info.detail;
+  const answer = (keys: string) => {
+    setAnswered(info.detail);
+    send(info.id, keys);
+  };
   return (
-    <button
-      className={`m-row${needsYou(info) ? " needs-you" : ""}`}
-      onClick={() => useApp.getState().activate(info.id)}
-    >
-      <StatusDot status={info.status} attention={info.attention} />
-      <span className="m-row-main">
-        <span className="m-row-top">
-          <span className="m-row-name">{info.name}</span>
-          <span className="m-row-age">{duration(now - info.created_at_ms)}</span>
+    <div className={`m-row ${info.status}${unread ? " unread" : ""}`}>
+      <button className="m-row-open" onClick={() => useApp.getState().activate(info.id)}>
+        <span className={`m-avatar ${info.agent} ${info.status}`}>
+          <Icon size={20} />
         </span>
-        <span className={`m-row-state ${info.status}`}>{stateLine(info, now)}</span>
-        {info.last_prompt && <span className="m-row-prompt">{info.last_prompt}</span>}
-        <span className="m-row-foot">
-          <span className={`agent-badge ${info.agent}`}>{AGENT_LABEL[info.agent]}</span>
-          {showProject && <span>{baseName(info.project ?? info.cwd)}</span>}
-          {info.worktree && <span>⎇ {info.worktree.branch}</span>}
-          {info.status !== "exited" && info.ports?.map((port) => <span key={port}>:{port}</span>)}
+        <span className="m-row-main">
+          <span className="m-row-top">
+            <span className="m-row-name">{info.name}</span>
+            <span className="m-tag">{baseName(projectOf(info))}</span>
+            {ports.map((port) => (
+              <span key={port} className="m-tag port">
+                :{port}
+              </span>
+            ))}
+            <span className="m-row-time">{when(info, now)}</span>
+          </span>
+          <span className="m-row-bottom">
+            <span className="m-row-preview">{preview(info, now)}</span>
+            {unread && <span className="m-badge" aria-label="Needs you" />}
+          </span>
         </span>
-      </span>
-    </button>
+      </button>
+      {asking && (
+        <div className="m-row-actions">
+          <button className="allow" onClick={() => answer("1")}>
+            Allow
+          </button>
+          <button onClick={() => answer("\x1b")}>Deny</button>
+        </div>
+      )}
+    </div>
   );
 }
 

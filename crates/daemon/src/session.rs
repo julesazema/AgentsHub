@@ -124,6 +124,7 @@ impl Session {
             touched_files: Vec::new(),
             restarted_from: a.restarted_from,
             ports: Vec::new(),
+            last_reply: None,
         };
         let (tx, _) = broadcast::channel(OUTPUT_CHANNEL);
         let (in_tx, in_rx) = std_mpsc::channel::<Bytes>();
