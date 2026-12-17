@@ -328,6 +328,23 @@ async fn tells_whether_a_shell_runs_something() {
 }
 
 #[tokio::test]
+async fn submit_types_each_part_then_enter_apart() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    // Prints each chunk it reads, as a program reading its terminal raw (an agent) sees them.
+    let script = "python3 -c 'import os, tty\ntty.setraw(0)\nprint(\"ready\", end=\"\\r\\n\", flush=True)\n\
+                  while True:\n    c = os.read(0, 4096)\n    print(repr(c), end=\"\\r\\n\", flush=True)\n    if c == b\"\\r\": break'";
+    let s = client.create(shell(d.dir.path(), script)).await.unwrap();
+    client.attach(s.id, 80, 24, false).await.unwrap();
+    w.until_output(s.id, "ready").await;
+    let paste = "\x1b[200~/tmp/a.png\x1b[201~".to_string();
+    let request = Request::Submit { session: s.id, text: "fix the bug".into(), pastes: vec![paste] };
+    assert!(matches!(client.request(request).await.unwrap(), Reply::Ok));
+    w.until_output(s.id, "b'fix the bug'\r\nb'\\x1b[200~/tmp/a.png\\x1b[201~'\r\nb'\\r'\r\n").await;
+    d.stop().await;
+}
+
+#[tokio::test]
 async fn lists_the_ports_a_session_listens_on() {
     let d = TestDaemon::start().await;
     let (client, mut w) = d.connect().await;

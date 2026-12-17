@@ -411,6 +411,16 @@ pub enum Request {
     Running {
         session: SessionId,
     },
+    /// Type a message into a session and press Enter: `text`, then each of
+    /// `pastes` (already wrapped as pastes), then Enter, each apart so that the
+    /// agent doesn't read them as one paste (Enter would then land in the
+    /// message instead of sending it). Answers once Enter is sent.
+    Submit {
+        session: SessionId,
+        text: String,
+        #[serde(default)]
+        pastes: Vec<String>,
+    },
     /// Forget an exited session.
     Remove {
         session: SessionId,

@@ -277,6 +277,20 @@ impl Session {
         (out.ring.snapshot(), out.tx.subscribe())
     }
 
+    /// Writes `parts` one after the other, then Enter. Each part waits for the
+    /// program to show something (at most `ECHO_MAX`), then `pause`, so that it
+    /// reads each apart: text and Enter read together count as a paste.
+    pub async fn submit(&self, parts: Vec<(Bytes, Duration)>) {
+        const ECHO_MAX: Duration = Duration::from_millis(1000);
+        for (data, pause) in parts {
+            let mut output = self.output.lock().unwrap().tx.subscribe();
+            self.write(data);
+            let _ = tokio::time::timeout(ECHO_MAX, output.recv()).await;
+            tokio::time::sleep(pause).await;
+        }
+        self.write(Bytes::from_static(b"\r"));
+    }
+
     pub fn write(&self, data: Bytes) {
         if let Some(tx) = self.input.lock().unwrap().as_ref() {
             let _ = tx.send(data);

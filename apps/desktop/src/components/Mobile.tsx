@@ -335,6 +335,25 @@ function send(id: SessionId, data: string) {
   sendInput(id, data).catch((e) => useApp.setState({ toast: String(e) }));
 }
 
+/** Types a message into a session, then Enter. The computer does it, each part
+ *  apart: sent from here, the network could bring text and Enter together, and the
+ *  agent would take Enter as part of a paste (the message then waits, unsent). */
+async function typeAndEnter(id: SessionId, text: string, pastes: string[]) {
+  const reply = await request({ method: "submit", params: { session: id, text, pastes } });
+  if (reply.kind !== "error") return;
+  if (!reply.message.includes("does not support")) throw new Error(reply.message);
+  // An older daemon: from here, apart as well as can be.
+  if (text) {
+    await sendInput(id, text);
+    await wait(40);
+  }
+  for (const paste of pastes) {
+    await sendInput(id, paste);
+    await wait(350);
+  }
+  await sendInput(id, "\r");
+}
+
 /** A picture chosen for the next message: sent to the computer at once. */
 interface Picture {
   key: number;
@@ -410,26 +429,20 @@ function SessionScreen({ id }: { id: SessionId }) {
     if (uploading || sending) return;
     const ready = pictures.filter((p) => p.status === "ready" && p.path);
     const message = text;
+    // Each picture as a paste of its path (claude shows it as [Image #1]).
+    const bracketed = terminals.get(id)?.modes.bracketedPasteMode ?? false;
+    const pastes = ready.map((p) => asPaste(pictureReference(info, p.path!), bracketed));
     setText("");
     setSending(true);
     try {
-      if (message) {
-        send(id, ready.length > 0 && !message.endsWith(" ") ? `${message} ` : message);
-        // Apart, so the agent takes Enter as "send" and not as part of a paste.
-        await wait(40);
-      }
-      // Then each picture as a paste of its path (claude shows it as [Image #1]),
-      // a moment apart so the agent has read one before the next comes.
-      const bracketed = terminals.get(id)?.modes.bracketedPasteMode ?? false;
-      for (const p of ready) {
-        send(id, asPaste(pictureReference(info, p.path!), bracketed));
-        await wait(350);
-      }
+      await typeAndEnter(id, ready.length > 0 && message && !message.endsWith(" ") ? `${message} ` : message, pastes);
       if (ready.length > 0) {
         pictures.forEach((p) => URL.revokeObjectURL(p.url));
         setPictures([]);
       }
-      send(id, "\r");
+    } catch (e) {
+      setText(message);
+      toast(String(e).replace(/^Error: /, ""));
     } finally {
       setSending(false);
     }

@@ -10,7 +10,7 @@ use agentshub_protocol::{
 };
 use anyhow::{bail, Context, Result};
 use bytes::{Bytes, BytesMut};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::UnixStream,
@@ -128,6 +128,23 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(hub: Arc<Hub>, stream
                                     Err(e) => Reply::Error { message: format!("{e:#}") },
                                 },
                                 Peer::Local => Reply::Error { message: "only from a paired device".into() },
+                            };
+                            let _ = out.send(Frame::json(&ServerMsg::Response { id, result })).await;
+                        });
+                        continue;
+                    }
+                    if let Request::Submit { session, text, pastes } = request {
+                        let (hub, out) = (hub.clone(), out.clone());
+                        tokio::spawn(async move {
+                            let result = match hub.get(session) {
+                                Ok(s) => {
+                                    // A pasted picture: the agent reads the file before the next part.
+                                    let text = (!text.is_empty()).then(|| (Bytes::from(text), Duration::from_millis(60)));
+                                    let pastes = pastes.into_iter().map(|p| (Bytes::from(p), Duration::from_millis(300)));
+                                    s.submit(text.into_iter().chain(pastes).collect()).await;
+                                    Reply::Ok
+                                }
+                                Err(e) => Reply::Error { message: format!("{e:#}") },
                             };
                             let _ = out.send(Frame::json(&ServerMsg::Response { id, result })).await;
                         });
@@ -271,6 +288,7 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             Reply::Running { program, cwd }
         }
         Request::Preview { port } => Reply::Preview { url: format!("http://localhost:{port}") },
+        Request::Submit { .. } => bail!("submit is answered by the connection"),
         Request::Restart { session } => Reply::Session { session: hub.restart(session)? },
         Request::Remove { session } => {
             hub.remove(session)?;

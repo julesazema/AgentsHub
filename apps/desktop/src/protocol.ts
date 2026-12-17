@@ -157,6 +157,7 @@ export type Request =
   | { method: "running"; params: { session: SessionId } }
   | { method: "push_test" }
   | { method: "preview"; params: { port: number } }
+  | { method: "submit"; params: { session: SessionId; text: string; pastes: string[] } }
   | { method: "remove"; params: { session: SessionId } }
   | { method: "rename"; params: { session: SessionId; name: string } }
   | { method: "ack"; params: { session: SessionId } }
