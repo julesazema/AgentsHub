@@ -6,6 +6,7 @@
 //! those whose inode one of its processes holds open (`/proc/<pid>/fd`).
 
 use crate::{hub::Hub, session::child_processes};
+use agentshub_protocol::AgentKind;
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
@@ -36,10 +37,17 @@ fn scan(hub: &Arc<Hub>) {
     let sockets = if sessions.iter().any(|s| !s.is_exited()) { listening() } else { HashMap::new() };
     let mut open: HashMap<u16, Vec<IpAddr>> = HashMap::new();
     for s in &sessions {
-        let pid = s.info().pid.filter(|_| !s.is_exited());
+        let info = s.info();
+        let pid = info.pid.filter(|_| !s.is_exited());
         let mut ports = Vec::new();
         if let Some(pid) = pid.filter(|_| !sockets.is_empty()) {
-            for inode in socket_inodes(&process_tree(pid as libc::pid_t)) {
+            let mut tree = process_tree(pid as libc::pid_t);
+            // An agent listens itself, for its own use (claude: a local server that
+            // answers 404): only what it starts counts.
+            if info.agent != AgentKind::Custom {
+                tree.remove(0);
+            }
+            for inode in socket_inodes(&tree) {
                 if let Some(&(ip, port)) = sockets.get(&inode) {
                     ports.push(port);
                     open.entry(port).or_default().push(ip);

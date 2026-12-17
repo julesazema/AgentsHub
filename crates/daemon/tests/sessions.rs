@@ -363,6 +363,32 @@ async fn lists_the_ports_a_session_listens_on() {
 }
 
 #[tokio::test]
+async fn an_agents_own_port_is_not_listed() {
+    let d = TestDaemon::start().await;
+    let (client, mut w) = d.connect().await;
+    let free = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (own, started) = (free(), free());
+    // A fake agent: listens itself (like claude's local server), and starts a dev server.
+    let bin = d.dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let listen = |port: u16| format!("import socket,time; s=socket.socket(); s.bind((\"127.0.0.1\", {port})); s.listen(); time.sleep(30)");
+    let agent = format!(
+        "#!/usr/bin/env python3\nimport subprocess,sys\nsubprocess.Popen([sys.executable, '-c', {:?}])\n{}\n",
+        listen(started),
+        listen(own)
+    );
+    std::fs::write(bin.join("agy"), agent).unwrap();
+    std::fs::set_permissions(bin.join("agy"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut spec = LaunchSpec::new(AgentKind::Agy, d.dir.path());
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    spec.env.insert("PATH".into(), path);
+    let s = client.create(spec).await.unwrap();
+    w.until_info("only the port it started", s.id, |i| i.ports == [started]).await;
+    client.request(Request::Kill { session: s.id }).await.unwrap();
+    d.stop().await;
+}
+
+#[tokio::test]
 async fn only_one_daemon_per_socket() {
     let d = TestDaemon::start().await;
     let cfg = agentshubd::Config::in_dir(d.dir.path(), "ahub".into());
