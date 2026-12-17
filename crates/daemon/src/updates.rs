@@ -42,6 +42,10 @@ struct Saved {
     /// The release downloaded and checked, ready to install.
     #[serde(default)]
     ready: Option<Ready>,
+    /// Updated some other way (from AgentsHub): the next check takes the notes of
+    /// the installed version for "What's new".
+    #[serde(default)]
+    whats_new: bool,
 }
 
 fn yes() -> bool {
@@ -84,10 +88,10 @@ struct Inner {
 
 impl Updates {
     pub fn load(state_dir: &Path) -> Self {
-        let saved = std::fs::read(state_dir.join(FILE))
+        let saved: Saved = std::fs::read(state_dir.join(FILE))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Saved { check: true, auto: true, installation: None, last_installed: None, ready: None });
+            .unwrap_or_else(|| serde_json::from_str("{}").unwrap());
         let phase = if saved.ready.as_ref().is_some_and(|r| r.file.is_file()) { UpdatePhase::Ready } else { UpdatePhase::Idle };
         let available = saved.ready.as_ref().map(|r| (r.release.clone(), None));
         Self { inner: Mutex::new(Inner { saved, available, phase }), busy: tokio::sync::Mutex::new(()) }
@@ -149,12 +153,26 @@ fn set_phase(hub: &Hub, phase: UpdatePhase) {
     changed(hub);
 }
 
+/// Asks the next check for the installed version's notes, to show them as "What's new".
+pub fn show_whats_new(state_dir: &Path) {
+    let path = state_dir.join(FILE);
+    let mut saved: serde_json::Value =
+        std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| serde_json::json!({}));
+    saved["whats_new"] = true.into();
+    let _ = std::fs::create_dir_all(state_dir);
+    if let Err(e) = crate::fsutil::write_atomic(&path, saved.to_string().as_bytes()) {
+        warn!("saving {}: {e}", path.display());
+    }
+}
+
 /// Looks for a new version every few hours, and downloads it when updates are automatic.
 pub async fn run(hub: Arc<Hub>) {
     if hub.cfg.update_manifest.is_empty() {
         return;
     }
-    tokio::time::sleep(FIRST_CHECK).await;
+    // What's new is wanted now, once the app said which version it is.
+    let soon = hub.updates.inner.lock().unwrap().saved.whats_new;
+    tokio::time::sleep(if soon { Duration::from_secs(5) } else { FIRST_CHECK }).await;
     let mut interval = tokio::time::interval(EVERY);
     loop {
         interval.tick().await;
@@ -184,6 +202,11 @@ pub async fn check(hub: &Arc<Hub>) -> Result<()> {
             Ok(manifest) => {
                 let installation = inner.saved.installation.clone();
                 let current = current_version(installation.as_ref());
+                if inner.saved.whats_new && manifest.version == current {
+                    inner.saved.whats_new = false;
+                    inner.saved.last_installed = Some(Release { version: current.clone(), notes: manifest.notes.clone() });
+                    save(hub, &inner);
+                }
                 inner.available = newer(&manifest.version, &current).then(|| {
                     let platform = installation
                         .and_then(|i| platform_key(i.kind))

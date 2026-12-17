@@ -34,6 +34,7 @@ pub fn take_over(cfg: &Config) -> Result<()> {
     if daemon_running(&legacy::runtime_dir()) {
         bail!("the AgentsHub daemon is still running its sessions: restart it from Pastre, or run `pastre shutdown`");
     }
+    let moving = legacy::state_dir().exists();
     for (from, to) in [(legacy::state_dir(), &cfg.state_dir), (legacy::config_dir(), &cfg.config_dir)] {
         if let Err(e) = move_entries(&from, to) {
             warn!("could not move {} to {}: {e}", from.display(), to.display());
@@ -46,6 +47,10 @@ pub fn take_over(cfg: &Config) -> Result<()> {
     let _ = fs::remove_dir_all(legacy::runtime_dir());
     let _ = fs::remove_dir_all(legacy::data_dir().join("bin"));
     let _ = fs::remove_dir(legacy::data_dir());
+    // Coming from AgentsHub: show what's new in Pastre (the old app installed it).
+    if moving {
+        crate::updates::show_whats_new(&cfg.state_dir);
+    }
     Ok(())
 }
 

@@ -146,3 +146,24 @@ async fn a_release_with_a_bad_signature_is_not_kept() {
     daemon.stop.send(()).unwrap();
     daemon.task.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn coming_from_agentshub_shows_whats_new() {
+    let dir = tempfile::tempdir().unwrap();
+    let signature = std::fs::read_to_string(format!("{FIXTURES}/pastre_0.9.1_amd64.deb.sig")).unwrap();
+    let mut cfg = pastred::Config::in_dir(dir.path(), "/nonexistent/pastre".into());
+    cfg.update_manifest = serve_release(Vec::new(), signature, "0.9.1").await;
+    // What legacy::take_over does once it moved AgentsHub's state.
+    pastred::updates::show_whats_new(&cfg.state_dir);
+    let daemon = start(cfg).await;
+    let (client, _events) = Client::connect(&daemon.socket, "test").await.unwrap();
+    let installation = Installation { kind: InstallKind::Deb, appimage: None, app_version: "0.9.1".into() };
+    assert_eq!(update(&client, UpdateAction::Installation { installation }).await.last_installed, None);
+
+    update(&client, UpdateAction::Check).await;
+    let state = wait_for(&client, "check", |s| s.last_installed.is_some()).await;
+    assert!(state.last_installed.unwrap().notes.contains("new name"));
+    assert_eq!(state.available, None);
+    daemon.stop.send(()).unwrap();
+    daemon.task.await.unwrap().unwrap();
+}
