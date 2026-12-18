@@ -224,6 +224,11 @@ export function activeTab(s: Pick<AppState, "tabs" | "active">): Tab | undefined
 
 type GitHubShown = Partial<Pick<AppState, "github" | "home">>;
 
+/** The session on screen: none under the home page or a GitHub view (the active one stays for later). */
+export function sessionInView(s: Pick<AppState, "active"> & GitHubShown): SessionId | null {
+  return s.home || s.github ? null : s.active;
+}
+
 /** The project shown in the tab bar: the one of its GitHub view in view, else the active tab's. */
 export function currentProject(s: Pick<AppState, "tabs" | "active" | "sessions"> & GitHubShown): string | null {
   if (s.github && !s.home) return s.github;

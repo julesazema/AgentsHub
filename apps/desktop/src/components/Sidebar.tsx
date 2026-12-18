@@ -22,7 +22,7 @@ import type { RecentDir, SessionInfo } from "../protocol";
 import { byProject, needsYou, projectOf, stateLine } from "../sessionText";
 import { IS_DESKTOP, setLayout } from "../platform";
 import { moveProject } from "../projectOrder";
-import { currentProject, mainView, useApp } from "../store";
+import { currentProject, mainView, sessionInView, useApp } from "../store";
 import { GitHubMark } from "./GitHubMark";
 import { StatusDot } from "./StatusDot";
 import { RenameInput } from "./TabBar";
@@ -263,7 +263,7 @@ export function Sidebar() {
 function SelectionMark({ container }: { container: React.RefObject<HTMLDivElement | null> }) {
   const mark = useRef<HTMLDivElement>(null);
   // Rendered again when the session in view changes (the sidebar itself isn't).
-  useApp((s) => (s.home ? null : s.active));
+  useApp(sessionInView);
   useApp((s) => s.collapsedProjects);
   // Re-placed after every render of the sidebar (sessions come, go, fold, change height).
   useLayoutEffect(() => {
@@ -312,7 +312,7 @@ function FoldedSummary({ sessions }: { sessions: SessionInfo[] }) {
 
 function SessionRow({ info }: { info: SessionInfo }) {
   const now = useNow(1000);
-  const active = useApp((s) => s.active === info.id && !s.home);
+  const active = useApp((s) => sessionInView(s) === info.id);
   const renaming = useApp((s) => s.renaming?.id === info.id && s.renaming.in === "sidebar");
   const classes = ["session-row", active && "selected", needsYou(info) && "needs-you", info.status === "exited" && "exited"]
     .filter(Boolean)

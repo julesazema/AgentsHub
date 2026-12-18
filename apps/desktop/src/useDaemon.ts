@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { connectBridge, onBridgeEvent, request } from "./daemon";
 import { IS_DESKTOP } from "./platform";
-import { useApp } from "./store";
+import { sessionInView, useApp } from "./store";
 import { followNotifications, registerServiceWorker } from "./web/push";
 
 /** Connects to the daemon and keeps the store in step with it. */
@@ -22,9 +22,12 @@ export function useDaemon() {
 
 /** Clears the attention flag of the session the user is looking at. */
 function useAttentionAck() {
-  // Under the home page no session is in view.
-  const active = useApp((s) => (s.home ? null : s.active));
-  const attention = useApp((s) => (s.active && !s.home ? (s.sessions[s.active]?.attention ?? false) : false));
+  // Under the home page or a GitHub view no session is in view.
+  const active = useApp(sessionInView);
+  const attention = useApp((s) => {
+    const id = sessionInView(s);
+    return id ? (s.sessions[id]?.attention ?? false) : false;
+  });
   const [focused, setFocused] = useState(() => document.hasFocus());
   useEffect(() => {
     const on = () => setFocused(true);
