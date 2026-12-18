@@ -55,7 +55,7 @@ import { projectOf } from "../sessionText";
 import { useApp } from "../store";
 import { pasteWhenReady } from "../terminals";
 import { byMilestone, focusIssues, inProgress, type Focus } from "../githubOrder";
-import { pullState, recordPulls, useProjectGitHub } from "../githubState";
+import { isUnread, markPullRead, pullState, recordPulls, useProjectGitHub, useSeenPulls } from "../githubState";
 import { IS_DESKTOP } from "../platform";
 import { Markdown, MarkdownFiles } from "./Markdown";
 import { Avatar } from "./Avatar";
@@ -114,6 +114,10 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
   const root = useRef<HTMLDivElement>(null);
   const scrolled = useRef(0);
   const links = useSessionLinks(project);
+  // The pull requests, read in the background whatever the page: their count and what is unread.
+  const watched = useProjectGitHub(project);
+  const seen = useSeenPulls();
+  const unread = watched.pulls?.some((p) => isUnread(project, p, seen)) ?? false;
   const open = useCallback((item: Opened) => {
     if (root.current) scrolled.current = root.current.scrollTop;
     setOpened(item);
@@ -133,7 +137,7 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
         .then(({ repo, data }) => {
           const entry = { repo, data, at: Date.now() };
           cache.set(`${project}|${which}`, entry);
-          if (data.page === "pulls") recordPulls(project, data.pulls, repo.viewer);
+          if (data.page === "pulls") recordPulls(project, data.pulls, repo.viewer, data.total);
           setError(null);
           setLoaded((current) => (current === undefined || current.data.page === which ? entry : current));
         })
@@ -168,7 +172,7 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
   const data = loaded?.data.page === reads(page) ? loaded.data : undefined;
   const count = (p: View) => {
     const d = cache.get(`${project}|${reads(p)}`)?.data;
-    if (d?.page === "pulls") return d.total;
+    if (p === "pulls") return d?.page === "pulls" ? d.total : watched.total;
     if (p === "issues" && d?.page === "issues") return d.total;
     return undefined;
   };
@@ -217,6 +221,7 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
           >
             {p.label}
             {count(p.id) !== undefined && <span className="gh-count">{count(p.id)}</span>}
+            {p.id === "pulls" && unread && <span className="gh-unread" title="Unread on GitHub" aria-label="unread" />}
           </button>
         ))}
       </nav>
@@ -280,6 +285,10 @@ function OpenedItem({
   const [stack, setStack] = useState<Opened[]>([item]);
   const open = useCallback((next: Opened) => setStack((s) => [...s, next]), []);
   const shown = stack[stack.length - 1];
+  // Read here: its notification no longer counts as unread.
+  useEffect(() => {
+    if (shown.kind === "pull") markPullRead(project, shown.number);
+  }, [project, shown]);
   const back = stack.length > 1 ? () => setStack((s) => s.slice(0, -1)) : onBack;
   const backTo =
     stack.length > 1
@@ -497,6 +506,7 @@ function Pulls({
   const [filter, setFilter] = useState<"open" | "review" | "sessions">("open");
   const open = useContext(OpenItem);
   const setOpened = (number: number) => open({ kind: "pull", number });
+  const seen = useSeenPulls();
   // At the top, the one a session works on (none when no session does).
   const pick = useCurrentPull(project, links, pulls)?.pull;
   if (pulls.length === 0) {
@@ -539,6 +549,7 @@ function Pulls({
                 <GitPullRequest size={16} className={p.draft ? "gh-icon muted" : "gh-icon open"} />
                 <span className="gh-row-main">
                   <button className="gh-row-title link" onClick={() => setOpened(p.number)}>
+                    {isUnread(project, p, seen) && <span className="gh-unread" title="Unread on GitHub" aria-label="unread" />}
                     {p.title} <span className="gh-muted">#{p.number}</span>
                   </button>
                   <span className="gh-row-meta">
@@ -869,7 +880,9 @@ function IssuePage({
       .finally(() => setLoading(false));
   }, [key, project, number]);
   useEffect(load, [load]);
-  useEffect(() => top.current?.scrollIntoView({ block: "start" }), []);
+  useEffect(() => {
+    top.current?.scrollIntoView({ block: "start" });
+  }, []);
   const head = issue ?? summary;
   if (!head) {
     return (
@@ -1105,7 +1118,9 @@ function PullPage({
       .finally(() => setLoading(false));
   }, [key, project, number]);
   useEffect(load, [load]);
-  useEffect(() => top.current?.scrollIntoView({ block: "start" }), []);
+  useEffect(() => {
+    top.current?.scrollIntoView({ block: "start" });
+  }, []);
   const head = summary ?? pull;
   if (!head) {
     return (

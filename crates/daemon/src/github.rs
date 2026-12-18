@@ -23,9 +23,18 @@ pub fn page(path: &Path, page: GitHubPage) -> Result<(GhRepo, GhPageData)> {
     let vars = [("owner", owner), ("name", name)];
     match page {
         GitHubPage::Pulls => {
+            // The user's unread notifications, read alongside: none when gh may not read them.
+            let inbox = format!("repos/{owner}/{name}/notifications?per_page=100");
+            let inbox = std::thread::spawn(move || gh::<Vec<Notification>>(&["api", &inbox]));
             let data: Data<PullsRepo> = graphql(PULLS, &vars)?;
+            let unread = inbox.join().ok().and_then(Result::ok).map(unread_pulls).unwrap_or_default();
             let viewer = data.viewer.login.clone();
-            let pulls = data.repository.pull_requests.nodes.into_iter().map(|p| p.into_pull(&viewer)).collect();
+            let pulls = data.repository.pull_requests.nodes.into_iter().map(|p| {
+                let mut pull = p.into_pull(&viewer);
+                pull.unread_since = unread.get(&pull.number).cloned();
+                pull
+            });
+            let pulls = pulls.collect();
             let total = data.repository.pull_requests.total_count;
             Ok((data.repository.repo.into_repo(viewer), GhPageData::Pulls { pulls, total }))
         }
@@ -675,6 +684,7 @@ impl Pull {
             review_requested,
             reviews,
             open_threads,
+            unread_since: None,
         }
     }
 }
@@ -1575,6 +1585,34 @@ impl Release {
     }
 }
 
+/// A thread of the user's GitHub inbox (`GET /repos/…/notifications`: unread ones only).
+#[derive(Deserialize)]
+struct Notification {
+    updated_at: String,
+    subject: NotificationSubject,
+}
+
+#[derive(Deserialize)]
+struct NotificationSubject {
+    #[serde(rename = "type")]
+    kind: String,
+    url: Option<String>,
+}
+
+/// The pull requests with unread notifications, by number: when each last moved.
+fn unread_pulls(inbox: Vec<Notification>) -> BTreeMap<u32, String> {
+    let mut unread = BTreeMap::new();
+    for n in inbox.into_iter().filter(|n| n.subject.kind == "PullRequest") {
+        let number = n.subject.url.as_deref().and_then(|u| u.rsplit_once("/pulls/")).and_then(|(_, n)| n.parse().ok());
+        let Some(number) = number else { continue };
+        let at: &mut String = unread.entry(number).or_default();
+        if n.updated_at > *at {
+            *at = n.updated_at;
+        }
+    }
+    unread
+}
+
 #[derive(Deserialize)]
 struct Runs {
     workflow_runs: Vec<Run>,
@@ -1818,6 +1856,17 @@ mod tests {
         assert_eq!(seconds_between("2026-12-17T13:49:46Z", "2026-12-17T14:02:48Z"), Some(782));
         assert_eq!(seconds_between("2026-12-31T23:59:59Z", "2027-01-01T00:00:01Z"), Some(2));
         assert_eq!(epoch("1970-01-01T00:00:00Z"), Some(0));
+    }
+
+    #[test]
+    fn finds_the_unread_pull_requests() {
+        let inbox: Vec<Notification> = serde_json::from_value(json!([
+            {"updated_at": "2026-12-17T10:29:03Z", "subject": {"type": "PullRequest", "url": "https://api.github.com/repos/o/n/pulls/190"}},
+            {"updated_at": "2026-12-17T13:05:22Z", "subject": {"type": "Issue", "url": "https://api.github.com/repos/o/n/issues/189"}},
+            {"updated_at": "2026-12-15T14:53:28Z", "subject": {"type": "CheckSuite", "url": null}}
+        ]))
+        .unwrap();
+        assert_eq!(unread_pulls(inbox), BTreeMap::from([(190, "2026-12-17T10:29:03Z".to_string())]));
     }
 
     #[test]

@@ -12,6 +12,8 @@ interface ProjectGitHub {
   /** The repository around the project (null: none). */
   repo?: RepoInfo | null;
   pulls?: GhPull[];
+  /** How many are open (more than `pulls` holds when there are many). */
+  total?: number;
   /** Who `gh` is signed in as. */
   viewer?: string;
   /** When the pull requests were read. */
@@ -28,8 +30,41 @@ function update(project: string, part: Partial<ProjectGitHub>) {
 }
 
 /** Pull requests read elsewhere (the GitHub view): kept here too. */
-export function recordPulls(project: string, pulls: GhPull[], viewer: string) {
-  update(project, { pulls, viewer, at: Date.now() });
+export function recordPulls(project: string, pulls: GhPull[], viewer: string, total: number) {
+  update(project, { pulls, total, viewer, at: Date.now() });
+}
+
+/** Pull requests read in Pastre: when, by `project#number` (kept across restarts). */
+const SEEN_KEY = "pastre.pullsSeen";
+/** Forgotten after this long. */
+const SEEN_FOR_MS = 90 * 24 * 3600_000;
+
+function loadSeen(): Record<string, number> {
+  try {
+    const all = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}") as Record<string, number>;
+    return Object.fromEntries(Object.entries(all).filter(([, at]) => typeof at === "number" && Date.now() - at < SEEN_FOR_MS));
+  } catch {
+    return {};
+  }
+}
+
+export const useSeenPulls = create<Record<string, number>>(() => loadSeen());
+
+/** Pull request `number` read now: its GitHub notification no longer counts as unread here. */
+export function markPullRead(project: string, number: number) {
+  useSeenPulls.setState({ [`${project}#${number}`]: Date.now() });
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(useSeenPulls.getState()));
+  } catch {
+    // Storage full or off: read for this run only.
+  }
+}
+
+/** It has an unread GitHub notification that came after it was last read in Pastre. */
+export function isUnread(project: string, pull: GhPull, seen: Record<string, number>): boolean {
+  if (!pull.unread_since) return false;
+  const read = seen[`${project}#${pull.number}`];
+  return read === undefined || read < Date.parse(pull.unread_since);
 }
 
 export function isGitHub(url: string | null | undefined): url is string {
@@ -50,7 +85,7 @@ function watch(project: string): () => void {
       const p = useGitHub.getState().projects[project];
       if (stopped || !isGitHub(p?.repo?.web_url) || document.visibilityState !== "visible") return;
       github(project, "pulls")
-        .then(({ repo, data }) => data.page === "pulls" && recordPulls(project, data.pulls, repo.viewer))
+        .then(({ repo, data }) => data.page === "pulls" && recordPulls(project, data.pulls, repo.viewer, data.total))
         .catch(() => {}); // gh missing or signed out: the GitHub view says so
     };
     const readRepo = () =>

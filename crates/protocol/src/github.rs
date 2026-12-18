@@ -104,6 +104,9 @@ pub struct GhPull {
     pub reviews: Vec<GhReviewer>,
     /// Review comments not marked resolved, the first comment of each thread.
     pub open_threads: Vec<GhThread>,
+    /// When its unread GitHub notification last moved (none: nothing unread, or an older daemon).
+    #[serde(default)]
+    pub unread_since: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

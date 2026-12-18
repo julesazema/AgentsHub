@@ -296,7 +296,7 @@ const ghPages: Record<string, unknown> = {
         ],
       }),
       ghPull({
-        number: 23, title: "Auth: refresh tokens before they expire", branch: "fix-auth", updated_at: ghAgo(12), comments: 5,
+        number: 23, title: "Auth: refresh tokens before they expire", branch: "fix-auth", updated_at: ghAgo(12), unread_since: ghAgo(12), comments: 5,
         additions: 312, deletions: 41, changed_files: 6, checks: "failing", passed_checks: 2, review: "changes_requested",
         failed_checks: [{ name: "test", conclusion: "FAILURE", url: "https://github.com/alex/shop-api/actions/runs/1/job/2", title: "1 test failed: auth::refresh_wraps" }],
         reviews: [{ login: "sam", state: "CHANGES_REQUESTED" }],
@@ -307,7 +307,7 @@ const ghPages: Record<string, unknown> = {
       }),
       ghPull({ number: 24, title: "Orders: paginate the list endpoint", branch: "orders-v2", updated_at: ghAgo(70), comments: 2, review: "approved", reviews: [{ login: "sam", state: "APPROVED" }] }),
       ghPull({ number: 21, title: "Move the database client to a pool", branch: "db-pool", draft: true, updated_at: ghAgo(190), checks: "pending", pending_checks: 2, passed_checks: 1 }),
-      ghPull({ number: 19, title: "Docs: the API's error codes", branch: "docs-errors", author: "sam", updated_at: ghAgo(1500), comments: 1, review_requested: true, review: "required" }),
+      ghPull({ number: 19, title: "Docs: the API's error codes", branch: "docs-errors", author: "sam", updated_at: ghAgo(1500), unread_since: ghAgo(1500), comments: 1, review_requested: true, review: "required" }),
     ],
   },
   issues: {

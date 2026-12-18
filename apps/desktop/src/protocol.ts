@@ -191,6 +191,8 @@ export interface GhPull {
   review_requested: boolean;
   reviews: { login: string; state: string }[];
   open_threads: GhThread[];
+  /** When its unread GitHub notification last moved (none: nothing unread, or an older daemon). */
+  unread_since?: string | null;
 }
 
 export interface GhCheck {

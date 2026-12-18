@@ -98,6 +98,22 @@
   font-size: 11px;
   color: var(--muted);
 }
+/* A pull request with an unread GitHub notification (on its row and on the page's tab). */
+.gh-unread {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+  flex: none;
+}
+.gh-pages .gh-unread {
+  position: relative;
+  top: -5px;
+  margin: 0 0 0 -4px;
+}
 
 .gh-body {
   flex: 1;
