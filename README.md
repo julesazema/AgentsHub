@@ -16,7 +16,7 @@ That's all: Pastre then appears in your applications menu. The command works on 
 
 **Updates**: Pastre downloads new versions in the background and installs them the next time it starts, with no password: you see what's new once it's done. Or install one right away from the status bar ("Update to …"), or from your phone, which gets a notification when a version is ready.
 
-You also need the agents themselves ([Claude Code](https://docs.anthropic.com/en/docs/claude-code), agy) and `git`.
+You also need the agents themselves ([Claude Code](https://docs.anthropic.com/en/docs/claude-code), agy) and `git`. The GitHub view of a project uses the [`gh`](https://cli.github.com) command, signed in with `gh auth login`.
 
 <details>
 <summary>Manual install, uninstall, details</summary>
@@ -152,7 +152,7 @@ claude sessions report their status through per-session hooks (`claude --setting
 ## Releasing
 
 1. Bump `version` in `Cargo.toml` (`[workspace.package]`; the app takes its version from there) and commit.
-2. `git tag -a v0.2.0 -F notes.md` and `git push --follow-tags`. The tag's message is the release notes, on GitHub and in the app's update dialog, which lays them out from this shape (`apps/desktop/src/releaseNotes.ts`):
+2. `git tag -a vX.Y.Z -F notes.md` and `git push --follow-tags`. The tag's message is the release notes, on GitHub and in the app's update dialog, which lays them out from this shape (`apps/desktop/src/releaseNotes.ts`):
 
    ```markdown
    The headline, in the banner
