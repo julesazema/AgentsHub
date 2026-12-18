@@ -17,7 +17,7 @@ import {
 import {
   ArrowLeft,
   BookOpen,
-  CalendarDays,
+  ChartGantt,
   CircleCheck,
   CircleDot,
   CircleSlash,
@@ -63,7 +63,7 @@ import { IS_DESKTOP } from "../platform";
 import { Markdown, MarkdownFiles } from "./Markdown";
 import { Avatar } from "./Avatar";
 import { kept } from "../kept";
-import { GitHubCalendar } from "./GitHubCalendar";
+import { GitHubTimeline } from "./GitHubTimeline";
 import { GitHubMark } from "./GitHubMark";
 import "./GitHubView.css";
 
@@ -1942,7 +1942,7 @@ const COLUMN_COLOR: Record<string, string> = {
   PURPLE: "#bb9af7",
 };
 
-/** The roadmap's board as columns or as a calendar, by project (kept across restarts). */
+/** The roadmap's board as columns or as a timeline ("calendar", what it was), by project (kept across restarts). */
 const boardView = kept("pastre.githubBoardView", ["board", "calendar"] as const);
 
 function Roadmap({
@@ -2057,8 +2057,8 @@ function Roadmap({
                   aria-pressed={view === "calendar"}
                   onClick={() => chooseView("calendar")}
                 >
-                  <CalendarDays size={14} />
-                  Calendar
+                  <ChartGantt size={14} />
+                  Timeline
                 </button>
               </span>
               <button className="small-button" onClick={() => browse(board.url)}>
@@ -2068,7 +2068,7 @@ function Roadmap({
             </span>
           </div>
           {view === "calendar" ? (
-            <GitHubCalendar
+            <GitHubTimeline
               board={board}
               milestones={data.milestones}
               colors={(column) => {
@@ -2077,7 +2077,7 @@ function Roadmap({
               }}
               viewer={repo.viewer}
               onlyMine={onlyMine}
-              editable={!phone}
+              phone={phone}
               onOpen={(item) => item.url && openLink(item.url, item.kind === "pull" ? "pull" : "issue", item.number)}
             />
           ) : (

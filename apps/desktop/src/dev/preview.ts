@@ -720,6 +720,20 @@ if (params.get("fit") === "0") localStorage.setItem("pastre.mobileFit", "0");
 // ?usage=0: the sidebar's usage block closed (its gauge button off).
 localStorage.setItem("pastre.usageOpen", params.get("usage") === "0" ? "0" : "1");
 
+if (params.get("many")) {
+  type Column = { items: Record<string, unknown>[] };
+  const { columns } = (ghPages.roadmap as { projects: { columns: Column[] }[] }).projects[0];
+  for (let i = 0; i < 60; i++) {
+    const from = i * 3 - 100;
+    const done = from < -20;
+    columns[done ? 3 : i % 3].items.push({
+      kind: "issue", number: 100 + i, title: `Card ${i + 1} of a long roadmap, with a title that goes on`, url: `https://github.com/alex/shop-api/issues/${100 + i}`,
+      state: done ? "CLOSED" : "OPEN", assignees: i % 4 === 3 ? [] : [["alex", "sam", "kim"][i % 3]], id: `M${i}`, issue_id: `MISSUE${i}`,
+      milestone: done ? "1.3" : i < 45 ? "1.4" : "Later", start: ghDay(from), end: ghDay(from + 1 + (i % 12)),
+    });
+  }
+}
+
 await import("../main");
 
 if (params.get("open")) {
@@ -736,10 +750,10 @@ if (params.get("github")) {
     setTimeout(() => {
       const tab = [...document.querySelectorAll<HTMLButtonElement>(".gh-pages button")].find((b) => label && b.textContent?.startsWith(label));
       tab?.click();
-      // &calendar=1: the roadmap's board as a calendar.
+      // &calendar=1: the roadmap's board as a timeline (&many=1: with sixty more cards).
       if (params.get("calendar"))
         setTimeout(() => {
-          [...document.querySelectorAll<HTMLButtonElement>(".gh-segmented button")].find((b) => b.textContent?.includes("Calendar"))?.click();
+          [...document.querySelectorAll<HTMLButtonElement>(".gh-segmented button")].find((b) => b.textContent?.includes("Timeline"))?.click();
         }, 300);
       // &issue=N: that issue, read whole.
       if (params.get("issue"))
@@ -789,7 +803,7 @@ if (params.get("mgithub")) {
     tab?.click();
     if (params.get("pick")) setTimeout(() => host.querySelectorAll<HTMLButtonElement>(".gh-row-title.link")[Number(params.get("pick"))]?.click(), 300);
     if (params.get("calendar"))
-      setTimeout(() => [...host.querySelectorAll<HTMLButtonElement>(".gh-segmented button")].find((b) => b.textContent?.includes("Calendar"))?.click(), 300);
+      setTimeout(() => [...host.querySelectorAll<HTMLButtonElement>(".gh-segmented button")].find((b) => b.textContent?.includes("Timeline"))?.click(), 300);
   }, 600);
 }
 
