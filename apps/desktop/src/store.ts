@@ -124,7 +124,6 @@ export interface AppState {
   projectOrder: string[];
   /** Color theme id (themes.ts). */
   theme: string;
-  tabStyle: TabStyle;
   /** How the sidebar marks the session in view. */
   renaming: Renaming | null;
   contextMenu: ContextMenuRequest | null;
@@ -175,22 +174,10 @@ function loadGitHub(tabs: string[]): string | null {
 const FILES_WIDTH_KEY = "pastre.filesWidth";
 export const FILES_WIDTH = { min: 200, max: 640, initial: 300 };
 const THEME_KEY = "pastre.theme";
-const TAB_STYLE_KEY = "pastre.tabStyle";
 
-export const TAB_STYLES = [
-  { id: "pills", name: "Pills", description: "Rounded, floating" },
-  { id: "underline", name: "Underline", description: "Flat, an accent line under the active one" },
-  { id: "segments", name: "Segments", description: "Equal widths across the bar" },
-  { id: "wide", name: "Wide underline", description: "Underline, at equal widths across the bar" },
-] as const;
-export type TabStyle = (typeof TAB_STYLES)[number]["id"];
-function loadTabStyle(): TabStyle {
-  const v = localStorage.getItem(TAB_STYLE_KEY);
-  return TAB_STYLES.find((t) => t.id === v)?.id ?? "underline";
-}
-
-// The sidebar's selection style was a setting while being tried out: forget it.
+// The sidebar's selection style and the tabs' style were settings while being tried out: forget them.
 localStorage.removeItem("pastre.selectionStyle");
+localStorage.removeItem("pastre.tabStyle");
 const OLD_TABS_KEY = "pastre.tabs";
 
 function loadLayout(): { tabs: Tab[]; active: SessionId | null } {
@@ -309,7 +296,6 @@ export const useApp = create<AppState>((set, get) => ({
   collapsedProjects: loadPaths(COLLAPSED_KEY),
   projectOrder: loadPaths(PROJECT_ORDER_KEY),
   theme: themeById(localStorage.getItem(THEME_KEY)).id,
-  tabStyle: loadTabStyle(),
   renaming: null,
   contextMenu: null,
   dragging: null,
@@ -460,7 +446,6 @@ useApp.subscribe((s, prev) => {
     else localStorage.removeItem(GITHUB_KEY);
   }
   if (s.filesWidth !== prev.filesWidth) localStorage.setItem(FILES_WIDTH_KEY, String(Math.round(s.filesWidth)));
-  if (s.tabStyle !== prev.tabStyle) localStorage.setItem(TAB_STYLE_KEY, s.tabStyle);
   if (s.theme !== prev.theme) {
     localStorage.setItem(THEME_KEY, s.theme);
     applyTheme(s.theme);

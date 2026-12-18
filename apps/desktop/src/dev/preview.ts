@@ -711,7 +711,6 @@ if (view === "tabs" || view === "split") {
   localStorage.setItem("pastre.layout", JSON.stringify({ tabs, active: a.id }));
 }
 if (params.get("theme")) localStorage.setItem("pastre.theme", params.get("theme")!);
-if (params.get("tabs")) localStorage.setItem("pastre.tabStyle", params.get("tabs")!);
 if (params.get("sidebar") === "0") localStorage.setItem("pastre.sidebar", "0");
 if (params.get("files")) localStorage.setItem("pastre.files", "1");
 // ?mobile=1: the phone layout (&open=N shows the Nth session).

@@ -19,7 +19,7 @@ import { checkForUpdate, offerUpdate, updateSettings } from "../updates";
 import { Modal } from "./Modal";
 import { RemoteAccess } from "./RemoteAccess";
 import { CheckRow, Group, ItemText } from "./SettingsParts";
-import { TabStylePicker, ThemePicker } from "./ThemePicker";
+import { ThemePicker } from "./ThemePicker";
 
 const ALL_SECTIONS = [
   { id: "appearance", name: "Appearance", icon: Palette },
@@ -253,16 +253,10 @@ export function Settings() {
     switch (section) {
       case "appearance":
         return (
-          <>
-            <div className="settings-group">
-              <div className="settings-group-title">Theme</div>
-              <ThemePicker />
-            </div>
-            <div className="settings-group">
-              <div className="settings-group-title">Tabs</div>
-              <TabStylePicker />
-            </div>
-          </>
+          <div className="settings-group">
+            <div className="settings-group-title">Theme</div>
+            <ThemePicker />
+          </div>
         );
       case "phone":
         return <PhoneViewPicker />;

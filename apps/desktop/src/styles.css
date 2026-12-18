@@ -162,33 +162,32 @@ kbd {
 .tabbar {
   display: flex;
   align-items: stretch;
-  gap: 2px;
-  padding: 6px 8px 0;
+  padding: 0 6px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   scrollbar-width: none;
 }
 
+/* Flat, a line under the active one; the agent's icon takes the color of the status. */
 .tab {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 120px;
+  min-width: 0;
   max-width: 240px;
-  padding: 7px 8px 7px 12px;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
+  padding: 10px 8px 9px 14px;
+  border: none;
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 transparent;
   color: var(--muted);
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
+  transition: box-shadow 0.15s, color 0.15s;
 }
 /* Dragging tabs: the one in hand fades, a bar marks where it lands. */
-.tab {
-  position: relative;
-}
 .tab.dragged {
   opacity: 0.4;
 }
@@ -216,14 +215,15 @@ kbd {
 }
 .tab:hover {
   color: var(--text);
-  background: var(--panel-2);
+  background: none;
+  box-shadow: inset 0 -2px 0 var(--border-strong);
 }
 .tab.active {
   color: var(--text);
-  background: var(--bg);
-  border-color: var(--border);
-  margin-bottom: -1px;
-  box-shadow: inset 0 2px 0 var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.tab.attention:not(.active) {
+  box-shadow: inset 0 -2px 0 var(--waiting);
 }
 .tab.attention:not(.active) .tab-name {
   color: var(--waiting);
@@ -233,6 +233,30 @@ kbd {
   text-decoration-color: var(--exited);
 }
 
+.tab-agent {
+  display: inline-flex;
+  margin-left: -2px;
+  color: var(--muted);
+}
+.tab.status-working .tab-agent {
+  color: var(--working);
+}
+.tab.status-waiting .tab-agent,
+.tab.attention .tab-agent {
+  color: var(--waiting);
+}
+.tab.status-idle .tab-agent {
+  color: var(--idle);
+}
+.tab.status-working .tab-agent svg {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.tab-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
 .tab-name {
   flex: 1;
   overflow: hidden;
@@ -1337,7 +1361,7 @@ button svg {
 }
 /* Home: an icon, apart from the session tabs, with the count of sessions that need you on it. */
 .tab-home {
-  background: none; /* not the generic button look; each tab style styles it like a tab */
+  background: none; /* not the generic button look */
 }
 .tabbar .tab.tab-home {
   position: relative;
@@ -2466,220 +2490,6 @@ button svg {
 }
 .home-header h1 {
   letter-spacing: -0.01em;
-}
-
-/* ── Tab styles (Settings → Appearance) ─────────────────────────── */
-.tab-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-.tab-agent {
-  display: none;
-  color: var(--muted);
-}
-
-/* Pills */
-.tabbar.tabs-pills {
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-}
-.tabs-pills .tab {
-  min-width: 0;
-  padding: 5px 8px 5px 12px;
-  margin: 0;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  box-shadow: none;
-}
-.tabs-pills .tab:hover {
-  background: var(--panel-2);
-}
-.tabs-pills .tab.active {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  box-shadow: none;
-}
-.tabs-pills .tab.attention:not(.active) {
-  background: color-mix(in srgb, var(--waiting) 12%, transparent);
-}
-.tabs-pills .tab-close {
-  border-radius: 999px;
-}
-
-/* Underline */
-.tabbar.tabs-underline {
-  gap: 0;
-  padding: 0 6px;
-}
-.tabs-underline .tab {
-  min-width: 0;
-  padding: 10px 8px 9px 14px;
-  margin: 0;
-  border: none;
-  border-radius: 0;
-  box-shadow: inset 0 -2px 0 transparent;
-  transition: box-shadow 0.15s, color 0.15s;
-}
-.tabs-underline .tab:hover {
-  background: none;
-  box-shadow: inset 0 -2px 0 var(--border-strong);
-}
-.tabs-underline .tab.active {
-  background: none;
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-.tabs-underline .tab.attention:not(.active) {
-  box-shadow: inset 0 -2px 0 var(--waiting);
-}
-.tabs-underline .tab-agent {
-  display: inline-flex;
-}
-.tabs-underline .tab .status-dot {
-  display: none;
-}
-.tabs-underline .tab .tab-agent {
-  margin-left: -2px;
-}
-.tabs-underline .tab.status-working .tab-agent {
-  color: var(--working);
-}
-.tabs-underline .tab.status-waiting .tab-agent,
-.tabs-underline .tab.attention .tab-agent {
-  color: var(--waiting);
-}
-.tabs-underline .tab.status-idle .tab-agent {
-  color: var(--idle);
-}
-.tabs-underline .tab.status-working .tab-agent svg {
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-/* Segments: equal widths */
-.tabbar.tabs-segments {
-  gap: 0;
-  padding: 0;
-}
-.tabs-segments .tab {
-  flex: 1 1 0;
-  max-width: none;
-  min-width: 110px;
-  justify-content: center;
-  margin: 0;
-  padding: 9px 8px 9px 12px;
-  border: none;
-  border-right: 1px solid var(--border);
-  border-radius: 0;
-  box-shadow: none;
-}
-.tabbar.tabs-pills .tab.tab-home {
-  margin-right: 5px;
-}
-.tabbar.tabs-pills .tab.tab-home::after {
-  right: -5px;
-}
-.tabbar.tabs-segments .tab.tab-home {
-  padding-inline: 16px;
-}
-.tabbar.tabs-segments .tab.tab-home::after {
-  display: none;
-}
-.tabs-segments .tab.active {
-  background: var(--bg);
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-.tabs-segments .tab.attention:not(.active) {
-  background: color-mix(in srgb, var(--waiting) 10%, transparent);
-}
-.tabs-segments .tab-text {
-  flex: 0 1 auto;
-}
-.tabs-segments .tabbar-spacer {
-  display: none;
-}
-
-/* Tab style picker */
-.tab-style-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
-.tab-style-option {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--panel);
-  text-align: left;
-}
-.tab-style-option.selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.tab-style-option .theme-name {
-  margin: 0;
-}
-
-/* Wide underline: underline look, segment widths */
-.tabbar.tabs-wide {
-  gap: 0;
-  padding: 0 6px;
-}
-.tabs-wide .tab {
-  flex: 1 1 0;
-  max-width: none;
-  min-width: 110px;
-  justify-content: center;
-  margin: 0;
-  padding: 10px 8px 9px 12px;
-  border: none;
-  border-radius: 0;
-  box-shadow: inset 0 -2px 0 var(--border);
-  transition: box-shadow 0.15s, color 0.15s, background 0.15s;
-}
-.tabs-wide .tab:hover {
-  background: color-mix(in srgb, var(--panel-2) 60%, transparent);
-  box-shadow: inset 0 -2px 0 var(--border-strong);
-}
-.tabs-wide .tab.active {
-  background: none;
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-.tabs-wide .tab.attention:not(.active) {
-  box-shadow: inset 0 -2px 0 var(--waiting);
-}
-.tabs-wide .tab-text {
-  flex: 0 1 auto;
-}
-.tabs-wide .tabbar-spacer {
-  display: none;
-}
-.tabs-wide .tab .status-dot {
-  display: none;
-}
-.tabs-wide .tab-agent {
-  display: inline-flex;
-}
-.tabs-wide .tab.status-working .tab-agent {
-  color: var(--working);
-}
-.tabs-wide .tab.status-working .tab-agent svg {
-  animation: pulse 1.2s ease-in-out infinite;
-}
-.tabs-wide .tab.status-waiting .tab-agent,
-.tabs-wide .tab.attention .tab-agent {
-  color: var(--waiting);
-}
-.tabs-wide .tab.status-idle .tab-agent {
-  color: var(--idle);
-}
-/* Equal widths, but the active tab always shows its whole name. */
-.tabs-segments .tab.active,
-.tabs-wide .tab.active {
-  min-width: max-content;
 }
 
 /* Project of the tabs, when the sidebar is hidden. */

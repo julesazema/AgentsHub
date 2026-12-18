@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { TAB_STYLES, useApp } from "../store";
+import { useApp } from "../store";
 import { THEMES, type Theme } from "../themes";
 
 /** A small drawing of the app in a theme's colors. */
@@ -46,26 +46,6 @@ export function ThemePicker() {
           title={t.description}
         >
           <Swatch theme={t} />
-          <span className="theme-name">
-            {t.id === current && <Check size={12} />} {t.name}
-          </span>
-          <span className="muted small">{t.description}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export function TabStylePicker() {
-  const current = useApp((s) => s.tabStyle);
-  return (
-    <div className="tab-style-grid">
-      {TAB_STYLES.map((t) => (
-        <button
-          key={t.id}
-          className={`tab-style-option${t.id === current ? " selected" : ""}`}
-          onClick={() => useApp.setState({ tabStyle: t.id })}
-        >
           <span className="theme-name">
             {t.id === current && <Check size={12} />} {t.name}
           </span>

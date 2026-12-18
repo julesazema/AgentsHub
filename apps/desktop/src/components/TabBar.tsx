@@ -21,7 +21,6 @@ import { leaves, type Tab as TabModel } from "../layout";
 import type { SessionInfo, SessionStatus } from "../protocol";
 import { activeTab, currentProject, mainView, projectTabs, useApp } from "../store";
 import { GitHubMark } from "./GitHubMark";
-import { StatusDot } from "./StatusDot";
 
 const AGENT_ICON = { claude: Sparkles, agy: Bot, custom: SquareTerminal } as const;
 
@@ -37,7 +36,6 @@ export function TabBar() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const waiting = useApp((s) => Object.values(s.sessions).filter((x) => x.attention || x.status === "waiting").length);
   const current = view === "terminals" ? shown : undefined;
-  const tabStyle = useApp((s) => s.tabStyle);
   const filesOpen = useApp((s) => s.filesOpen);
   const backTo = useApp((s) => (s.home && s.active ? s.sessions[s.active]?.name : undefined));
 
@@ -56,7 +54,7 @@ export function TabBar() {
 
   return (
     <div
-      className={`tabbar tabs-${tabStyle}${marker === null ? " drop-end" : ""}`}
+      className={`tabbar${marker === null ? " drop-end" : ""}`}
       role="tablist"
       // The pointer's position among the tabs picks the spot, so moving over a
       // tab's text or the gaps between tabs never changes it.
@@ -177,7 +175,7 @@ function GitHubTab({ project, active }: { project: string; active: boolean }) {
   );
 }
 
-/** One dot for the whole tab: whatever needs the user most. */
+/** One status for the whole tab: whatever needs the user most. */
 function summary(infos: SessionInfo[], focus: SessionInfo): { status: SessionStatus; attention: boolean } {
   const waiting = infos.find((i) => i.status === "waiting");
   if (waiting) return { status: "waiting", attention: waiting.attention };
@@ -200,13 +198,13 @@ function Tab({ tab, index, active, dropBefore }: { tab: TabModel; index: number;
   const info = sessions[tab.focus] ?? infos[0];
   const dragged = useApp((s) => s.dragging?.kind === "tab" && s.dragging.id === tab.id);
   if (!info) return null;
-  const dot = summary(infos, info);
+  const state = summary(infos, info);
   const AgentIcon = AGENT_ICON[info.agent] ?? SquareTerminal;
   const classes = [
     "tab",
-    `status-${dot.status}`,
+    `status-${state.status}`,
     active && "active",
-    dot.attention && "attention",
+    state.attention && "attention",
     infos.every((i) => i.status === "exited") && "exited",
     dragged && "dragged",
     dropBefore && "drop-before",
@@ -255,7 +253,6 @@ function Tab({ tab, index, active, dropBefore }: { tab: TabModel; index: number;
         ])
       }
     >
-      <StatusDot status={dot.status} attention={dot.attention} />
       <span className="tab-agent">
         <AgentIcon size={14} />
       </span>
