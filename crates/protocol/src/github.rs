@@ -293,6 +293,11 @@ pub struct GhProject {
     pub start_field: Option<GhField>,
     #[serde(default)]
     pub end_field: Option<GhField>,
+    /// The date fields of the repository's issues themselves (an organization's), when it has some.
+    #[serde(default)]
+    pub issue_start_field: Option<GhField>,
+    #[serde(default)]
+    pub issue_end_field: Option<GhField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -303,7 +308,7 @@ pub struct GhColumn {
     pub items: Vec<GhItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GhItem {
     /// `issue`, `pull` or `draft`.
     pub kind: String,
@@ -318,7 +323,13 @@ pub struct GhItem {
     /// Its id on the board (to change its dates); none outside a board.
     #[serde(default)]
     pub id: Option<String>,
-    /// Its start and target dates on the board (`YYYY-MM-DD`).
+    /// The id of the issue itself, whose own date fields it is planned with when it has them.
+    #[serde(default)]
+    pub issue_id: Option<String>,
+    /// Its milestone's title.
+    #[serde(default)]
+    pub milestone: Option<String>,
+    /// Its start and target dates (`YYYY-MM-DD`): the issue's own when it has them, else the board's.
     #[serde(default)]
     pub start: Option<String>,
     #[serde(default)]
@@ -344,9 +355,12 @@ pub struct GhField {
     pub name: String,
 }
 
-/// New dates for a card of a board (`Request::GitHubSetDates`): none clears one.
+/// New dates for a card of a board (`Request::GitHubSetDates`): none clears one. With `issue`,
+/// the fields are the issue's own (an organization's `Start date`, `Target date`), else the board's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GhDates {
+    #[serde(default)]
+    pub issue: Option<String>,
     pub project: String,
     pub item: String,
     pub start_field: Option<String>,

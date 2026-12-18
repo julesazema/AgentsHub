@@ -1629,3 +1629,32 @@ button.gh-check:hover {
 .github-view.phone .gh-cal-day {
   padding: 3px;
 }
+.gh-cal-group {
+  margin-left: 8px;
+}
+.gh-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gh-cal-legend .gh-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gh-cal-bar.milestone.colored {
+  background: color-mix(in srgb, var(--bar) 26%, var(--panel-2));
+  color: var(--bar);
+}
+.gh-cal-tray-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.github-view.phone .gh-cal-group {
+  margin-left: auto;
+}

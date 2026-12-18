@@ -334,21 +334,23 @@ const ghPages: Record<string, unknown> = {
         id: "PVT_preview",
         start_field: { id: "F_start", name: "Start date" },
         end_field: { id: "F_target", name: "Target date" },
+        issue_start_field: { id: "IF_start", name: "Start date" },
+        issue_end_field: { id: "IF_target", name: "Target date" },
         columns: [
           { name: "Todo", color: "GRAY", items: [
-            { kind: "issue", number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", state: "OPEN", assignees: ["alex"], id: "I20", start: ghDay(-2), end: ghDay(3) },
-            { kind: "issue", number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", state: "OPEN", assignees: ["sam"], id: "I18" },
+            { kind: "issue", number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", state: "OPEN", assignees: ["alex"], id: "I20", issue_id: "ISSUE20", milestone: "1.4", start: ghDay(-2), end: ghDay(3) },
+            { kind: "issue", number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", state: "OPEN", assignees: ["sam"], id: "I18", issue_id: "ISSUE18", milestone: "Later" },
             { kind: "draft", number: null, title: "Look at a CDN for product pictures", url: null, state: null, id: "I_cdn" },
           ] },
           { name: "In progress", color: "BLUE", items: [
-            { kind: "issue", number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", state: "OPEN", assignees: ["alex"], id: "I22", start: ghDay(-6), end: ghDay(1) },
+            { kind: "issue", number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", state: "OPEN", assignees: ["alex"], id: "I22", issue_id: "ISSUE22", milestone: "1.4", start: ghDay(-6), end: ghDay(1) },
           ] },
           { name: "In review", color: "YELLOW", items: [
             { kind: "pull", number: 23, title: "Auth: refresh tokens before they expire", url: "https://github.com/alex/shop-api/pull/23", state: "OPEN", id: "I23", iteration: { title: "Sprint 4", start: ghDay(-1), duration: 14 } },
-            { kind: "pull", number: 24, title: "Orders: paginate the list endpoint", url: "https://github.com/alex/shop-api/pull/24", state: "OPEN", assignees: ["alex", "kim"], id: "I24", start: ghDay(4), end: ghDay(9) },
+            { kind: "pull", number: 24, title: "Orders: paginate the list endpoint", url: "https://github.com/alex/shop-api/pull/24", state: "OPEN", assignees: ["alex", "kim"], id: "I24", milestone: "1.4", start: ghDay(4), end: ghDay(9) },
           ] },
           { name: "Done", color: "PURPLE", items: [
-            { kind: "issue", number: 12, title: "Health check endpoint", url: "https://github.com/alex/shop-api/issues/12", state: "CLOSED", id: "I12", end: ghDay(-9) },
+            { kind: "issue", number: 12, title: "Health check endpoint", url: "https://github.com/alex/shop-api/issues/12", state: "CLOSED", id: "I12", issue_id: "ISSUE12", milestone: "1.3", end: ghDay(-9) },
           ] },
         ],
       },

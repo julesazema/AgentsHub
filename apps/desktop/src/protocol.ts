@@ -313,6 +313,9 @@ export interface GhProject {
   id?: string | null;
   start_field?: { id: string; name: string } | null;
   end_field?: { id: string; name: string } | null;
+  /** The date fields of the repository's issues themselves (an organization's), when it has some. */
+  issue_start_field?: { id: string; name: string } | null;
+  issue_end_field?: { id: string; name: string } | null;
 }
 
 export interface GhItem {
@@ -323,15 +326,19 @@ export interface GhItem {
   state: string | null;
   /** Logins (absent from an older daemon). */
   assignees?: string[];
-  /** On a board: its id there, its start and target dates (`YYYY-MM-DD`), its iteration. */
+  /** On a board: its id there, the issue's own id, its milestone, its start and target dates
+   * (`YYYY-MM-DD`: the issue's own when it has them, else the board's), its iteration. */
   id?: string | null;
+  issue_id?: string | null;
+  milestone?: string | null;
   start?: string | null;
   end?: string | null;
   iteration?: { title: string; start: string; duration: number } | null;
 }
 
-/** New dates for a board's card: null clears one. */
+/** New dates for a board's card: null clears one. With `issue`, the fields are the issue's own. */
 export interface GhDates {
+  issue?: string | null;
   project: string;
   item: string;
   start_field: string | null;
