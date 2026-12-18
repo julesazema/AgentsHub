@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { showToast } from "../actions";
 import { githubSetDates } from "../daemon";
+import { kept } from "../kept";
 import type { GhItem, GhMilestone, GhProject } from "../protocol";
 import { Avatar } from "./Avatar";
 
@@ -103,8 +104,8 @@ type Drag = { key: string; grab: number };
 
 type GroupBy = "milestone" | "status";
 
-/** Calendars group by milestone unless set otherwise, by board. */
-const grouping = new Map<string, GroupBy>();
+/** Calendars group by milestone unless set otherwise, by board (kept across restarts). */
+const grouping = kept<GroupBy>("pastre.githubCalendarGroup", ["milestone", "status"]);
 
 /** Milestones' colors, in their order (none of teal, kept for what is yours). */
 const MILESTONE_COLORS = ["#7aa2f7", "#bb9af7", "#ff9e64", "#9ece6a", "#e0af68", "#f7768e", "#7dcfff", "#c0caf5"];

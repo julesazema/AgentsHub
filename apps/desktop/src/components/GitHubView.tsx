@@ -58,6 +58,7 @@ import { pullState, recordPulls, useProjectGitHub } from "../githubState";
 import { IS_DESKTOP } from "../platform";
 import { Markdown, MarkdownFiles } from "./Markdown";
 import { Avatar } from "./Avatar";
+import { kept } from "../kept";
 import { GitHubCalendar } from "./GitHubCalendar";
 import { GitHubMark } from "./GitHubMark";
 import "./GitHubView.css";
@@ -77,8 +78,8 @@ type Loaded = { repo: GhRepo; data: GhPageData; at: number };
 
 /** Pages read, by project and page, kept while Pastre runs. */
 const cache = new Map<string, Loaded>();
-/** The page last shown, by project. */
-const lastPage = new Map<string, GitHubPage>();
+/** The page last shown, by project (kept across restarts). */
+const lastPage = kept<GitHubPage>("pastre.githubPage", ["issues", "pulls", "roadmap", "actions"]);
 
 function errorText(e: unknown): string {
   return String(e).replace(/^Error: /, "");
@@ -1664,8 +1665,8 @@ const COLUMN_COLOR: Record<string, string> = {
   PURPLE: "#bb9af7",
 };
 
-/** The roadmap's board as columns or as a calendar, by project. */
-const boardView = new Map<string, "board" | "calendar">();
+/** The roadmap's board as columns or as a calendar, by project (kept across restarts). */
+const boardView = kept("pastre.githubBoardView", ["board", "calendar"] as const);
 
 function Roadmap({
   data,

@@ -165,6 +165,13 @@ function loadGitHubTabs(): string[] {
     return [];
   }
 }
+/** The project whose GitHub view was in view, to show it again at the next start. */
+const GITHUB_KEY = "pastre.github";
+
+function loadGitHub(tabs: string[]): string | null {
+  const project = localStorage.getItem(GITHUB_KEY);
+  return project && tabs.includes(project) ? project : null;
+}
 const FILES_WIDTH_KEY = "pastre.filesWidth";
 export const FILES_WIDTH = { min: 200, max: 640, initial: 300 };
 const THEME_KEY = "pastre.theme";
@@ -260,6 +267,8 @@ export function visibleSessions(s: Pick<AppState, "tabs" | "active" | "home"> & 
 }
 
 const saved = loadLayout();
+const savedGitHubTabs = loadGitHubTabs();
+const savedGitHub = loadGitHub(savedGitHubTabs);
 
 export const useApp = create<AppState>((set, get) => ({
   connection: "connecting",
@@ -293,9 +302,9 @@ export const useApp = create<AppState>((set, get) => ({
   historyFor: null,
   filesOpen: localStorage.getItem(FILES_KEY) === "1",
   filesWidth: Math.min(FILES_WIDTH.max, Math.max(FILES_WIDTH.min, Number(localStorage.getItem(FILES_WIDTH_KEY)) || FILES_WIDTH.initial)),
-  home: saved.active === null,
-  github: null,
-  githubTabs: loadGitHubTabs(),
+  home: savedGitHub === null && saved.active === null,
+  github: savedGitHub,
+  githubTabs: savedGitHubTabs,
   sidebarOpen: localStorage.getItem(SIDEBAR_KEY) !== "0",
   collapsedProjects: loadPaths(COLLAPSED_KEY),
   projectOrder: loadPaths(PROJECT_ORDER_KEY),
@@ -443,6 +452,13 @@ useApp.subscribe((s, prev) => {
   if (s.usageOpen !== prev.usageOpen) localStorage.setItem(USAGE_OPEN_KEY, s.usageOpen ? "1" : "0");
   if (s.filesOpen !== prev.filesOpen) localStorage.setItem(FILES_KEY, s.filesOpen ? "1" : "0");
   if (s.githubTabs !== prev.githubTabs) localStorage.setItem(GITHUB_TABS_KEY, JSON.stringify(s.githubTabs));
+  // The GitHub view in view (not under Home), to come back to it.
+  const shown = (x: typeof s) => (x.home ? null : x.github);
+  if (shown(s) !== shown(prev)) {
+    const project = shown(s);
+    if (project) localStorage.setItem(GITHUB_KEY, project);
+    else localStorage.removeItem(GITHUB_KEY);
+  }
   if (s.filesWidth !== prev.filesWidth) localStorage.setItem(FILES_WIDTH_KEY, String(Math.round(s.filesWidth)));
   if (s.tabStyle !== prev.tabStyle) localStorage.setItem(TAB_STYLE_KEY, s.tabStyle);
   if (s.theme !== prev.theme) {

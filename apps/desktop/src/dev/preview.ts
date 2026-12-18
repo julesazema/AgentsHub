@@ -688,7 +688,8 @@ if (params.get("many")) {
 }
 
 // Layout for the requested view.
-localStorage.clear();
+// &keep=1: what the last load left, as after a restart.
+if (!params.get("keep")) localStorage.clear();
 const [a, b] = sessions;
 if (view === "tabs" || view === "split") {
   const tab = (id: string) => ({ id: `t-${id}`, root: { kind: "leaf", session: id }, focus: id });
