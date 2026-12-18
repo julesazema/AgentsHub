@@ -48,7 +48,9 @@ export function useBackLayer(name: string, onClose: () => void): () => void {
   closeRef.current = onClose;
   const key = `pastreLayer:${name}`;
   useEffect(() => {
-    history.pushState({ ...(history.state ?? {}), [key]: true }, "");
+    // Back on its own entry (a session opened over it was left): no second one.
+    if (!(history.state as Record<string, unknown> | null)?.[key])
+      history.pushState({ ...(history.state ?? {}), [key]: true }, "");
     const onPop = () => {
       if (!(history.state as Record<string, unknown> | null)?.[key]) closeRef.current();
     };

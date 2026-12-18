@@ -202,6 +202,19 @@ button.m-update {
 .m-chip.working .m-chip-count {
   color: var(--working);
 }
+/* The projects' GitHub views, above the sessions. */
+.m-github {
+  margin: 2px 0 6px;
+  padding: 0 4px;
+}
+.m-github .m-badge {
+  width: 8px;
+  height: 8px;
+  margin-top: 0;
+}
+.m-github:empty {
+  display: none;
+}
 .m-home-tools + .m-list {
   padding-top: 0;
 }

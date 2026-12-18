@@ -1,4 +1,4 @@
-// The GitHub view on the phone: a layer over the session, for its project.
+// The GitHub view on the phone: a layer over the list, or over a session for its project.
 
 import { ChevronLeft } from "lucide-react";
 import { baseName } from "../format";

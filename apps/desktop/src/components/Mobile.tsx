@@ -34,7 +34,7 @@ import { recentDirs, request, sendInput, uploadPicture } from "../daemon";
 import { baseName, tildePath, useNow } from "../format";
 import { phoneView, setLayout, type PhoneView } from "../platform";
 import { AGENT_LABEL, profileSpec, type RecentDir, type SessionId, type SessionInfo } from "../protocol";
-import { byProject, needsYou, projectOf, stateLine } from "../sessionText";
+import { byProject, needsYou, projectOf, stateLine, type ProjectGroup } from "../sessionText";
 import { useApp, type MenuItem } from "../store";
 import { terminals } from "../terminals";
 import { asPaste, pictureReference, preparePicture } from "../web/pictures";
@@ -48,7 +48,8 @@ import { HistoryDialog } from "./HistoryDialog";
 import { MobileChat } from "./MobileChat";
 import { FileView, MobileFiles, resolveFile, useBackLayer } from "./MobileFiles";
 import { MobileGitHub } from "./MobileGitHub";
-import { isGitHub, useProjectGitHub } from "../githubState";
+import { isGitHub, needsAttention, pullState, sessionBranch, useProjectGitHub } from "../githubState";
+import { GitHubMark } from "./GitHubMark";
 import { MobileTerminal, READABLE_FONT, promptChoices, terminalText } from "./MobileTerminal";
 import { Settings } from "./Settings";
 import { StatusDot } from "./StatusDot";
@@ -66,6 +67,8 @@ export function MobileApp() {
   const conversationsOpen = useApp((s) => s.conversationsOpen);
   const historyFor = useApp((s) => s.historyFor);
   const [starting, setStarting] = useState(false);
+  // The project whose GitHub view is over the list: still there when a session opened from it closes.
+  const [github, setGitHub] = useState<string | null>(null);
 
   // Opens on the list, whatever the desktop layout last showed in this browser.
   useEffect(() => useApp.setState({ home: true }), []);
@@ -84,7 +87,12 @@ export function MobileApp() {
 
   return (
     <>
-      {session ? <SessionScreen key={session} id={session} /> : <ListScreen onNew={() => setStarting(true)} />}
+      {session ? (
+        <SessionScreen key={session} id={session} />
+      ) : (
+        <ListScreen onNew={() => setStarting(true)} onGitHub={setGitHub} />
+      )}
+      {!session && github && <MobileGitHub project={github} onClose={() => setGitHub(null)} />}
       {starting && <NewSession onClose={() => setStarting(false)} />}
       {settingsOpen && <Settings />}
       {conversationsOpen && <Conversations />}
@@ -284,7 +292,22 @@ function rank(info: SessionInfo): number {
   return ({ working: 2, starting: 3, idle: 4, exited: 5 } as const)[info.status] ?? 4;
 }
 
-function ListScreen({ onNew }: { onNew: () => void }) {
+/** A project's GitHub view, from the list; marked when a pull request needs you. Absent when it is not on GitHub. */
+function GitHubButton({ group, onOpen }: { group: ProjectGroup; onOpen: () => void }) {
+  const gh = useProjectGitHub(group.path);
+  if (!isGitHub(gh.repo?.web_url)) return null;
+  const waiting = needsAttention(gh, new Set(group.sessions.flatMap((s) => sessionBranch(s, gh.repo) ?? [])));
+  const why = waiting.map((p) => `#${p.number} ${p.review_requested ? "asks for your review" : pullState(p).text}`);
+  return (
+    <button className="m-chip" aria-label={[`GitHub: ${baseName(group.path)}`, ...why].join(", ")} onClick={onOpen}>
+      <GitHubMark size={15} />
+      {baseName(group.path)}
+      {waiting.length > 0 && <span className="m-badge" />}
+    </button>
+  );
+}
+
+function ListScreen({ onNew, onGitHub }: { onNew: () => void; onGitHub: (project: string) => void }) {
   const push = usePush();
   const sessions = useApp((s) => s.sessions);
   const tabs = useApp((s) => s.tabs);
@@ -294,7 +317,8 @@ function ListScreen({ onNew }: { onNew: () => void }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
 
-  const all = byProject(tabs, sessions, projectOrder)
+  const projects = byProject(tabs, sessions, projectOrder);
+  const all = projects
     .flatMap((g) => g.sessions)
     .sort((a, b) => rank(a) - rank(b) || b.status_changed_at_ms - a.status_changed_at_ms);
   const needs = all.filter(needsYou).length;
@@ -356,6 +380,11 @@ function ListScreen({ onNew }: { onNew: () => void }) {
       <main className="m-list">
         <UpdateCard />
         <NotificationsNudge push={push} />
+        <div className="m-chips m-github" role="group" aria-label="GitHub">
+          {projects.map((g) => (
+            <GitHubButton key={g.path} group={g} onOpen={() => onGitHub(g.path)} />
+          ))}
+        </div>
         {connection !== "connected" && all.length === 0 && <p className="m-empty">Connecting to your computer…</p>}
         {connection === "connected" && all.length === 0 && (
           <p className="m-empty">No sessions running. Start one with the button below.</p>
