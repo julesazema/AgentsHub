@@ -325,6 +325,7 @@ const ghPages: Record<string, unknown> = {
       {
         title: "shop-api roadmap",
         url: "https://github.com/users/alex/projects/1",
+        avatars: ghFaces,
         columns: [
           { name: "Todo", color: "GRAY", items: [
             { kind: "issue", number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", state: "OPEN", assignees: ["alex"] },

@@ -285,6 +285,8 @@ export interface GhProject {
   title: string;
   url: string;
   columns: { name: string; color: string | null; items: GhItem[] }[];
+  /** Avatar addresses of the people its cards are assigned to (absent from an older daemon). */
+  avatars?: Record<string, string>;
 }
 
 export interface GhItem {

@@ -19,7 +19,6 @@ import {
   Play,
   RefreshCw,
   Tag,
-  UserRound,
 } from "lucide-react";
 import { launch, lastProfileName, showToast } from "../actions";
 import { github, githubPull, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
@@ -1396,7 +1395,7 @@ function Roadmap({
                 onClick={() => setOnlyMine(!onlyMine)}
                 title={onlyMine ? "Show every card" : "Show only the cards assigned to you"}
               >
-                <UserRound size={13} />
+                <Avatar login={repo.viewer} url={board.avatars?.[repo.viewer]} size={16} />
                 Assigned to me · {mine}
               </button>
             )}
@@ -1430,12 +1429,22 @@ function Roadmap({
                           {item.state && item.state !== "OPEN" && ` · ${item.state.toLowerCase()}`}
                         </span>
                         <span>{item.title}</span>
-                        {!me && others.length > 0 && <span className="gh-muted">{others.join(", ")}</span>}
                         {session && <SessionChip info={session} />}
+                        {!me && others.length > 0 && (
+                          <span className="gh-card-people">
+                            <Faces logins={others} faces={board.avatars} />
+                            <span className="gh-muted">{others.join(", ")}</span>
+                          </span>
+                        )}
                         {me && (
                           <span className="gh-card-you">
-                            <UserRound size={13} />
-                            Assigned to you{others.length > 0 && <span> and {others.join(", ")}</span>}
+                            <Avatar login={repo.viewer} url={board.avatars?.[repo.viewer]} size={18} />
+                            Assigned to you
+                            {others.length > 0 && (
+                              <span className="gh-card-also" title={`Also ${others.join(", ")}`}>
+                                <Faces logins={others} faces={board.avatars} />
+                              </span>
+                            )}
                           </span>
                         )}
                       </div>
@@ -1449,6 +1458,17 @@ function Roadmap({
         </>
       )}
     </div>
+  );
+}
+
+/** People's pictures overlapping, as GitHub's boards show assignees. */
+function Faces({ logins, faces, size = 18 }: { logins: string[]; faces?: Record<string, string>; size?: number }) {
+  return (
+    <span className="gh-faces">
+      {logins.map((login) => (
+        <Avatar key={login} login={login} url={faces?.[login]} size={size} />
+      ))}
+    </span>
   );
 }
 

@@ -327,9 +327,9 @@ const PROJECTS: &str = query!(
         isArchived
         fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
         content { __typename
-          ... on Issue { number title url state assignees(first: 5) { nodes { login } } }
-          ... on PullRequest { number title url state assignees(first: 5) { nodes { login } } }
-          ... on DraftIssue { title assignees(first: 5) { nodes { login } } }
+          ... on Issue { number title url state assignees(first: 5) { nodes { login avatarUrl(size: 64) } } }
+          ... on PullRequest { number title url state assignees(first: 5) { nodes { login avatarUrl(size: 64) } } }
+          ... on DraftIssue { title assignees(first: 5) { nodes { login avatarUrl(size: 64) } } }
         }
       } }
     } }"
@@ -993,7 +993,9 @@ enum ItemContent {
 
 const NO_STATUS: &str = "No status";
 
-fn logins(nodes: Nodes<Login>) -> Vec<String> {
+/// The logins, their avatars noted in `faces`.
+fn logins(nodes: Nodes<Login>, faces: &mut Faces) -> Vec<String> {
+    nodes.nodes.iter().for_each(|l| faces.see(Some(l)));
     nodes.nodes.into_iter().map(|l| l.login).collect()
 }
 
@@ -1006,6 +1008,7 @@ impl Project {
             .into_iter()
             .map(|o| GhColumn { name: o.name, color: o.color, items: Vec::new() })
             .collect();
+        let mut faces = Faces::default();
         for item in self.items.nodes.into_iter().filter(|i| !i.is_archived) {
             let item_data = match item.content {
                 Some(ItemContent::Issue { number, title, url, state, assignees }) => GhItem {
@@ -1014,7 +1017,7 @@ impl Project {
                     title,
                     url: Some(url),
                     state: Some(state),
-                    assignees: logins(assignees),
+                    assignees: logins(assignees, &mut faces),
                 },
                 Some(ItemContent::PullRequest { number, title, url, state, assignees }) => GhItem {
                     kind: "pull".into(),
@@ -1022,7 +1025,7 @@ impl Project {
                     title,
                     url: Some(url),
                     state: Some(state),
-                    assignees: logins(assignees),
+                    assignees: logins(assignees, &mut faces),
                 },
                 Some(ItemContent::DraftIssue { title, assignees }) => GhItem {
                     kind: "draft".into(),
@@ -1030,7 +1033,7 @@ impl Project {
                     title,
                     url: None,
                     state: None,
-                    assignees: logins(assignees),
+                    assignees: logins(assignees, &mut faces),
                 },
                 Some(ItemContent::Other) | None => continue,
             };
@@ -1042,7 +1045,7 @@ impl Project {
         }
         // "No status" last.
         columns.sort_by_key(|c| c.name == NO_STATUS);
-        GhProject { title: self.title, url: self.url, columns }
+        GhProject { title: self.title, url: self.url, columns, avatars: faces.0 }
     }
 }
 
@@ -1252,7 +1255,7 @@ mod tests {
                 {"isArchived": false, "fieldValueByName": null, "content": {"__typename": "DraftIssue", "title": "idea"}},
                 {"isArchived": true, "fieldValueByName": {"name": "Todo"}, "content": {"__typename": "Issue", "number": 2, "title": "old", "url": "u2", "state": "OPEN"}},
                 {"isArchived": false, "fieldValueByName": {"name": "Todo"}, "content": {"__typename": "PullRequest", "number": 3, "title": "b", "url": "u3", "state": "OPEN",
-                  "assignees": {"nodes": [{"login": "me"}, {"login": "ann"}]}}},
+                  "assignees": {"nodes": [{"login": "me", "avatarUrl": "https://avatars.githubusercontent.com/u/9"}, {"login": "ann"}]}}},
                 {"isArchived": false, "fieldValueByName": {"name": "Todo"}, "content": null}
             ]}
         }))
@@ -1263,5 +1266,7 @@ mod tests {
         assert_eq!(p.columns[0].items[0].kind, "pull");
         assert_eq!(p.columns[0].items[0].assignees, ["me", "ann"]);
         assert!(p.columns[1].items[0].assignees.is_empty());
+        // Only the people whose picture GitHub gave.
+        assert_eq!(p.avatars.keys().collect::<Vec<_>>(), ["me"]);
     }
 }

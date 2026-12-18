@@ -1291,3 +1291,30 @@ button.gh-check:hover {
 .github-view.phone .gh-pr-conversation > .gh-more {
   margin-left: 0;
 }
+
+/* Board cards: the assignees' pictures, overlapping. */
+.gh-faces {
+  display: inline-flex;
+  flex: none;
+}
+.gh-faces > .gh-avatar {
+  box-shadow: 0 0 0 2px var(--panel-2);
+}
+.gh-faces > .gh-avatar + .gh-avatar {
+  margin-left: -5px;
+}
+.gh-card-people {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.gh-card-you > .gh-avatar {
+  box-shadow: 0 0 0 1.5px var(--mine);
+}
+.gh-card-also {
+  margin-left: auto;
+}
+.gh-card-also .gh-avatar {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mine) 13%, var(--panel-2));
+}

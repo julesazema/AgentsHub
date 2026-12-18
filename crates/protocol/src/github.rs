@@ -253,6 +253,9 @@ pub struct GhProject {
     pub url: String,
     /// By its Status field's options, in their order; items without a status last.
     pub columns: Vec<GhColumn>,
+    /// Avatar addresses of the people its cards are assigned to, by login.
+    #[serde(default)]
+    pub avatars: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
