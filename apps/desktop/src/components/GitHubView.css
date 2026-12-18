@@ -868,3 +868,45 @@ button.gh-check:hover {
   font-weight: 400;
   font-size: 12px;
 }
+
+/* Skeletons: the page's shape in grey until its first answer, with a slow sheen. */
+.gh-bone {
+  display: inline-block;
+  flex: none;
+  max-width: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--panel-2) 0%, var(--raised) 50%, var(--panel-2) 100%);
+  background-size: 200% 100%;
+  animation: gh-sheen 1.4s ease-in-out infinite;
+  vertical-align: middle;
+}
+.gh-bone.round {
+  border-radius: 999px;
+}
+@keyframes gh-sheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-bone {
+    animation: none;
+  }
+}
+.gh-skeleton-row {
+  align-items: center;
+}
+.gh-skeleton-row .gh-row-main {
+  gap: 9px;
+}
+.gh-skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gh-skeleton .gh-detail {
+  position: static;
+}

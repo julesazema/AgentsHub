@@ -146,7 +146,7 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
                   .join(" · ")
               : error
                 ? "GitHub could not be read"
-                : "Asking GitHub…"}
+                : <Bone width={320} />}
           </span>
         </div>
         <button className="icon-button" title="Refresh" aria-label="Refresh" onClick={() => load(page)} disabled={loading}>
@@ -180,7 +180,7 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
             {data && <span className="gh-muted"> · showing what was read {ago(loaded!.at)}</span>}
           </div>
         )}
-        {!data && !error && <div className="gh-empty">Asking GitHub…</div>}
+        {!data && !error && <PageSkeleton page={page} />}
         {data?.page === "pulls" && repo && (
           <Pulls pulls={data.pulls} total={data.total} repo={repo} links={links} project={project} phone={phone} />
         )}
@@ -853,7 +853,7 @@ function Readme({ project, repo }: { project: string; repo: GhRepo }) {
       current = false;
     };
   }, [project]);
-  if (readme === undefined) return <aside className="gh-readme gh-muted">Reading the README…</aside>;
+  if (readme === undefined) return <ReadmeSkeleton />;
   if (readme === null) return null;
   const open = IS_DESKTOP
     ? (file: string) => openFile(file.startsWith("/") ? file : `${readme.root}/${file.replace(/^\.\//, "").replace(/#.*$/, "")}`).catch((e) => showToast(errorText(e)))
@@ -1099,6 +1099,147 @@ function Filters<T extends string>({
         </button>
       ))}
       {children}
+    </div>
+  );
+}
+
+// ---- skeletons: the page's shape while it is read the first time ----------
+
+/** One grey bar (a line of text, a chip, a button). */
+function Bone({ width, height = 12, round = false }: { width: number | string; height?: number; round?: boolean }) {
+  return <span className={`gh-bone${round ? " round" : ""}`} style={{ width, height }} />;
+}
+
+function RowSkeleton({ action = false }: { action?: boolean }) {
+  return (
+    <div className="gh-row gh-skeleton-row">
+      <Bone width={16} height={16} round />
+      <span className="gh-row-main">
+        <Bone width="58%" height={14} />
+        <span className="gh-row-meta">
+          <Bone width={48} height={16} round />
+          <Bone width={180} />
+        </span>
+      </span>
+      {action && <Bone width={124} height={28} />}
+    </div>
+  );
+}
+
+function Rows({ n, action }: { n: number; action?: boolean }) {
+  return (
+    <>
+      {Array.from({ length: n }, (_, i) => (
+        <RowSkeleton key={i} action={action} />
+      ))}
+    </>
+  );
+}
+
+function ReadmeSkeleton() {
+  return (
+    <aside className="gh-readme gh-skeleton" aria-hidden="true">
+      <div className="gh-readme-head">
+        <Bone width={90} />
+      </div>
+      <div className="gh-skeleton-lines">
+        <Bone width="40%" height={18} />
+        <Bone width="95%" />
+        <Bone width="88%" />
+        <Bone width="60%" />
+        <Bone width="35%" height={16} />
+        <Bone width="100%" height={64} />
+        <Bone width="92%" />
+        <Bone width="70%" />
+      </div>
+    </aside>
+  );
+}
+
+/** The shape of `page`, in grey, until its first answer. */
+function PageSkeleton({ page }: { page: GitHubPage }) {
+  const filters = (
+    <div className="gh-filters">
+      <Bone width={70} height={26} round />
+      <Bone width={130} height={26} round />
+      <Bone width={110} height={26} round />
+    </div>
+  );
+  let body: ReactNode;
+  if (page === "issues") {
+    body = (
+      <div className="gh-split gh-overview">
+        <div className="gh-list">
+          {filters}
+          <Rows n={5} action />
+        </div>
+        <ReadmeSkeleton />
+      </div>
+    );
+  } else if (page === "pulls") {
+    body = (
+      <div className="gh-split">
+        <div className="gh-list">
+          {filters}
+          <Rows n={4} />
+        </div>
+        <section className="gh-detail">
+          <div className="gh-skeleton-lines">
+            <Bone width={110} height={10} />
+            <Bone width="80%" height={18} />
+            <Bone width="55%" />
+            <Bone width="100%" height={40} />
+            <Bone width="45%" />
+            <Bone width="100%" height={56} />
+            <Bone width="100%" height={34} />
+          </div>
+        </section>
+      </div>
+    );
+  } else if (page === "roadmap") {
+    body = (
+      <div className="gh-roadmap">
+        <div className="gh-milestones">
+          {[0, 1].map((i) => (
+            <div key={i} className="gh-milestone gh-skeleton-lines">
+              <Bone width="50%" height={14} />
+              <Bone width="100%" height={6} />
+              <Bone width="35%" />
+            </div>
+          ))}
+        </div>
+        <div className="gh-columns">
+          {[3, 2, 2, 1].map((n, i) => (
+            <div key={i} className="gh-column">
+              <Bone width="45%" height={14} />
+              {Array.from({ length: n }, (_, j) => (
+                <div key={j} className="gh-card gh-skeleton-lines">
+                  <Bone width={40} height={10} />
+                  <Bone width="90%" />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="gh-split">
+        <div className="gh-list">
+          <Bone width={130} height={14} />
+          <Rows n={5} />
+        </div>
+        <div className="gh-list gh-side">
+          <Bone width={80} height={14} />
+          <Rows n={3} />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="gh-skeleton" role="status" aria-label="Reading GitHub">
+      {body}
     </div>
   );
 }

@@ -384,6 +384,7 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       return { kind: "folders", folders: claudeFolders };
     case "read_file": {
       const path = String(request.params?.path ?? "");
+      if (path.endsWith("/README.md") && params.get("gh") === "slow") return new Promise(() => {});
       if (path.endsWith("/README.md")) return { kind: "file", text: SHOP_README, size: SHOP_README.length, truncated: false };
       return { kind: "file", text: `// ${path}\n`, size: 10, truncated: false };
     }
@@ -428,7 +429,8 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
     }
     case "github": {
       const page = request.params!.page as string;
-      // &gh=error: gh signed out.
+      // &gh=slow: no answer (the skeletons); &gh=error: gh signed out.
+      if (params.get("gh") === "slow") return new Promise(() => {});
       if (params.get("gh") === "error") throw new Error("gh is not signed in to GitHub: run gh auth login in a terminal");
       return { kind: "github", repo: ghRepo, data: ghPages[page] };
     }
