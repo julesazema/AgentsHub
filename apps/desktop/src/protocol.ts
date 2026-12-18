@@ -252,6 +252,10 @@ export interface GhPullDetail {
   timeline: GhEvent[];
   more_events: number;
   threads: GhReviewThread[];
+  /** Written by the signed-in user, who may not review it (these two absent from an older daemon). */
+  mine?: boolean;
+  /** How it can be merged (null: the signed-in user may not). */
+  merge?: GhMerge | null;
   /** Avatar addresses by login, for everyone it names (absent from an older daemon). */
   avatars?: Record<string, string>;
 }
@@ -300,7 +304,30 @@ export interface GhFile {
   patch: string | null;
 }
 
+export type GhMergeMethod = "merge" | "squash" | "rebase";
+
+export interface GhMerge {
+  /** The ways the repository allows, the user's usual one first. */
+  methods: GhMergeMethod[];
+  /** GitHub's word on it: CLEAN, UNSTABLE, BLOCKED, BEHIND, DIRTY, DRAFT, HAS_HOOKS, UNKNOWN. */
+  state: string;
+  deletes_branch: boolean;
+}
+
+/** Something done on an issue or a pull request, as the signed-in user. */
+export type GhAction =
+  | { do: "comment"; body: string }
+  | { do: "reply"; thread: string; body: string }
+  | { do: "resolve"; thread: string; resolved: boolean }
+  | { do: "review"; verdict: "approve" | "request_changes"; body: string }
+  /** Refused when the branch is no longer at `head`. */
+  | { do: "merge"; method: GhMergeMethod; head: string };
+
 export interface GhReviewThread {
+  /** Its GitHub id, and what the signed-in user may do (absent from an older daemon). */
+  id?: string;
+  can_reply?: boolean;
+  can_resolve?: boolean;
   path: string;
   line: number | null;
   /** `line` is in the file as it was (absent from an older daemon). */
@@ -497,6 +524,7 @@ export type Request =
   | { method: "github_pull"; params: { path: string; number: number } }
   | { method: "github_diff"; params: { path: string; number: number } }
   | { method: "github_issue"; params: { path: string; number: number } }
+  | { method: "github_act"; params: { path: string; number: number; action: GhAction } }
   | { method: "github_avatars"; params: { avatars: GhAvatar[] } }
   | { method: "github_set_dates"; params: { dates: GhDates } }
   | { method: "github_rerun"; params: { path: string; run_id: number } }

@@ -186,8 +186,22 @@
   gap: 6px;
   padding-bottom: 4px;
 }
+/* At the end of the filters' line, whole or not at all: without room for it, it goes
+   to a second line, which is cut off. */
 .gh-filters .gh-hint {
-  margin-left: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1.5em;
+  overflow: hidden;
+  line-height: 1.5;
+  text-align: right;
+}
+.gh-filters .gh-hint::before {
+  content: "\200b";
+}
+.gh-filters .gh-hint > span {
+  display: inline-block;
+  white-space: nowrap;
 }
 .gh-hint {
   font-size: 11.5px;
@@ -679,9 +693,6 @@ button.gh-check:hover {
 .github-view.phone .gh-current {
   scroll-margin-top: 8px;
 }
-.github-view.phone .gh-filters .gh-hint {
-  margin-left: 0;
-}
 .github-view.phone .gh-row {
   flex-wrap: wrap;
 }
@@ -869,7 +880,7 @@ button.gh-check:hover {
   gap: 10px;
 }
 
-/* Pull requests: the one in progress (or picked) as a band, every open comment shown. */
+/* Pull requests: the one in progress (or picked) as a band, its open comments folded. */
 .gh-pull-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -879,11 +890,18 @@ button.gh-check:hover {
 .gh-pull .gh-detail-part {
   align-items: flex-start;
 }
-.gh-pull .gh-pull-facts + .gh-detail-part {
-  margin-top: 8px;
+.gh-band-comments {
+  margin-top: 4px;
 }
-.gh-pull .gh-detail-part > .gh-check,
-.gh-pull .gh-detail-part > .gh-thread {
+.gh-band-comments > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+.gh-band-comments > .gh-thread {
+  margin-top: 7px;
+}
+.gh-pull .gh-detail-part > .gh-check {
   align-self: stretch;
 }
 .gh-pull .gh-thread {
@@ -1011,6 +1029,9 @@ button.gh-check:hover {
   background: var(--panel-2);
   font-size: 12.5px;
 }
+.gh-comment > header:last-child {
+  border-bottom: none;
+}
 .gh-comment > header .m-spacer {
   flex: 1;
 }
@@ -1067,7 +1088,7 @@ button.gh-check:hover {
   font-size: 12px;
 }
 .gh-thread-comment {
-  padding: 8px 14px 2px;
+  padding: 8px 14px;
   font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -2235,4 +2256,86 @@ button.gh-tl-cell:hover {
 .gh-thread-comment .md p,
 .gh-thread-body .md p {
   white-space: pre-line;
+}
+
+/* What is done from here: answers, comments, reviews, the merge. */
+.gh-field {
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.gh-field:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.gh-act-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.gh-act-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+}
+.gh-act-end {
+  margin-left: auto;
+}
+.gh-act-error {
+  color: var(--danger);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.gh-thread-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.gh-composer,
+.gh-merge {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gh-merge {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.gh-merge ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--waiting);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.gh-merge select {
+  width: auto;
+  padding: 5px 8px;
+}
+.gh-approve {
+  color: var(--idle);
+}
+.gh-pr-conversation > .gh-composer,
+.gh-pr-conversation > .gh-merge {
+  margin-left: 44px;
+}
+.github-view.phone .gh-pr-conversation > .gh-composer,
+.github-view.phone .gh-pr-conversation > .gh-merge {
+  margin-left: 0;
+}
+/* The phone: fields iOS does not zoom into, buttons a finger can press. */
+.github-view.phone .gh-field,
+.github-view.phone .gh-merge select {
+  font-size: 16px;
+}
+.github-view.phone .gh-act-row button {
+  min-height: 36px;
 }

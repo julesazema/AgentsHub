@@ -24,6 +24,7 @@ import type {
   SessionId,
   SessionInfo,
   SessionFolder,
+  GhAction,
   GhAvatar,
   GhDates,
   GhFile,
@@ -183,6 +184,13 @@ export async function githubIssue(path: string, number: number): Promise<GhIssue
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "github_issue") throw new Error("this pastred is too old to show an issue: restart it");
   return reply.issue;
+}
+
+/** Comments, reviews or merges issue or pull request `number`. */
+export async function githubAct(path: string, number: number, action: GhAction): Promise<void> {
+  const reply = await request({ method: "github_act", params: { path, number, action } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "ok") throw new Error("this pastred is too old to act on GitHub: restart it");
 }
 
 /** Sets (or clears) a board card's dates on GitHub. */

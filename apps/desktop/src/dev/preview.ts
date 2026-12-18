@@ -280,6 +280,21 @@ const ghPull = (o: Record<string, unknown>) => ({
   additions: 120, deletions: 30, changed_files: 4, comments: 0, checks: "passing", failed_checks: [], pending_checks: 0,
   passed_checks: 3, review: "none", review_requested: false, reviews: [], open_threads: [], ...o,
 });
+// What was done from the view (comments, answers, a merge), applied to what is read next.
+const ghDone: { number: number; action: any }[] = [];
+function ghApply(number: number, item: any) {
+  for (const { action: a } of ghDone.filter((d) => d.number === number)) {
+    const at = new Date().toISOString();
+    const thread = item.threads?.find((t: any) => t.id === a.thread);
+    if (a.do === "comment") item.timeline.push({ kind: "comment", author: "alex", at, body: a.body, url: "https://github.com" });
+    if (a.do === "reply") thread.comments.push({ author: "alex", at, body: a.body });
+    if (a.do === "resolve") thread.resolved = a.resolved;
+    if (a.do === "review")
+      item.timeline.push({ kind: "review", author: "alex", at, body: a.body, state: a.verdict === "approve" ? "APPROVED" : "CHANGES_REQUESTED", url: null });
+    if (a.do === "merge") Object.assign(item, { state: "MERGED", merge: null });
+  }
+  return item;
+}
 // What pull request #25 changes.
 const ghFiles = [
   {
@@ -522,7 +537,7 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
           () =>
             done({
               kind: "github_issue",
-              issue: {
+              issue: ghApply(n, {
                 ...i, state: "OPEN", state_reason: null, avatars: ghFaces,
                 pulls: n === 22 ? [{ kind: "pull", number: 25, title: "Orders: stream the list instead of loading it", url: "https://github.com/alex/shop-api/pull/25", state: "OPEN", assignees: [] }] : [],
                 timeline: [
@@ -533,7 +548,7 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
                   ...(n === 22 ? [{ kind: "reference", author: "alex", at: ghAgo(60 * 26), pull: true, number: 25, title: "Orders: stream the list instead of loading it", url: "https://github.com/alex/shop-api/pull/25", state: "OPEN" }] : []),
                 ],
                 more_events: 0,
-              },
+              }),
             }),
           300,
         ),
@@ -552,6 +567,17 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
         setTimeout(() => done({ kind: "github_avatars", images: Object.fromEntries(asked.map((a) => [a.login, ghPicture(a.login)])) }), 400),
       );
     }
+    case "github_act": {
+      const { number, action } = request.params as { number: number; action: { body?: string } };
+      // A text with "fail" in it: GitHub refuses.
+      if (action.body?.includes("fail")) return { kind: "error", message: "gh: Validation Failed (HTTP 422)" };
+      return new Promise((done) =>
+        setTimeout(() => {
+          ghDone.push({ number, action });
+          done({ kind: "ok" });
+        }, 500),
+      );
+    }
     case "github_pull": {
       if (params.get("gh") === "slowpull") return new Promise(() => {});
       const n = request.params!.number as number;
@@ -561,7 +587,7 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       const p = (ghPages.pulls as { pulls: Summary[] }).pulls.find((x) => x.number === n)!;
       return {
         kind: "github_pull",
-        pull: {
+        pull: ghApply(n, {
           ...p, url: `https://github.com/alex/shop-api/pull/${n}`, state: "OPEN", created_at: ghAgo(60 * 26), commits: 4,
           body: "Closes #22.\n\nThe list endpoint loaded every order and paginated in memory. It now streams them from a cursor:\n\n- `GET /orders?after=<cursor>&limit=20`\n- the cursor is the last order's `created_at` and id\n- a new index on `(shop_id, created_at)`\n\n```sql\nCREATE INDEX orders_shop_created ON orders (shop_id, created_at);\n```\n\n<!-- template -->\nTested on a copy of production with 40k orders: **30 s → 80 ms**.\n\n- [x] Cursor in the query\n- [x] Index on `(shop_id, created_at)`\n- [ ] Tests\n  - [x] unit\n  - [ ] end to end, with a shop of **40k orders** and the filters of the list, so that the line is long enough to go on the next one\n- [ ] Release note",
           labels: [{ name: "orders", color: "1f6feb" }, { name: "perf", color: "d29922" }],
@@ -586,12 +612,14 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
           more_events: 0,
           avatars: ghFaces,
           threads: [
-            ...p.open_threads.map((t) => ({ path: t.path, line: t.line, resolved: false, outdated: false,
+            ...p.open_threads.map((t, i) => ({ id: `T${i}`, can_reply: true, can_resolve: true, path: t.path, line: t.line, resolved: false, outdated: false,
               comments: [{ author: t.author, at: ghAgo(60 * 3), body: t.body }] })),
-            { path: "src/routes/orders.ts", line: null, resolved: true, outdated: true, comments: [
+            { id: "T9", can_reply: true, can_resolve: true, path: "src/routes/orders.ts", line: null, resolved: true, outdated: true, comments: [
               { author: "sam", at: ghAgo(60 * 20), body: "Typo: `ordres`." }, { author: "alex", at: ghAgo(60 * 19), body: "Fixed." }] },
           ],
-        },
+          head: "9f0e7b2", mine: p.author === "alex",
+          merge: { methods: ["squash", "merge"], state: p.draft ? "DRAFT" : n === 25 ? "DIRTY" : "UNSTABLE", deletes_branch: true },
+        }),
       };
     }
     case "github_diff": {

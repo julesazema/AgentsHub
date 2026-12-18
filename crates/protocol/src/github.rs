@@ -169,6 +169,12 @@ pub struct GhPullDetail {
     pub more_events: u32,
     /// Review comments on lines, by thread (resolved ones too).
     pub threads: Vec<GhReviewThread>,
+    /// Written by the signed-in user, who may not review it.
+    #[serde(default)]
+    pub mine: bool,
+    /// How it can be merged (none: the signed-in user may not, or an older daemon).
+    #[serde(default)]
+    pub merge: Option<GhMerge>,
     /// Avatar addresses by login, for everyone it names.
     #[serde(default)]
     pub avatars: BTreeMap<String, String>,
@@ -243,6 +249,14 @@ pub struct GhIssueDetail {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GhReviewThread {
+    /// Its GitHub id, to answer it (empty from an older daemon).
+    #[serde(default)]
+    pub id: String,
+    /// What the signed-in user may do: answer it, mark it resolved (or open again).
+    #[serde(default)]
+    pub can_reply: bool,
+    #[serde(default)]
+    pub can_resolve: bool,
     pub path: String,
     pub line: Option<u32>,
     /// `line` is in the file as it was (on a removed line), not as it becomes.
@@ -251,6 +265,45 @@ pub struct GhReviewThread {
     pub resolved: bool,
     pub outdated: bool,
     pub comments: Vec<GhComment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhMerge {
+    /// The ways the repository allows, the user's usual one first.
+    pub methods: Vec<GhMergeMethod>,
+    /// GitHub's word on it: `CLEAN`, `UNSTABLE` (checks failing), `BLOCKED` (a rule not met), `BEHIND`,
+    /// `DIRTY` (conflicts), `DRAFT`, `HAS_HOOKS`, `UNKNOWN`.
+    pub state: String,
+    /// GitHub deletes the branch once merged.
+    pub deletes_branch: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GhMergeMethod {
+    Merge,
+    Squash,
+    Rebase,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GhVerdict {
+    Approve,
+    RequestChanges,
+}
+
+/// Something done on an issue or a pull request (`Request::GitHubAct`), as the signed-in user.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum GhAction {
+    Comment { body: String },
+    /// Answers a thread of comments on the code (`GhReviewThread::id`).
+    Reply { thread: String, body: String },
+    Resolve { thread: String, resolved: bool },
+    Review { verdict: GhVerdict, body: String },
+    /// Merges the pull request as it was read: refused when its branch is no longer at `head`.
+    Merge { method: GhMergeMethod, head: String },
 }
 
 /// A file a pull request changes (`Request::GitHubDiff`).

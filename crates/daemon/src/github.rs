@@ -84,23 +84,30 @@ pub fn page(path: &Path, page: GitHubPage) -> Result<(GhRepo, GhPageData)> {
     }
 }
 
+/// `owner` and `name` of the GitHub repository around `path`.
+fn repository(path: &Path) -> Result<(String, String)> {
+    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
+    let (owner, name) = repo
+        .web_url
+        .as_deref()
+        .and_then(slug)
+        .ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    Ok((owner.into(), name.into()))
+}
+
 /// Runs the failed jobs of workflow run `id` again (and those that depend on them).
 pub fn rerun(path: &Path, id: u64) -> Result<()> {
-    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
-    let url = repo.web_url.as_deref().unwrap_or_default();
-    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let (owner, name) = repository(path)?;
     let path = format!("repos/{owner}/{name}/actions/runs/{id}/rerun-failed-jobs");
     gh::<serde::de::IgnoredAny>(&["api", "-X", "POST", &path]).map(|_| ())
 }
 
 /// Pull request `number` of the repository around `path`, as its GitHub page shows it.
 pub fn pull(path: &Path, number: u32) -> Result<GhPullDetail> {
-    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
-    let url = repo.web_url.as_deref().unwrap_or_default();
-    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let (owner, name) = repository(path)?;
     let number = number.to_string();
-    let data: PullData = graphql(PULL, &[("owner", owner), ("name", name), ("number", &number)])?;
-    data.repository.pull_request.ok_or_else(|| anyhow!("pull request #{number} was not found")).map(FullPull::into_detail)
+    let data: PullData = graphql(PULL, &[("owner", &owner), ("name", &name), ("number", &number)])?;
+    data.repository.into_detail().ok_or_else(|| anyhow!("pull request #{number} was not found"))
 }
 
 /// Files read of a pull request, in pages of 100.
@@ -110,9 +117,7 @@ const MAX_PATCHES: usize = 4 * 1024 * 1024;
 
 /// The files pull request `number` changes, and whether there are more than those read.
 pub fn diff(path: &Path, number: u32) -> Result<(Vec<GhFile>, bool)> {
-    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
-    let url = repo.web_url.as_deref().unwrap_or_default();
-    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let (owner, name) = repository(path)?;
     let mut files = Vec::new();
     let mut more = false;
     for page in 1..=FILE_PAGES {
@@ -141,12 +146,65 @@ fn cap_patches(files: &mut [GhFile], mut room: usize) {
 
 /// Issue `number` of the repository around `path`, as its GitHub page shows it.
 pub fn issue(path: &Path, number: u32) -> Result<GhIssueDetail> {
-    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
-    let url = repo.web_url.as_deref().unwrap_or_default();
-    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let (owner, name) = repository(path)?;
     let number = number.to_string();
-    let data: IssueData = graphql(ISSUE, &[("owner", owner), ("name", name), ("number", &number)])?;
+    let data: IssueData = graphql(ISSUE, &[("owner", &owner), ("name", &name), ("number", &number)])?;
     data.repository.issue.ok_or_else(|| anyhow!("issue #{number} was not found")).map(FullIssue::into_detail)
+}
+
+const REPLY: &str = "mutation($thread: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $thread, body: $body}) { comment { id } } }";
+const RESOLVE: &str = "mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { id } } }";
+const UNRESOLVE: &str = "mutation($thread: ID!) { unresolveReviewThread(input: {threadId: $thread}) { thread { id } } }";
+
+/// Comments, reviews or merges issue or pull request `number`, as the signed-in user.
+pub fn act(path: &Path, number: u32, action: &GhAction) -> Result<()> {
+    let (owner, name) = repository(path)?;
+    let needs_text = match action {
+        GhAction::Comment { body } | GhAction::Reply { body, .. } => Some(body),
+        GhAction::Review { verdict: GhVerdict::RequestChanges, body } => Some(body),
+        _ => None,
+    };
+    if needs_text.is_some_and(|body| body.trim().is_empty()) {
+        bail!("there is nothing to send: write something first");
+    }
+    // `-f` sends text as it is (no `@file`, no number).
+    let rest = |method: &str, what: &str, fields: &[String]| {
+        let url = format!("repos/{owner}/{name}/{what}");
+        let mut args = vec!["api", "-X", method, &url];
+        for f in fields {
+            args.extend(["-f", f]);
+        }
+        gh::<serde::de::IgnoredAny>(&args).map(|_| ())
+    };
+    match action {
+        GhAction::Comment { body } => rest("POST", &format!("issues/{number}/comments"), &[format!("body={body}")]),
+        GhAction::Reply { thread, body } => {
+            graphql::<serde_json::Value>(REPLY, &[("thread", thread), ("body", body)]).map(|_| ())
+        }
+        GhAction::Resolve { thread, resolved } => {
+            graphql::<serde_json::Value>(if *resolved { RESOLVE } else { UNRESOLVE }, &[("thread", thread)]).map(|_| ())
+        }
+        GhAction::Review { verdict, body } => {
+            let event = match verdict {
+                GhVerdict::Approve => "APPROVE",
+                GhVerdict::RequestChanges => "REQUEST_CHANGES",
+            };
+            rest("POST", &format!("pulls/{number}/reviews"), &[format!("event={event}"), format!("body={body}")])
+        }
+        GhAction::Merge { method, head } => {
+            // Without it GitHub would merge whatever the branch holds by now.
+            if head.is_empty() {
+                bail!("the pull request must be read again before merging it");
+            }
+            let method = match method {
+                GhMergeMethod::Merge => "merge",
+                GhMergeMethod::Squash => "squash",
+                GhMergeMethod::Rebase => "rebase",
+            };
+            rest("PUT", &format!("pulls/{number}/merge"), &[format!("sha={head}"), format!("merge_method={method}")])
+        }
+    }
 }
 
 const SET_DATE: &str = "mutation($project: ID!, $item: ID!, $field: ID!, $date: Date!) {
@@ -268,8 +326,8 @@ fn program() -> PathBuf {
 fn graphql<T: DeserializeOwned>(query: &str, vars: &[(&str, &str)]) -> Result<T> {
     let mut args = vec!["api".to_string(), "graphql".into(), "-f".into(), format!("query={query}")];
     for (k, v) in vars {
-        // Numbers typed (`-F`), the rest as strings as they are (`-f`: no `@file`, no `true`).
-        args.push(if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) { "-F" } else { "-f" }.into());
+        // The number typed (`-F`), the rest as strings as they are (`-f`: no `@file`, no `true`, "42" a text).
+        args.push(if *k == "number" { "-F" } else { "-f" }.into());
         args.push(format!("{k}={v}"));
     }
     let reply: GraphQl<T> = gh(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
@@ -761,15 +819,16 @@ impl Pull {
 }
 
 const PULL: &str = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
+  viewerPermission viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
   pullRequest(number: $number) {
-    number title url state isDraft body createdAt author { login avatarUrl(size: 64) } headRefName baseRefName headRefOid
+    number title url state isDraft viewerDidAuthor mergeStateStatus body createdAt author { login avatarUrl(size: 64) } headRefName baseRefName headRefOid
     additions deletions changedFiles mergeable reviewDecision
     allCommits: commits { totalCount }
     labels(first: 20) { nodes { name color } } assignees(first: 10) { nodes { login avatarUrl(size: 64) } }
     reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login avatarUrl(size: 64) } ... on Team { login: name } } } }
     latestReviews(first: 20) { nodes { state author { login avatarUrl(size: 64) } } }
-    reviewThreads(first: 50) { nodes { isResolved isOutdated path line diffSide
-      comments(first: 20) { nodes { author { login avatarUrl(size: 64) } body createdAt } } } }
+    reviewThreads(first: 50) { nodes { id viewerCanReply viewerCanResolve viewerCanUnresolve isResolved isOutdated path line diffSide
+      comments(first: 50) { nodes { author { login avatarUrl(size: 64) } body createdAt } } } }
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
       __typename
       ... on CheckRun { name status conclusion detailsUrl title startedAt completedAt
@@ -793,7 +852,41 @@ struct PullData {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PullRepo {
+    /// None when not signed in with a right on it.
+    viewer_permission: Option<String>,
+    viewer_default_merge_method: String,
+    merge_commit_allowed: bool,
+    squash_merge_allowed: bool,
+    rebase_merge_allowed: bool,
+    delete_branch_on_merge: bool,
     pull_request: Option<FullPull>,
+}
+
+impl PullRepo {
+    fn into_detail(self) -> Option<GhPullDetail> {
+        let may = matches!(self.viewer_permission.as_deref(), Some("ADMIN" | "MAINTAIN" | "WRITE"));
+        let mut methods: Vec<GhMergeMethod> = [
+            (self.merge_commit_allowed, GhMergeMethod::Merge),
+            (self.squash_merge_allowed, GhMergeMethod::Squash),
+            (self.rebase_merge_allowed, GhMergeMethod::Rebase),
+        ]
+        .into_iter()
+        .filter_map(|(allowed, m)| allowed.then_some(m))
+        .collect();
+        let usual = match self.viewer_default_merge_method.as_str() {
+            "SQUASH" => GhMergeMethod::Squash,
+            "REBASE" => GhMergeMethod::Rebase,
+            _ => GhMergeMethod::Merge,
+        };
+        methods.sort_by_key(|m| *m != usual);
+        let pull = self.pull_request?;
+        let state = pull.merge_state_status.clone();
+        let mut detail = pull.into_detail();
+        if may && detail.state == "OPEN" {
+            detail.merge = Some(GhMerge { methods, state, deletes_branch: self.delete_branch_on_merge });
+        }
+        Some(detail)
+    }
 }
 
 #[derive(Deserialize)]
@@ -804,6 +897,8 @@ struct FullPull {
     url: String,
     state: String,
     is_draft: bool,
+    viewer_did_author: bool,
+    merge_state_status: String,
     body: String,
     created_at: String,
     author: Option<Login>,
@@ -835,6 +930,10 @@ struct Timeline {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FullThread {
+    id: String,
+    viewer_can_reply: bool,
+    viewer_can_resolve: bool,
+    viewer_can_unresolve: bool,
     is_resolved: bool,
     is_outdated: bool,
     path: String,
@@ -1060,6 +1159,9 @@ impl FullPull {
                 .nodes
                 .into_iter()
                 .map(|t| GhReviewThread {
+                    id: t.id,
+                    can_reply: t.viewer_can_reply,
+                    can_resolve: if t.is_resolved { t.viewer_can_unresolve } else { t.viewer_can_resolve },
                     path: t.path,
                     line: t.line,
                     old_side: t.diff_side == "LEFT",
@@ -1073,6 +1175,8 @@ impl FullPull {
                         .collect(),
                 })
                 .collect(),
+            mine: self.viewer_did_author,
+            merge: None,
             avatars: faces.0,
         }
     }
@@ -1911,15 +2015,17 @@ mod tests {
 
     #[test]
     fn a_pull_request_read_whole() {
-        let json = r#"{"data":{"repository":{"pullRequest":{
-          "number":7,"title":"Faster","url":"https://github.com/o/n/pull/7","state":"OPEN","isDraft":false,
+        let json = r#"{"data":{"repository":{
+          "viewerPermission":"WRITE","viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":true,"squashMergeAllowed":true,
+          "rebaseMergeAllowed":false,"deleteBranchOnMerge":true,"pullRequest":{
+          "viewerDidAuthor":true,"mergeStateStatus":"DIRTY","number":7,"title":"Faster","url":"https://github.com/o/n/pull/7","state":"OPEN","isDraft":false,
           "body":"Makes it **fast**.","createdAt":"2026-12-01T10:00:00Z","author":{"login":"ana"},
           "headRefName":"fast","baseRefName":"main","headRefOid":"abc1234def","additions":10,"deletions":2,"changedFiles":1,
           "mergeable":"CONFLICTING","reviewDecision":"CHANGES_REQUESTED","allCommits":{"totalCount":3},
           "labels":{"nodes":[{"name":"perf","color":"ff0000"}]},"assignees":{"nodes":[{"login":"ana"}]},
           "reviewRequests":{"nodes":[{"requestedReviewer":{"login":"bo"}},{"requestedReviewer":null}]},
           "latestReviews":{"nodes":[{"state":"CHANGES_REQUESTED","author":{"login":"cy"}}]},
-          "reviewThreads":{"nodes":[{"isResolved":true,"isOutdated":false,"path":"a.rs","line":4,"diffSide":"LEFT",
+          "reviewThreads":{"nodes":[{"id":"T1","viewerCanReply":true,"viewerCanResolve":false,"viewerCanUnresolve":true,"isResolved":true,"isOutdated":false,"path":"a.rs","line":4,"diffSide":"LEFT",
             "comments":{"nodes":[{"author":{"login":"cy"},"body":"Why?","createdAt":"2026-12-02T10:00:00Z"},
                                  {"author":{"login":"ana"},"body":"Speed.","createdAt":"2026-12-02T11:00:00Z"}]}}]},
           "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
@@ -1940,7 +2046,7 @@ mod tests {
           ]}
         }}}}"#;
         let reply: GraphQl<PullData> = serde_json::from_str(json).unwrap();
-        let pull = reply.data.unwrap().repository.pull_request.unwrap().into_detail();
+        let pull = reply.data.unwrap().repository.into_detail().unwrap();
         assert_eq!(pull.review, GhReview::ChangesRequested);
         assert_eq!(pull.review_requests, ["bo"]);
         assert_eq!(pull.commits, 3);
@@ -1958,6 +2064,12 @@ mod tests {
         assert_eq!(pull.threads[0].comments.len(), 2);
         assert!(pull.threads[0].resolved && pull.threads[0].old_side);
         assert_eq!(pull.head, "abc1234def");
+        // Resolved: what counts is the right to open it again.
+        assert!(pull.threads[0].can_reply && pull.threads[0].can_resolve);
+        // The user's usual way to merge first, the ones the repository allows only.
+        let merge = pull.merge.unwrap();
+        assert_eq!(merge.methods, [GhMergeMethod::Squash, GhMergeMethod::Merge]);
+        assert!(pull.mine && merge.deletes_branch && merge.state == "DIRTY");
     }
 
     #[test]

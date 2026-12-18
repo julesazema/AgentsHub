@@ -1,7 +1,9 @@
 //! The GitHub view end to end: a daemon, a repository whose remote is on GitHub,
 //! and a stand-in for `gh` that answers as GitHub would.
 
-use pastre_protocol::{client::Client, GhChecks, GhPageData, GitHubPage, Reply, Request};
+use pastre_protocol::{
+    client::Client, GhAction, GhChecks, GhMergeMethod, GhPageData, GhVerdict, GitHubPage, Reply, Request,
+};
 use std::{
     os::unix::fs::PermissionsExt,
     path::Path,
@@ -50,7 +52,7 @@ async fn reads_a_github_repository_through_gh() {
     std::fs::write(
         &gh,
         format!(
-            "#!/bin/sh\nd={}\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*notifications*) cat $d/inbox ;;\n*pulls/7/files*page=1) cat $d/files ;;\n'api -X POST repos/acme/app/actions/runs/9/rerun-failed-jobs') echo '{{}}' ;;\n*POST*) echo 'This workflow is already running' >&2; exit 1 ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
+            "#!/bin/sh\nd={}\nprintf '%s|' \"$@\" > $d/asked\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*notifications*) cat $d/inbox ;;\n*pulls/7/files*page=1) cat $d/files ;;\n'api -X POST repos/acme/app/actions/runs/9/rerun-failed-jobs') echo '{{}}' ;;\n*issues/7/comments*|*pulls/7/reviews*|*ReviewThread*) echo '{{\"data\":{{}}}}' ;;\n*pulls/7/merge*sha=good*) echo '{{}}' ;;\n*pulls/7/merge*) echo 'gh: Head branch was modified. Review and try the merge again. (HTTP 409)' >&2; exit 1 ;;\n*POST*) echo 'This workflow is already running' >&2; exit 1 ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
             answers.display()
         ),
     )
@@ -108,6 +110,32 @@ async fn reads_a_github_repository_through_gh() {
     assert!(matches!(reply, Reply::Ok), "{reply:?}");
     let reply = client.request(Request::GitHubRerun { path: repo.clone(), run_id: 10 }).await;
     assert!(format!("{reply:?}").contains("already running"), "{reply:?}");
+
+    // Comments, answers, reviews: the text goes as it is, whatever it looks like.
+    let act = |action| client.request(Request::GitHubAct { path: repo.clone(), number: 7, action });
+    let asked = || std::fs::read_to_string(answers.join("asked")).unwrap();
+    assert!(matches!(act(GhAction::Comment { body: "@file\n\"42\"".into() }).await.unwrap(), Reply::Ok));
+    assert_eq!(asked(), "api|-X|POST|repos/acme/app/issues/7/comments|-f|body=@file\n\"42\"|");
+    assert!(matches!(act(GhAction::Reply { thread: "T1".into(), body: "42".into() }).await.unwrap(), Reply::Ok));
+    assert!(asked().contains("addPullRequestReviewThreadReply") && asked().ends_with("|-f|thread=T1|-f|body=42|"), "{}", asked());
+    assert!(matches!(act(GhAction::Resolve { thread: "T1".into(), resolved: false }).await.unwrap(), Reply::Ok));
+    assert!(asked().contains(" unresolveReviewThread("), "{}", asked());
+    let approve = GhAction::Review { verdict: GhVerdict::Approve, body: String::new() };
+    assert!(matches!(act(approve).await.unwrap(), Reply::Ok));
+    assert_eq!(asked(), "api|-X|POST|repos/acme/app/pulls/7/reviews|-f|event=APPROVE|-f|body=|");
+    // Nothing is sent without a text where one is needed.
+    let refused = act(GhAction::Review { verdict: GhVerdict::RequestChanges, body: " \n".into() }).await;
+    assert!(format!("{refused:?}").contains("write something"), "{refused:?}");
+    assert!(asked().contains("event=APPROVE"));
+
+    // Merged as it was read: a branch that moved since is refused.
+    let merge = |head: &str| GhAction::Merge { method: GhMergeMethod::Squash, head: head.into() };
+    assert!(matches!(act(merge("good")).await.unwrap(), Reply::Ok));
+    assert_eq!(asked(), "api|-X|PUT|repos/acme/app/pulls/7/merge|-f|sha=good|-f|merge_method=squash|");
+    let moved = act(merge("old")).await;
+    assert!(format!("{moved:?}").contains("Head branch was modified"), "{moved:?}");
+    let unread = act(merge("")).await;
+    assert!(format!("{unread:?}").contains("read again"), "{unread:?}");
 
     // gh failing: its message comes through.
     let reply = client.request(Request::GitHub { path: repo.clone(), page: GitHubPage::Issues }).await;
