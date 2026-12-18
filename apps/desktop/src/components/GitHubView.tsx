@@ -44,6 +44,7 @@ import { byMilestone } from "../githubOrder";
 import { pullState, recordPulls, useProjectGitHub } from "../githubState";
 import { IS_DESKTOP } from "../platform";
 import { Markdown, MarkdownFiles } from "./Markdown";
+import { Avatar } from "./Avatar";
 import { GitHubMark } from "./GitHubMark";
 import "./GitHubView.css";
 
@@ -431,8 +432,9 @@ function Pulls({
                   </button>
                   <span className="gh-row-meta">
                     <code>{p.branch}</code>
-                    <span>
+                    <span className="gh-row-author">
                       {p.draft ? "Draft · " : ""}
+                      <Avatar login={p.author} url={p.avatars?.[p.author]} size={16} />
                       {p.author} · updated {ago(Date.parse(p.updated_at))}
                     </span>
                   </span>
@@ -635,6 +637,7 @@ function CommentCard({
   head,
   verb = "commented",
   url,
+  face,
 }: {
   author: string;
   at: string;
@@ -642,30 +645,38 @@ function CommentCard({
   head?: ReactNode;
   verb?: string;
   url?: string | null;
+  /** The author's avatar address. */
+  face?: string;
 }) {
   return (
-    <article className="gh-comment">
-      <header>
-        {head}
-        <strong>{author}</strong>
-        <span className="gh-muted">
-          {verb} {when(at)}
-        </span>
-        <span className="m-spacer" />
-        {url && (
-          <button className="icon-button small" title="Open on GitHub" aria-label="Open the comment on GitHub" onClick={() => browse(url)}>
-            <ExternalLink size={12} />
-          </button>
+    <div className="gh-timeline-item">
+      <Avatar login={author} url={face} size={32} />
+      <article className="gh-comment">
+        <header>
+          <span className="gh-avatar-inline">
+            <Avatar login={author} url={face} size={20} />
+          </span>
+          <strong>{author}</strong>
+          {head}
+          <span className="gh-muted">
+            {verb} {when(at)}
+          </span>
+          <span className="m-spacer" />
+          {url && (
+            <button className="icon-button small" title="Open on GitHub" aria-label="Open the comment on GitHub" onClick={() => browse(url)}>
+              <ExternalLink size={12} />
+            </button>
+          )}
+        </header>
+        {body.trim() ? (
+          <div className="gh-comment-body">
+            <Markdown text={plainMarkdown(body)} />
+          </div>
+        ) : (
+          <div className="gh-comment-body gh-muted">No description provided.</div>
         )}
-      </header>
-      {body.trim() ? (
-        <div className="gh-comment-body">
-          <Markdown text={plainMarkdown(body)} />
-        </div>
-      ) : (
-        <div className="gh-comment-body gh-muted">No description provided.</div>
-      )}
-    </article>
+      </article>
+    </div>
   );
 }
 
@@ -709,6 +720,7 @@ function PullPage({
   const open = pull?.threads.filter((t) => !t.resolved) ?? [];
   const resolved = pull?.threads.filter((t) => t.resolved) ?? [];
   const failed = pull?.checks.filter((c) => c.state === "failed").length ?? 0;
+  const faces = { ...summary.avatars, ...pull?.avatars };
   const running = pull?.checks.filter((c) => c.state === "pending").length ?? 0;
   return (
     <div className="gh-pr" ref={top}>
@@ -732,7 +744,8 @@ function PullPage({
           <GitPullRequest size={14} />
           {state}
         </span>
-        <span>
+        <span className="gh-pr-author">
+          <Avatar login={summary.author} url={faces[summary.author]} size={20} />
           <strong>{summary.author}</strong> wants to merge{" "}
           {commits !== undefined && `${commits} commit${commits === 1 ? "" : "s"} `}into <code>{summary.base}</code> from{" "}
           <code>{summary.branch}</code>
@@ -750,11 +763,14 @@ function PullPage({
             </div>
           ) : (
             <>
-              <CommentCard author={pull.author} at={pull.created_at} body={pull.body} />
+              <CommentCard author={pull.author} at={pull.created_at} body={pull.body} face={faces[pull.author]} />
               {pull.timeline.map((e, i) =>
                 e.kind === "commit" ? (
                   <div key={i} className="gh-event-commit">
-                    <GitCommitHorizontal size={15} className="gh-muted" />
+                    <span className="gh-event-icon">
+                      <GitCommitHorizontal size={15} className="gh-muted" />
+                    </span>
+                    <Avatar login={e.author} url={faces[e.author]} size={16} />
                     <span className="gh-event-subject">{e.subject}</span>
                     <span className="gh-muted">
                       {e.author} · {when(e.at)}
@@ -768,11 +784,12 @@ function PullPage({
                     at={e.at}
                     body={e.body}
                     url={e.url}
+                    face={faces[e.author]}
                     head={REVIEW_STATE[e.state]?.icon}
                     verb={REVIEW_STATE[e.state]?.word ?? "reviewed"}
                   />
                 ) : (
-                  <CommentCard key={i} author={e.author} at={e.at} body={e.body} url={e.url} />
+                  <CommentCard key={i} author={e.author} at={e.at} body={e.body} url={e.url} face={faces[e.author]} />
                 ),
               )}
               {pull.more_events > 0 && (
@@ -790,7 +807,7 @@ function PullPage({
                     </span>
                   </h3>
                   {open.map((t, i) => (
-                    <ReviewThread key={i} thread={t} />
+                    <ReviewThread key={i} thread={t} faces={faces} />
                   ))}
                   {resolved.length > 0 && (
                     <details className="gh-resolved">
@@ -798,7 +815,7 @@ function PullPage({
                         {resolved.length} resolved conversation{resolved.length > 1 ? "s" : ""}
                       </summary>
                       {resolved.map((t, i) => (
-                        <ReviewThread key={i} thread={t} />
+                        <ReviewThread key={i} thread={t} faces={faces} />
                       ))}
                     </details>
                   )}
@@ -881,16 +898,18 @@ function PullPage({
             <h3>Reviewers</h3>
             {(pull?.reviews ?? summary.reviews).map((r) => (
               <span key={r.login} className="gh-person">
-                {REVIEW_STATE[r.state]?.icon ?? <MessageSquare size={15} className="gh-icon muted" />}
+                <Avatar login={r.login} url={faces[r.login]} />
                 {r.login}
+                {REVIEW_STATE[r.state]?.icon ?? <MessageSquare size={15} className="gh-icon muted" />}
               </span>
             ))}
             {pull?.review_requests
               .filter((login) => !pull.reviews.some((r) => r.login === login))
               .map((login) => (
                 <span key={login} className="gh-person">
-                  <span className="gh-dot pending" />
-                  {login} <span className="gh-muted">· requested</span>
+                  <Avatar login={login} url={faces[login]} />
+                  {login}
+                  <span className="gh-dot pending" title="Review requested" />
                 </span>
               ))}
             {(pull?.reviews ?? summary.reviews).length === 0 && !pull?.review_requests.length && (
@@ -902,6 +921,7 @@ function PullPage({
             {pull && pull.assignees.length === 0 && <span className="gh-muted">No one</span>}
             {pull?.assignees.map((a) => (
               <span key={a} className="gh-person">
+                <Avatar login={a} url={faces[a]} />
                 {a}
               </span>
             ))}
@@ -933,7 +953,7 @@ function PullPage({
   );
 }
 
-function ReviewThread({ thread }: { thread: GhReviewThread }) {
+function ReviewThread({ thread, faces }: { thread: GhReviewThread; faces: Record<string, string> }) {
   return (
     <div className="gh-review-thread">
       <header>
@@ -946,7 +966,8 @@ function ReviewThread({ thread }: { thread: GhReviewThread }) {
       </header>
       {thread.comments.map((c, i) => (
         <div key={i} className="gh-thread-comment">
-          <span>
+          <span className="gh-thread-author">
+            <Avatar login={c.author} url={faces[c.author]} size={18} />
             <strong>{c.author}</strong> <span className="gh-muted">{when(c.at)}</span>
           </span>
           <Markdown text={plainMarkdown(c.body)} />

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::github::{GhPageData, GhPullDetail, GhRepo, GitHubPage};
+use crate::github::{GhAvatar, GhPageData, GhPullDetail, GhRepo, GitHubPage};
 use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
@@ -561,6 +561,11 @@ pub enum Request {
         path: PathBuf,
         number: u32,
     },
+    /// GitHub users' pictures, downloaded once and kept on disk.
+    #[serde(rename = "github_avatars")]
+    GitHubAvatars {
+        avatars: Vec<GhAvatar>,
+    },
     /// The folders the agent keeps for `session` besides its own (claude: its
     /// scratchpad, the conversation's temporary files, the project's memory).
     SessionFolders {
@@ -817,6 +822,9 @@ pub enum Reply {
     GitHub { repo: GhRepo, data: GhPageData },
     #[serde(rename = "github_pull")]
     GitHubPull { pull: GhPullDetail },
+    /// `data:` URLs by login; none for a picture that could not be read.
+    #[serde(rename = "github_avatars")]
+    GitHubAvatars { images: std::collections::BTreeMap<String, String> },
     Sessions { sessions: Vec<SessionInfo> },
     Session { session: SessionInfo },
     Profiles { profiles: Vec<Profile> },

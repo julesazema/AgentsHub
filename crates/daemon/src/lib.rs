@@ -5,6 +5,7 @@ pub mod agents;
 pub mod conn;
 pub mod conversations;
 pub mod files;
+pub mod avatars;
 pub mod github;
 mod fsutil;
 pub mod hub;

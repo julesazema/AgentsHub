@@ -261,7 +261,15 @@ Tags \`v*\` deploy to production through the **Deploy** workflow.
 // The GitHub view of shop-api (&github=pulls|issues|roadmap|actions opens it).
 const ghRepo = { name: "alex/shop-api", url: "https://github.com/alex/shop-api", visibility: "PRIVATE", default_branch: "main", viewer: "alex" };
 const ghAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+// Avatar addresses, and pictures for them (&avatars=off: none, the initials show).
+const ghFaces = Object.fromEntries(["alex", "sam", "kim"].map((l, i) => [l, `https://avatars.githubusercontent.com/u/${i + 1}?s=64&v=4`]));
+function ghPicture(login: string): string {
+  const [a, b] = { alex: ["#f6a35b", "#c2410c"], sam: ["#7dd3fc", "#1d4ed8"], kim: ["#c4b5fd", "#7e22ce"] }[login] ?? ["#999", "#555"];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="32" cy="25" r="11" fill="#fff" opacity=".85"/><path d="M12 58c3-13 12-19 20-19s17 6 20 19z" fill="#fff" opacity=".85"/></svg>`;
+  return `data:image/svg+xml;base64,${btoa(svg)}`;
+}
 const ghPull = (o: Record<string, unknown>) => ({
+  avatars: ghFaces,
   url: "https://github.com/alex/shop-api/pull/1", author: "alex", draft: false, base: "main", updated_at: ghAgo(12),
   additions: 120, deletions: 30, changed_files: 4, comments: 0, checks: "passing", failed_checks: [], pending_checks: 0,
   passed_checks: 3, review: "none", review_requested: false, reviews: [], open_threads: [], ...o,
@@ -439,6 +447,13 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       if (params.get("gh") === "error") throw new Error("gh is not signed in to GitHub: run gh auth login in a terminal");
       return { kind: "github", repo: ghRepo, data: ghPages[page] };
     }
+    case "github_avatars": {
+      if (params.get("avatars") === "off") return { kind: "github_avatars", images: {} };
+      const asked = request.params!.avatars as { login: string }[];
+      return new Promise((done) =>
+        setTimeout(() => done({ kind: "github_avatars", images: Object.fromEntries(asked.map((a) => [a.login, ghPicture(a.login)])) }), 400),
+      );
+    }
     case "github_pull": {
       if (params.get("gh") === "slowpull") return new Promise(() => {});
       const n = request.params!.number as number;
@@ -469,6 +484,7 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
             { kind: "commit", author: "alex", at: ghAgo(40), hash: "9f0e7b2", subject: "Filter by status in the query" },
           ],
           more_events: 0,
+          avatars: ghFaces,
           threads: [
             ...p.open_threads.map((t) => ({ path: t.path, line: t.line, resolved: false, outdated: false,
               comments: [{ author: t.author, at: ghAgo(60 * 3), body: t.body }] })),

@@ -2,6 +2,7 @@
 //! The daemon asks GitHub through the user's `gh` command, signed in already.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// A page of the GitHub view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +80,9 @@ pub struct GhPull {
     pub title: String,
     pub url: String,
     pub author: String,
+    /// Avatar addresses by login (the author's, the reviewers'): `Request::GitHubAvatars` fetches them.
+    #[serde(default)]
+    pub avatars: BTreeMap<String, String>,
     pub draft: bool,
     /// Its branch, and the one it goes into.
     pub branch: String,
@@ -159,6 +163,17 @@ pub struct GhPullDetail {
     pub more_events: u32,
     /// Review comments on lines, by thread (resolved ones too).
     pub threads: Vec<GhReviewThread>,
+    /// Avatar addresses by login, for everyone it names.
+    #[serde(default)]
+    pub avatars: BTreeMap<String, String>,
+}
+
+/// A GitHub user's picture to show (`Request::GitHubAvatars`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhAvatar {
+    pub login: String,
+    /// On avatars.githubusercontent.com: the daemon fetches nothing else.
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

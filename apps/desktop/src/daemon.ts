@@ -24,6 +24,7 @@ import type {
   SessionId,
   SessionInfo,
   SessionFolder,
+  GhAvatar,
   GhPageData,
   GhPullDetail,
   GhRepo,
@@ -163,6 +164,12 @@ export async function githubPull(path: string, number: number): Promise<GhPullDe
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "github_pull") throw new Error("this pastred is too old to show a pull request: restart it");
   return reply.pull;
+}
+
+/** GitHub users' pictures as `data:` URLs by login (the daemon keeps them on disk); none from an older daemon. */
+export async function githubAvatars(avatars: GhAvatar[]): Promise<Record<string, string>> {
+  const reply = await request({ method: "github_avatars", params: { avatars } });
+  return reply.kind === "github_avatars" ? reply.images : {};
 }
 
 /** The folders the agent keeps for `session` (claude: scratchpad, temporary files, memory); none from an older daemon. */

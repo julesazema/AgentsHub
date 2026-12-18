@@ -173,6 +173,8 @@ export interface GhPull {
   title: string;
   url: string;
   author: string;
+  /** Avatar addresses by login (absent from an older daemon). */
+  avatars?: Record<string, string>;
   draft: boolean;
   branch: string;
   base: string;
@@ -232,6 +234,13 @@ export interface GhPullDetail {
   timeline: GhEvent[];
   more_events: number;
   threads: GhReviewThread[];
+  /** Avatar addresses by login, for everyone it names (absent from an older daemon). */
+  avatars?: Record<string, string>;
+}
+
+export interface GhAvatar {
+  login: string;
+  url: string;
 }
 
 export type GhEvent =
@@ -401,6 +410,7 @@ export type Request =
   | { method: "session_folders"; params: { session: SessionId } }
   | { method: "github"; params: { path: string; page: GitHubPage } }
   | { method: "github_pull"; params: { path: string; number: number } }
+  | { method: "github_avatars"; params: { avatars: GhAvatar[] } }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
   | { method: "upload"; params: { name: string; data: string } }
@@ -466,6 +476,7 @@ export type Reply =
   | { kind: "folders"; folders: SessionFolder[] }
   | { kind: "github"; repo: GhRepo; data: GhPageData }
   | { kind: "github_pull"; pull: GhPullDetail }
+  | { kind: "github_avatars"; images: Record<string, string> }
   | { kind: "sessions"; sessions: SessionInfo[] }
   | { kind: "session"; session: SessionInfo }
   | { kind: "profiles"; profiles: Profile[] }

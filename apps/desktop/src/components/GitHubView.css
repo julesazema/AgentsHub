@@ -1207,3 +1207,81 @@ button.gh-check:hover {
   border-color: color-mix(in srgb, var(--mine) 50%, transparent);
   background: color-mix(in srgb, var(--mine) 13%, transparent);
 }
+
+/* Avatars: GitHub's pictures, kept by the daemon. */
+.gh-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--panel-2);
+  box-shadow: 0 0 0 1px var(--border);
+  vertical-align: middle;
+}
+.gh-avatar.initial {
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+.gh-timeline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.gh-timeline-item > .gh-comment {
+  flex: 1;
+  min-width: 0;
+}
+.gh-avatar-inline {
+  display: none;
+}
+.gh-event-commit {
+  padding: 0 14px 0 0;
+}
+.gh-event-icon {
+  flex: none;
+  width: 32px;
+  display: flex;
+  justify-content: center;
+}
+.gh-row-author,
+.gh-thread-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gh-pr-author > .gh-avatar {
+  margin-right: 7px;
+  vertical-align: -5px;
+}
+.gh-thread-author {
+  margin-bottom: 2px;
+}
+.gh-person {
+  gap: 8px;
+}
+/* The phone: the picture inside the comment's head, not beside it. */
+.github-view.phone .gh-timeline-item > .gh-avatar {
+  display: none;
+}
+.github-view.phone .gh-avatar-inline {
+  display: inline-flex;
+}
+.github-view.phone .gh-event-icon {
+  width: auto;
+  padding-left: 12px;
+}
+/* Below the conversation, aligned with its cards (past the avatars). */
+.gh-pr-conversation > .gh-pr-threads,
+.gh-pr-conversation > .gh-merge-box,
+.gh-pr-conversation > .gh-more {
+  margin-left: 44px;
+}
+.github-view.phone .gh-pr-conversation > .gh-pr-threads,
+.github-view.phone .gh-pr-conversation > .gh-merge-box,
+.github-view.phone .gh-pr-conversation > .gh-more {
+  margin-left: 0;
+}

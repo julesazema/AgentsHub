@@ -6,6 +6,7 @@ use crate::worktrees;
 use anyhow::{anyhow, bail, Context, Result};
 use pastre_protocol::*;
 use serde::{de::DeserializeOwned, Deserialize};
+use std::collections::BTreeMap;
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -208,6 +209,20 @@ struct Data<R> {
 #[derive(Deserialize, Clone, Default)]
 struct Login {
     login: String,
+    #[serde(rename = "avatarUrl", default)]
+    avatar_url: Option<String>,
+}
+
+/// Avatar addresses by login, gathered from the people a reply names.
+#[derive(Default)]
+struct Faces(BTreeMap<String, String>);
+
+impl Faces {
+    fn see(&mut self, l: Option<&Login>) {
+        if let Some(Login { login, avatar_url: Some(url) }) = l {
+            self.0.entry(login.clone()).or_insert_with(|| url.clone());
+        }
+    }
 }
 
 /// An author: none for a deleted account.
@@ -279,9 +294,9 @@ macro_rules! query {
 const PULLS: &str = query!(
     "pullRequests(states: OPEN, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes {
       number title url isDraft headRefName baseRefName updatedAt additions deletions changedFiles
-      author { login } reviewDecision comments { totalCount }
+      author { login avatarUrl(size: 64) } reviewDecision comments { totalCount }
       reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
-      latestReviews(first: 20) { nodes { state author { login } } }
+      latestReviews(first: 20) { nodes { state author { login avatarUrl(size: 64) } } }
       reviewThreads(first: 30) { nodes { isResolved path line comments(first: 1) { nodes { author { login } body } } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
         __typename
@@ -484,6 +499,11 @@ impl Pull {
         };
         let review_requested =
             self.review_requests.nodes.iter().any(|r| r.requested_reviewer.as_ref().is_some_and(|u| u.login == viewer));
+        let mut faces = Faces::default();
+        faces.see(self.author.as_ref());
+        for r in &self.latest_reviews.nodes {
+            faces.see(r.author.as_ref());
+        }
         let reviews = self
             .latest_reviews
             .nodes
@@ -505,6 +525,7 @@ impl Pull {
             title: self.title,
             url: self.url,
             author: login(self.author),
+            avatars: faces.0,
             draft: self.is_draft,
             branch: self.head_ref_name,
             base: self.base_ref_name,
@@ -527,14 +548,14 @@ impl Pull {
 
 const PULL: &str = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
   pullRequest(number: $number) {
-    number title url state isDraft body createdAt author { login } headRefName baseRefName
+    number title url state isDraft body createdAt author { login avatarUrl(size: 64) } headRefName baseRefName
     additions deletions changedFiles mergeable reviewDecision
     allCommits: commits { totalCount }
-    labels(first: 20) { nodes { name color } } assignees(first: 10) { nodes { login } }
-    reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { login: name } } } }
-    latestReviews(first: 20) { nodes { state author { login } } }
+    labels(first: 20) { nodes { name color } } assignees(first: 10) { nodes { login avatarUrl(size: 64) } }
+    reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login avatarUrl(size: 64) } ... on Team { login: name } } } }
+    latestReviews(first: 20) { nodes { state author { login avatarUrl(size: 64) } } }
     reviewThreads(first: 50) { nodes { isResolved isOutdated path line
-      comments(first: 20) { nodes { author { login } body createdAt } } } }
+      comments(first: 20) { nodes { author { login avatarUrl(size: 64) } body createdAt } } } }
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
       __typename
       ... on CheckRun { name status conclusion detailsUrl title }
@@ -542,9 +563,9 @@ const PULL: &str = "query($owner: String!, $name: String!, $number: Int!) { repo
     } } } } } }
     timelineItems(first: 100, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT]) { filteredCount nodes {
       __typename
-      ... on IssueComment { author { login } body createdAt url }
-      ... on PullRequestReview { author { login } body state submittedAt createdAt url }
-      ... on PullRequestCommit { commit { abbreviatedOid messageHeadline committedDate author { name user { login } } } }
+      ... on IssueComment { author { login avatarUrl(size: 64) } body createdAt url }
+      ... on PullRequestReview { author { login avatarUrl(size: 64) } body state submittedAt createdAt url }
+      ... on PullRequestCommit { commit { abbreviatedOid messageHeadline committedDate author { name user { login avatarUrl(size: 64) } } } }
     } }
   }
 } }";
@@ -686,6 +707,23 @@ impl CheckContext {
 
 impl FullPull {
     fn into_detail(self) -> GhPullDetail {
+        let mut faces = Faces::default();
+        faces.see(self.author.as_ref());
+        self.assignees.nodes.iter().for_each(|l| faces.see(Some(l)));
+        self.review_requests.nodes.iter().for_each(|r| faces.see(r.requested_reviewer.as_ref()));
+        self.latest_reviews.nodes.iter().for_each(|r| faces.see(r.author.as_ref()));
+        for t in &self.review_threads.nodes {
+            t.comments.nodes.iter().for_each(|c| faces.see(c.author.as_ref()));
+        }
+        for item in &self.timeline_items.nodes {
+            match item {
+                TimelineItem::IssueComment { author, .. } | TimelineItem::PullRequestReview { author, .. } => {
+                    faces.see(author.as_ref())
+                }
+                TimelineItem::PullRequestCommit { commit } => faces.see(commit.author.as_ref().and_then(|a| a.user.as_ref())),
+                TimelineItem::Other => {}
+            }
+        }
         let review = match self.review_decision.as_deref() {
             Some("APPROVED") => GhReview::Approved,
             Some("CHANGES_REQUESTED") => GhReview::ChangesRequested,
@@ -779,6 +817,7 @@ impl FullPull {
                         .collect(),
                 })
                 .collect(),
+            avatars: faces.0,
         }
     }
 }
