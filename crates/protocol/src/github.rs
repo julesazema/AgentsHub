@@ -186,6 +186,16 @@ pub struct GhCheckRow {
     pub state: String,
     pub url: Option<String>,
     pub title: Option<String>,
+    /// The GitHub Actions workflow it is a job of (none: another service, or an older daemon).
+    #[serde(default)]
+    pub workflow: Option<String>,
+    /// The workflow run it is part of: `Request::GitHubRerun` runs its failed jobs again.
+    #[serde(default)]
+    pub run_id: Option<u64>,
+    #[serde(default)]
+    pub started_at: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
 }
 
 /// An entry of a pull request's conversation.

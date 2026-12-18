@@ -30,14 +30,16 @@ import {
   MessageSquare,
   Play,
   RefreshCw,
+  RotateCcw,
   Tag,
   TriangleAlert,
 } from "lucide-react";
 import { launch, lastProfileName, showToast } from "../actions";
-import { github, githubIssue, githubPull, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
+import { github, githubIssue, githubPull, githubRerun, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
 import { ago, baseName, duration } from "../format";
 import {
   profileSpec,
+  type GhCheckRow,
   type GhEvent,
   type GhIssue,
   type GhIssueDetail,
@@ -54,6 +56,7 @@ import {
 import { projectOf } from "../sessionText";
 import { useApp } from "../store";
 import { pasteWhenReady } from "../terminals";
+import { groupChecks, rerunnable, type CheckStep } from "../githubChecks";
 import { byMilestone, focusIssues, inProgress, type Focus } from "../githubOrder";
 import { isUnread, markPullRead, pullState, recordPulls, useProjectGitHub, useSeenPulls } from "../githubState";
 import { IS_DESKTOP } from "../platform";
@@ -1027,6 +1030,118 @@ const CHECK_ICON: Record<string, ReactNode> = {
   skipped: <CircleSlash size={15} className="gh-icon muted" />,
 };
 
+/** A pull request whose checks run is read again this often. */
+const CHECKS_MS = 30_000;
+
+/** How long a check took, or has been running. */
+function checkTime(c: GhCheckRow): string | null {
+  if (!c.started_at || c.state === "skipped") return null;
+  const end = c.completed_at ? Date.parse(c.completed_at) : c.state === "pending" ? Date.now() : null;
+  return end === null ? null : duration(end - Date.parse(c.started_at));
+}
+
+/** A pull request's checks: their steps in a line per workflow, then how it went, in large. */
+function Checks({ pull, project, onRerun }: { pull: GhPullDetail; project: string; onRerun: (runs: number[]) => void }) {
+  const { checks } = pull;
+  const groups = useMemo(() => groupChecks(checks), [checks]);
+  const [asking, setAsking] = useState(false);
+  const failed = checks.filter((c) => c.state === "failed");
+  const running = checks.filter((c) => c.state === "pending").length;
+  const ended = checks.filter((c) => c.state === "passed" || c.state === "failed").length;
+  const runs = rerunnable(checks);
+  const verdict = failed.length
+    ? { kind: "bad", icon: <CircleX size={26} />, text: failed.length > 1 ? `${failed.length} checks failed` : `${failed[0].name} failed` }
+    : running
+      ? { kind: "pending", icon: <LoaderCircle size={26} className="spin" />, text: "Checks are running" }
+      : ended
+        ? { kind: "good", icon: <CircleCheck size={26} />, text: "All checks passed" }
+        : { kind: "", icon: <CircleSlash size={26} />, text: checks.length ? "Every check was skipped" : "No checks ran" };
+  const detail = failed.length
+    ? failed.length > 1
+      ? failed.map((c) => c.name).join(", ")
+      : failed[0].title
+    : running
+      ? `${ended} of ${ended + running} done`
+      : null;
+  const conflicts = pull.state !== "OPEN" ? null : pull.mergeable === "CONFLICTING"
+    ? "This branch has conflicts that must be resolved"
+    : pull.mergeable === "MERGEABLE"
+      ? `No conflicts with ${pull.base}`
+      : "GitHub is still checking for conflicts";
+  const rerun = () => {
+    setAsking(true);
+    Promise.all(runs.map((run) => githubRerun(project, run)))
+      .then(() => onRerun(runs))
+      .catch((e) => showToast(errorText(e)))
+      .finally(() => setAsking(false));
+  };
+  const log = failed.find((c) => c.url)?.url ?? `${pull.url}/checks`;
+  return (
+    <section className="gh-merge-box" aria-label="Checks">
+      {groups.map((g) => (
+        <div key={g.workflow ?? ""} className="gh-workflow">
+          {(g.workflow || groups.length > 1) && <h3>{g.workflow ?? "Other checks"}</h3>}
+          <div className="gh-steps">
+            {g.steps.map((c, i) => (
+              <Step key={`${c.name}${i}`} step={c} />
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className={`gh-verdict ${verdict.kind}`} role="status">
+        {verdict.icon}
+        <div className="gh-verdict-text">
+          <strong>{verdict.text}</strong>
+          {detail && <span>{detail}</span>}
+          {conflicts && <span className={pull.mergeable === "CONFLICTING" ? "gh-conflicts" : undefined}>{conflicts}</span>}
+        </div>
+        {failed.length > 0 && (
+          <div className="gh-verdict-actions">
+            <button className="small-button" onClick={() => browse(log)}>
+              <ExternalLink size={13} />
+              View on GitHub
+            </button>
+            {failed.some((c) => c.run_id) && (
+              <button
+                className="small-button"
+                onClick={rerun}
+                disabled={asking || runs.length === 0}
+                title={runs.length ? "Runs the failed jobs again" : "Once the other jobs of this run have ended"}
+              >
+                <RotateCcw size={13} className={asking ? "spin" : undefined} />
+                Re-run
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** A check in its workflow's line: it opens its log on GitHub. */
+function Step({ step: c }: { step: CheckStep }) {
+  const time = checkTime(c);
+  const note = c.state === "skipped" ? "skipped" : time;
+  const content = (
+    <>
+      {CHECK_ICON[c.state]}
+      <span className="gh-step-note">{[c.runs > 1 && `×${c.runs}`, note].filter(Boolean).join(" · ")}</span>
+      <span className="gh-step-name">{c.name}</span>
+    </>
+  );
+  const title = [c.name, c.title, c.runs > 1 && `ran ${c.runs} times, the latest is shown`].filter(Boolean).join(" · ");
+  return c.url ? (
+    <button className={`gh-step ${c.state}`} title={`${title}\nOpen its log on GitHub`} onClick={() => browse(c.url!)}>
+      {content}
+    </button>
+  ) : (
+    <div className={`gh-step ${c.state}`} title={title}>
+      {content}
+    </div>
+  );
+}
+
 function when(at: string): string {
   return ago(Date.parse(at));
 }
@@ -1118,6 +1233,25 @@ function PullPage({
       .finally(() => setLoading(false));
   }, [key, project, number]);
   useEffect(load, [load]);
+  // Checks still running: followed until they end.
+  const running = pull?.checks.some((c) => c.state === "pending") ?? false;
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), CHECKS_MS);
+    return () => window.clearInterval(timer);
+  }, [running, load]);
+  // Failed jobs run again: shown running at once, GitHub takes a moment to say so.
+  const restarted = (runs: number[]) =>
+    setPull((p) => {
+      if (!p) return p;
+      const again = (c: GhCheckRow): GhCheckRow =>
+        c.state === "failed" && c.run_id && runs.includes(c.run_id)
+          ? { ...c, state: "pending", title: null, started_at: null, completed_at: null }
+          : c;
+      const next = { ...p, checks: p.checks.map(again) };
+      pullCache.set(key, next);
+      return next;
+    });
   useEffect(() => {
     top.current?.scrollIntoView({ block: "start" });
   }, []);
@@ -1146,9 +1280,7 @@ function PullPage({
   const commits = pull?.commits;
   const open = pull?.threads.filter((t) => !t.resolved) ?? [];
   const resolved = pull?.threads.filter((t) => t.resolved) ?? [];
-  const failed = pull?.checks.filter((c) => c.state === "failed").length ?? 0;
   const faces = { ...summary?.avatars, ...pull?.avatars };
-  const running = pull?.checks.filter((c) => c.state === "pending").length ?? 0;
   return (
     <div className="gh-pr" ref={top}>
       <ItemNav back={back} onBack={onBack} loading={loading} url={head.url} />
@@ -1213,44 +1345,7 @@ function PullPage({
                   )}
                 </section>
               )}
-              <section className="gh-merge-box">
-                <div className={`gh-merge-head ${failed ? "bad" : running ? "pending" : "good"}`}>
-                  {failed ? <CircleX size={17} /> : running ? <LoaderCircle size={17} className="spin" /> : <CircleCheck size={17} />}
-                  <strong>
-                    {pull.checks.length === 0
-                      ? "No checks ran on the last commit"
-                      : failed
-                        ? `${failed} failing check${failed > 1 ? "s" : ""}`
-                        : running
-                          ? `${running} check${running > 1 ? "s" : ""} running`
-                          : "All checks have passed"}
-                  </strong>
-                </div>
-                {pull.checks.map((c) => (
-                  <div key={c.name + (c.url ?? "")} className="gh-merge-check">
-                    {CHECK_ICON[c.state]}
-                    <span className="gh-merge-check-name">
-                      {c.name}
-                      {c.title && <span className="gh-muted"> · {c.title}</span>}
-                    </span>
-                    {c.url && (
-                      <button className="link gh-details" onClick={() => browse(c.url!)}>
-                        Details
-                      </button>
-                    )}
-                  </div>
-                ))}
-                <div className={`gh-merge-head ${pull.mergeable === "CONFLICTING" ? "bad" : pull.mergeable === "MERGEABLE" ? "good" : ""}`}>
-                  {pull.mergeable === "CONFLICTING" ? <CircleX size={17} /> : <CircleCheck size={17} />}
-                  <span>
-                    {pull.mergeable === "CONFLICTING"
-                      ? "This branch has conflicts that must be resolved"
-                      : pull.mergeable === "MERGEABLE"
-                        ? `No conflicts with ${pull.base}`
-                        : "GitHub is still checking for conflicts"}
-                  </span>
-                </div>
-              </section>
+              <Checks pull={pull} project={project} onRerun={restarted} />
             </>
           )}
         </div>

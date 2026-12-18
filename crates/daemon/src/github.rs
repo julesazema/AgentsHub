@@ -84,6 +84,15 @@ pub fn page(path: &Path, page: GitHubPage) -> Result<(GhRepo, GhPageData)> {
     }
 }
 
+/// Runs the failed jobs of workflow run `id` again (and those that depend on them).
+pub fn rerun(path: &Path, id: u64) -> Result<()> {
+    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
+    let url = repo.web_url.as_deref().unwrap_or_default();
+    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let path = format!("repos/{owner}/{name}/actions/runs/{id}/rerun-failed-jobs");
+    gh::<serde::de::IgnoredAny>(&["api", "-X", "POST", &path]).map(|_| ())
+}
+
 /// Pull request `number` of the repository around `path`, as its GitHub page shows it.
 pub fn pull(path: &Path, number: u32) -> Result<GhPullDetail> {
     let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
@@ -567,6 +576,13 @@ enum CheckContext {
         #[serde(rename = "detailsUrl")]
         details_url: Option<String>,
         title: Option<String>,
+        // Asked for on a pull request's own page only.
+        #[serde(rename = "startedAt")]
+        started_at: Option<String>,
+        #[serde(rename = "completedAt")]
+        completed_at: Option<String>,
+        #[serde(rename = "checkSuite")]
+        suite: Option<CheckSuite>,
     },
     StatusContext {
         context: String,
@@ -575,6 +591,25 @@ enum CheckContext {
         target_url: Option<String>,
         description: Option<String>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckSuite {
+    /// None for a check that is not GitHub Actions'.
+    workflow_run: Option<CheckWorkflowRun>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckWorkflowRun {
+    database_id: Option<u64>,
+    workflow: CheckWorkflow,
+}
+
+#[derive(Deserialize)]
+struct CheckWorkflow {
+    name: String,
 }
 
 enum Outcome {
@@ -588,7 +623,7 @@ enum Outcome {
 impl CheckContext {
     fn outcome(self) -> Outcome {
         match self {
-            CheckContext::CheckRun { name, status, conclusion, details_url, title } => {
+            CheckContext::CheckRun { name, status, conclusion, details_url, title, .. } => {
                 if status != "COMPLETED" {
                     return Outcome::Pending;
                 }
@@ -701,7 +736,8 @@ const PULL: &str = "query($owner: String!, $name: String!, $number: Int!) { repo
       comments(first: 20) { nodes { author { login avatarUrl(size: 64) } body createdAt } } } }
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
       __typename
-      ... on CheckRun { name status conclusion detailsUrl title }
+      ... on CheckRun { name status conclusion detailsUrl title startedAt completedAt
+        checkSuite { workflowRun { databaseId workflow { name } } } }
       ... on StatusContext { context state targetUrl description }
     } } } } } }
     timelineItems(first: 100, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT]) { filteredCount nodes {
@@ -827,14 +863,18 @@ impl CheckContext {
     /// Its line in a pull request's checks.
     fn row(self) -> GhCheckRow {
         match self {
-            CheckContext::CheckRun { name, status, conclusion, details_url, title } => {
+            CheckContext::CheckRun { name, status, conclusion, details_url, title, started_at, completed_at, suite } => {
                 let state = match (status.as_str(), conclusion.as_deref()) {
                     (s, _) if s != "COMPLETED" => "pending",
                     (_, Some("SUCCESS")) => "passed",
                     (_, Some("FAILURE" | "TIMED_OUT" | "STARTUP_FAILURE" | "ACTION_REQUIRED")) => "failed",
                     _ => "skipped",
                 };
-                GhCheckRow { name, state: state.into(), url: details_url, title }
+                let run = suite.and_then(|s| s.workflow_run);
+                let run_id = run.as_ref().and_then(|r| r.database_id);
+                let workflow = run.map(|r| r.workflow.name);
+                let state = state.into();
+                GhCheckRow { name, state, url: details_url, title, workflow, run_id, started_at, completed_at }
             }
             CheckContext::StatusContext { context, state, target_url, description } => {
                 let state = match state.as_str() {
@@ -842,7 +882,16 @@ impl CheckContext {
                     "PENDING" | "EXPECTED" => "pending",
                     _ => "failed",
                 };
-                GhCheckRow { name: context, state: state.into(), url: target_url, title: description }
+                GhCheckRow {
+                    name: context,
+                    state: state.into(),
+                    url: target_url,
+                    title: description,
+                    workflow: None,
+                    run_id: None,
+                    started_at: None,
+                    completed_at: None,
+                }
             }
         }
     }
@@ -1812,7 +1861,9 @@ mod tests {
           "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
             {"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":null,"title":null},
             {"__typename":"CheckRun","name":"docs","status":"COMPLETED","conclusion":"SKIPPED","detailsUrl":null,"title":null},
-            {"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"u","title":"1 failed"}
+            {"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"u","title":"1 failed",
+              "startedAt":"2026-12-01T09:00:00Z","completedAt":"2026-12-01T09:02:00Z",
+              "checkSuite":{"workflowRun":{"databaseId":42,"workflow":{"name":"CI"}}}}
           ]}}}}]},
           "timelineItems":{"filteredCount":5,"nodes":[
             {"__typename":"PullRequestCommit","commit":{"abbreviatedOid":"abc1234","messageHeadline":"Cache it",
@@ -1831,6 +1882,10 @@ mod tests {
         assert_eq!(pull.commits, 3);
         // Failed checks first.
         assert_eq!(pull.checks.iter().map(|c| c.state.as_str()).collect::<Vec<_>>(), ["failed", "passed", "skipped"]);
+        assert_eq!(pull.checks[0].workflow.as_deref(), Some("CI"));
+        assert_eq!(pull.checks[0].completed_at.as_deref(), Some("2026-12-01T09:02:00Z"));
+        assert_eq!(pull.checks[0].run_id, Some(42));
+        assert_eq!(pull.checks[1].workflow, None);
         // The empty review that only carried line comments is left out; one event past the ones read.
         assert_eq!(pull.timeline.len(), 3);
         assert_eq!(pull.more_events, 1);

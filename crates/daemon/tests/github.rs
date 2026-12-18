@@ -19,6 +19,8 @@ const RELEASES: &str = r#"{"data":{"viewer":{"login":"me"},"repository":{"nameWi
 
 const RUNS: &str = r#"{"total_count":1,"workflow_runs":[{"id":9,"name":"CI","display_title":"Fix it","head_branch":"fix","event":"push","status":"completed","conclusion":"success","html_url":"https://github.com/acme/app/actions/runs/9","created_at":"2026-12-17T10:00:00Z","run_started_at":"2026-12-17T10:00:00Z","updated_at":"2026-12-17T10:02:05Z"}]}"#;
 
+const INBOX: &str = r#"[{"updated_at":"2026-12-17T10:00:00Z","subject":{"type":"PullRequest","url":"https://api.github.com/repos/acme/app/pulls/7"}}]"#;
+
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
         .arg("-C")
@@ -40,11 +42,12 @@ async fn reads_a_github_repository_through_gh() {
     std::fs::write(answers.join("pulls"), PULLS).unwrap();
     std::fs::write(answers.join("releases"), RELEASES).unwrap();
     std::fs::write(answers.join("runs"), RUNS).unwrap();
+    std::fs::write(answers.join("inbox"), INBOX).unwrap();
     let gh = dir.path().join("gh");
     std::fs::write(
         &gh,
         format!(
-            "#!/bin/sh\nd={}\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
+            "#!/bin/sh\nd={}\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*notifications*) cat $d/inbox ;;\n'api -X POST repos/acme/app/actions/runs/9/rerun-failed-jobs') echo '{{}}' ;;\n*POST*) echo 'This workflow is already running' >&2; exit 1 ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
             answers.display()
         ),
     )
@@ -79,6 +82,7 @@ async fn reads_a_github_repository_through_gh() {
     let Reply::GitHub { repo: gh_repo, data: GhPageData::Pulls { pulls, total } } = reply else { panic!("{reply:?}") };
     assert_eq!((gh_repo.name.as_str(), gh_repo.viewer.as_str(), total), ("acme/app", "me", 1));
     assert_eq!((pulls[0].number, pulls[0].checks), (7, GhChecks::Failing));
+    assert_eq!(pulls[0].unread_since.as_deref(), Some("2026-12-17T10:00:00Z"));
 
     let reply = client.request(Request::GitHub { path: repo.clone(), page: GitHubPage::Actions }).await.unwrap();
     let Reply::GitHub { data: GhPageData::Actions { runs, releases, unreleased }, .. } = reply else { panic!("{reply:?}") };
@@ -87,6 +91,12 @@ async fn reads_a_github_repository_through_gh() {
     let subjects: Vec<_> = unreleased.commits.iter().map(|c| (c.subject.as_str(), c.unpushed)).collect();
     // No upstream: nothing counted as unpushed.
     assert_eq!(subjects, [("after the release", false)]);
+
+    // A run's failed jobs, again; one GitHub will not run says why.
+    let reply = client.request(Request::GitHubRerun { path: repo.clone(), run_id: 9 }).await.unwrap();
+    assert!(matches!(reply, Reply::Ok), "{reply:?}");
+    let reply = client.request(Request::GitHubRerun { path: repo.clone(), run_id: 10 }).await;
+    assert!(format!("{reply:?}").contains("already running"), "{reply:?}");
 
     // gh failing: its message comes through.
     let reply = client.request(Request::GitHub { path: repo.clone(), page: GitHubPage::Issues }).await;

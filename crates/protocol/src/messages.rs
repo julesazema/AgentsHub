@@ -572,6 +572,12 @@ pub enum Request {
     GitHubSetDates {
         dates: GhDates,
     },
+    /// Runs the failed jobs of a workflow run again.
+    #[serde(rename = "github_rerun")]
+    GitHubRerun {
+        path: PathBuf,
+        run_id: u64,
+    },
     /// GitHub users' pictures, downloaded once and kept on disk.
     #[serde(rename = "github_avatars")]
     GitHubAvatars {

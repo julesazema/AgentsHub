@@ -202,6 +202,20 @@ export interface GhCheck {
   title: string | null;
 }
 
+/** A check on a pull request's own page. */
+export interface GhCheckRow {
+  name: string;
+  state: "passed" | "failed" | "pending" | "skipped";
+  url: string | null;
+  title: string | null;
+  /** The GitHub Actions workflow it is a job of (none: another service, or an older daemon). */
+  workflow?: string | null;
+  /** Its workflow run, whose failed jobs can be run again. */
+  run_id?: number | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+}
+
 export interface GhThread {
   path: string;
   line: number | null;
@@ -231,7 +245,7 @@ export interface GhPullDetail {
   review: GhPull["review"];
   reviews: { login: string; state: string }[];
   review_requests: string[];
-  checks: { name: string; state: "passed" | "failed" | "pending" | "skipped"; url: string | null; title: string | null }[];
+  checks: GhCheckRow[];
   /** Comments, reviews and commits, oldest first. */
   timeline: GhEvent[];
   more_events: number;
@@ -468,6 +482,7 @@ export type Request =
   | { method: "github_issue"; params: { path: string; number: number } }
   | { method: "github_avatars"; params: { avatars: GhAvatar[] } }
   | { method: "github_set_dates"; params: { dates: GhDates } }
+  | { method: "github_rerun"; params: { path: string; run_id: number } }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
   | { method: "upload"; params: { name: string; data: string } }

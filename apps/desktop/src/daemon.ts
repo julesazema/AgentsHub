@@ -183,6 +183,13 @@ export async function githubSetDates(dates: GhDates): Promise<void> {
   if (reply.kind !== "ok") throw new Error("this pastred is too old to plan cards: restart it");
 }
 
+/** Runs the failed jobs of a workflow run again. */
+export async function githubRerun(path: string, runId: number): Promise<void> {
+  const reply = await request({ method: "github_rerun", params: { path, run_id: runId } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "ok") throw new Error("this pastred is too old to run checks again: restart it");
+}
+
 /** GitHub users' pictures as `data:` URLs by login (the daemon keeps them on disk); none from an older daemon. */
 export async function githubAvatars(avatars: GhAvatar[]): Promise<Record<string, string>> {
   const reply = await request({ method: "github_avatars", params: { avatars } });

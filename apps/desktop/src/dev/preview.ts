@@ -487,6 +487,8 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
         ),
       );
     }
+    case "github_rerun":
+      return { kind: "ok" };
     case "github_set_dates":
       // &plan=fail: GitHub refuses (the card goes back).
       if (params.get("plan") === "fail") throw new Error("Pastre may not change GitHub projects yet: run gh auth refresh -s project in a terminal");
@@ -503,7 +505,7 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       const n = request.params!.number as number;
       type Summary = { number: number; title: string; author: string; branch: string; base: string; draft: boolean; review: string;
         reviews: { login: string; state: string }[]; open_threads: { path: string; line: number; author: string; body: string }[];
-        failed_checks: { name: string; title: string; url: string }[]; additions: number; deletions: number; changed_files: number };
+        failed_checks: { name: string; title: string; url: string }[]; additions: number; deletions: number; changed_files: number; pending_checks: number };
       const p = (ghPages.pulls as { pulls: Summary[] }).pulls.find((x) => x.number === n)!;
       return {
         kind: "github_pull",
@@ -513,11 +515,13 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
           labels: [{ name: "orders", color: "1f6feb" }, { name: "perf", color: "d29922" }],
           assignees: ["alex"], mergeable: n === 25 ? "CONFLICTING" : "MERGEABLE", review_requests: ["kim"],
           checks: [
-            ...p.failed_checks.map((c) => ({ name: c.name, state: "failed", url: c.url, title: c.title })),
-            { name: "lint", state: "passed", url: "https://github.com", title: null },
-            { name: "build", state: "passed", url: "https://github.com", title: null },
-            { name: "typecheck", state: "passed", url: "https://github.com", title: null },
-            { name: "deploy-preview", state: "skipped", url: null, title: null },
+            ...p.failed_checks.map((c) => ({ name: c.name, state: "failed", url: c.url, title: c.title, workflow: "CI", run_id: 1, started_at: ghAgo(40), completed_at: ghAgo(37) })),
+            ...(p.pending_checks ? [{ name: "e2e", state: "pending", url: "https://github.com", title: null, workflow: "CI", started_at: ghAgo(4), completed_at: null }] : []),
+            { name: "lint", state: "passed", url: "https://github.com", title: null, workflow: "CI", started_at: ghAgo(40), completed_at: ghAgo(39.4) },
+            { name: "build", state: "passed", url: "https://github.com", title: null, workflow: "CI", started_at: ghAgo(40), completed_at: ghAgo(37.8) },
+            ...(n === 24 ? ["Web end-to-end tests", "Mobile CI", "Dependencies"].map((name, i) => ({ name, state: "passed", url: "https://github.com", title: null, workflow: "CI", started_at: ghAgo(40), completed_at: ghAgo(35 + i) })) : []),
+            { name: "deploy-preview", state: "skipped", url: null, title: null, workflow: "CI" },
+            ...[38, 30, 12].map((m) => ({ name: "notify", state: "passed", url: "https://github.com", title: null, workflow: "Teams notifications", started_at: ghAgo(m), completed_at: ghAgo(m - 0.08) })),
           ],
           timeline: [
             { kind: "commit", author: "alex", at: ghAgo(60 * 26), hash: "a1c93e0", subject: "Orders: read the list from a cursor" },
