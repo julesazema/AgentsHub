@@ -19,6 +19,7 @@ import {
   Play,
   RefreshCw,
   Tag,
+  UserRound,
 } from "lucide-react";
 import { launch, lastProfileName, showToast } from "../actions";
 import { github, githubPull, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
@@ -1371,7 +1372,7 @@ function Roadmap({
                 onClick={() => setOnlyMine(!onlyMine)}
                 title={onlyMine ? "Show every card" : "Show only the cards assigned to you"}
               >
-                <span className="gh-you">You</span>
+                <UserRound size={13} />
                 Assigned to me · {mine}
               </button>
             )}
@@ -1397,19 +1398,22 @@ function Roadmap({
                     return (
                       <div
                         key={i}
-                        className={`gh-card${item.url ? " link" : ""}${me ? " mine" : ""}`}
+                        className={`gh-card${item.url ? " link" : ""}`}
                         onClick={() => item.url && browse(item.url)}
                       >
-                        <span className="gh-card-top">
-                          <span className="gh-muted">
-                            {item.kind === "draft" ? "Draft" : `${item.kind === "pull" ? "PR " : ""}#${item.number}`}
-                            {item.state && item.state !== "OPEN" && ` · ${item.state.toLowerCase()}`}
-                          </span>
-                          {me && <span className="gh-you" title="Assigned to you">You</span>}
+                        <span className="gh-muted">
+                          {item.kind === "draft" ? "Draft" : `${item.kind === "pull" ? "PR " : ""}#${item.number}`}
+                          {item.state && item.state !== "OPEN" && ` · ${item.state.toLowerCase()}`}
                         </span>
                         <span>{item.title}</span>
-                        {others.length > 0 && <span className="gh-muted">{others.join(", ")}</span>}
+                        {!me && others.length > 0 && <span className="gh-muted">{others.join(", ")}</span>}
                         {session && <SessionChip info={session} />}
+                        {me && (
+                          <span className="gh-card-you">
+                            <UserRound size={13} />
+                            Assigned to you{others.length > 0 && <span> and {others.join(", ")}</span>}
+                          </span>
+                        )}
                       </div>
                     );
                   })}
