@@ -5,7 +5,7 @@
 
 import { Check, Copy } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { looksLikeFile, parseBlocks } from "../markdown";
+import { looksLikeFile, parseBlocks, type Block } from "../markdown";
 
 /** Opens a file named in the text (as written: relative or absolute, maybe with `:line`). */
 export const MarkdownFiles = createContext<((path: string) => void) | null>(null);
@@ -63,7 +63,15 @@ export function inline(text: string, key = ""): ReactNode[] {
 export function Markdown({ text }: { text: string }) {
   return (
     <div className="md">
-      {parseBlocks(text).map((b, i) => {
+      <Blocks blocks={parseBlocks(text)} />
+    </div>
+  );
+}
+
+function Blocks({ blocks }: { blocks: Block[] }) {
+  return (
+    <>
+      {blocks.map((b, i) => {
         switch (b.kind) {
           case "code":
             return <CodeBlock key={i} lang={b.lang} text={b.text} />;
@@ -84,14 +92,29 @@ export function Markdown({ text }: { text: string }) {
               </blockquote>
             );
           case "list": {
-            const items = b.items.map((it, j) => <li key={j}>{inline(it, `${j}-`)}</li>);
+            const items = b.items.map((it, j) => (
+              <li key={j} className={it.done === undefined ? undefined : "md-task"}>
+                {it.done !== undefined && <TaskBox done={it.done} />}
+                {inline(it.text, `${j}-`)}
+                {it.sub && <Blocks blocks={it.sub} />}
+              </li>
+            ));
             return b.ordered ? <ol key={i}>{items}</ol> : <ul key={i}>{items}</ul>;
           }
           default:
             return <p key={i}>{inline(b.text)}</p>;
         }
       })}
-    </div>
+    </>
+  );
+}
+
+/** A task's box, ticked or not (read only). */
+function TaskBox({ done }: { done: boolean }) {
+  return (
+    <span className={`md-box${done ? " done" : ""}`} role="checkbox" aria-checked={done} aria-disabled="true" aria-label={done ? "Done" : "To do"}>
+      {done && <Check size={11} strokeWidth={3.5} />}
+    </span>
   );
 }
 

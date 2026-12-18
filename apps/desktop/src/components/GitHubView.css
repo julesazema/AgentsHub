@@ -452,7 +452,6 @@ button.gh-check:hover {
 }
 .gh-thread-body {
   line-height: 1.45;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 7.5em;
   overflow: hidden;
@@ -1926,4 +1925,11 @@ button.gh-tl-cell:hover {
 }
 .github-view.phone .gh-unassigned-text {
   display: none;
+}
+
+/* As GitHub shows them, comments keep their line breaks (a README's lines are joined). */
+.gh-comment-body .md p,
+.gh-thread-comment .md p,
+.gh-thread-body .md p {
+  white-space: pre-line;
 }

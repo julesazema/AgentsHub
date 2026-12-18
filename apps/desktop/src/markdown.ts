@@ -3,11 +3,50 @@
 export type Block =
   | { kind: "code"; lang: string; text: string }
   | { kind: "heading"; level: number; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "list"; ordered: boolean; items: ListItem[] }
   | { kind: "quote"; text: string }
   | { kind: "table"; text: string }
   | { kind: "rule" }
   | { kind: "para"; text: string };
+
+export interface ListItem {
+  text: string;
+  /** A task (`- [ ]`, `- [x]`): whether it is done. */
+  done?: boolean;
+  /** What is nested in it: a list, code… */
+  sub?: Block[];
+}
+
+const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+
+/** How far a line is indented, a tab counting for four. */
+function indent(line: string): number {
+  return /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
+}
+
+/** `line` without its first `width` columns of indentation. */
+function dedent(line: string, width: number): string {
+  let at = 0;
+  let w = 0;
+  for (; w < width && /[ \t]/.test(line[at] ?? ""); at++) w += line[at] === "\t" ? 4 : 1;
+  // A tab cut in two leaves its other columns.
+  return " ".repeat(Math.max(0, w - width)) + line.slice(at);
+}
+
+/** A list item: its first line, then the lines indented under it (its text going on, then what is nested). */
+function listItem(first: string, under: string[]): ListItem {
+  const nested = under.findIndex((l) => !l.trim() || ITEM.test(l) || /^\s*(```|~~~|>|\|)/.test(l));
+  const rest = nested < 0 ? [] : under.slice(nested);
+  const task = /^\[([ xX])\]\s+(.*)$/.exec(first);
+  const text = [task ? task[2] : first, ...under.slice(0, nested < 0 ? undefined : nested).map((l) => l.trim())].join("\n");
+  const item: ListItem = { text };
+  if (task) item.done = task[1] !== " ";
+  if (rest.length > 0) {
+    const width = Math.min(...rest.filter((l) => l.trim()).map(indent));
+    item.sub = parseBlocks(rest.map((l) => dedent(l, width)).join("\n"));
+  }
+  return item;
+}
 
 export function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n/g, "\n").split("\n");
@@ -52,21 +91,26 @@ export function parseBlocks(src: string): Block[] {
       blocks.push({ kind: "quote", text: quoted.join("\n") });
       continue;
     }
-    const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    const item = ITEM.exec(line);
     if (item) {
       const ordered = /\d/.test(item[2]);
-      const items: string[] = [];
-      while (i < lines.length) {
-        const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
-        if (m && /\d/.test(m[2]) === ordered && m[1].length <= 1) {
-          items.push(m[3]);
-        } else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length > 0) {
-          // A continuation (or a nested item, kept as text).
-          items[items.length - 1] += "\n" + lines[i].trim();
-        } else {
-          break;
+      const base = indent(line);
+      const items: ListItem[] = [];
+      // The next line with something on it: blank lines do not end a list that goes on.
+      const next = (from: number) => {
+        while (from < lines.length && !lines[from].trim()) from++;
+        return from;
+      };
+      for (let at = i; at < lines.length; at = next(i)) {
+        const m = ITEM.exec(lines[at]);
+        if (!m || /\d/.test(m[2]) !== ordered || indent(lines[at]) > base + 1) break;
+        const under: string[] = [];
+        i = at + 1;
+        for (let to = next(i); to < lines.length && indent(lines[to]) >= base + 2; to = next(i)) {
+          under.push(...lines.slice(i, to + 1));
+          i = to + 1;
         }
-        i++;
+        items.push(listItem(m[3], under));
       }
       blocks.push({ kind: "list", ordered, items });
       continue;
@@ -76,7 +120,7 @@ export function parseBlocks(src: string): Block[] {
       i < lines.length &&
       lines[i].trim() &&
       !/^\s*(```|~~~|#{1,6}\s|>|\|)/.test(lines[i]) &&
-      !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])
+      !ITEM.test(lines[i])
     ) {
       para.push(lines[i++]);
     }
@@ -101,4 +145,18 @@ export function looksLikeFile(text: string): boolean {
   if (!path || path.length > 200 || /^[a-z][a-z0-9+.-]*:/i.test(path)) return false;
   if (path.includes("/")) return /^[~\w@.\/-]+$/.test(path) && !path.endsWith("/") && /[\w@-]$/.test(path);
   return NAMED_FILE.test(path);
+}
+
+/** GitHub's Markdown without what is not shown here: comments, pictures, HTML tags (their text
+ * stays). Code is left as it is: `Vec<u8>` is no tag. */
+export function plainMarkdown(text: string): string {
+  return text
+    .replace(
+      // Code, then: comments, linked badges, pictures, tags.
+      /(^[ \t]*```[\s\S]*?(?:^[ \t]*```|$(?![\s\S]))|`[^`\n]+`)|<!--[\s\S]*?-->|\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)|!\[[^\]]*\]\([^)]*\)|<\/?[a-zA-Z][^>]*>/gm,
+      (_, code?: string) => code ?? "",
+    )
+    .replace(/^[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

@@ -60,6 +60,7 @@ import { groupChecks, rerunnable, type CheckStep } from "../githubChecks";
 import { byMilestone, focusIssues, inProgress, type Focus } from "../githubOrder";
 import { isUnread, markPullRead, pullState, recordPulls, useProjectGitHub, useSeenPulls } from "../githubState";
 import { IS_DESKTOP } from "../platform";
+import { plainMarkdown } from "../markdown";
 import { Markdown, MarkdownFiles } from "./Markdown";
 import { Avatar } from "./Avatar";
 import { kept } from "../kept";
@@ -680,7 +681,9 @@ function PullBand({
                     {t.line ? `:${t.line}` : ""}
                   </code>
                 </span>
-                <span className="gh-thread-body">{t.body}</span>
+                <div className="gh-thread-body">
+                  <Markdown text={plainMarkdown(t.body)} />
+                </div>
               </div>
             ))}
           </div>
@@ -1527,6 +1530,8 @@ function excerpt(body: string, max = 280): string {
   const text = body
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/```[\s\S]*?```/g, "")
+    .replace(/^\s*[-*+]\s+\[ \]/gm, "☐")
+    .replace(/^\s*[-*+]\s+\[x\]/gim, "☑")
     .split(/\n\s*\n/)
     .map((p) => p.replace(/[#>*_`]/g, "").replace(/\s+/g, " ").trim())
     .find((p) => p.length > 0);
@@ -1872,18 +1877,6 @@ type ReadmeFile = { path: string; root: string; text: string } | null;
 
 /** READMEs read, by project (null: none). */
 const readmes = new Map<string, ReadmeFile>();
-
-/** What the Markdown view can show of a README or a comment: no pictures (badges), no HTML. */
-export function plainMarkdown(text: string): string {
-  return text
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, "") // linked badges
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "") // pictures
-    .replace(/<\/?[a-zA-Z][^>]*>/g, "") // HTML tags, keeping their text
-    .replace(/^[ \t]+$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 
 /** The README of the project's local checkout, beside the issues. */
 function Readme({ project, repo }: { project: string; repo: GhRepo }) {

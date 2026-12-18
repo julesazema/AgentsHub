@@ -1107,6 +1107,32 @@ button.m-update {
   margin: 3px 0;
   white-space: pre-wrap;
 }
+.md li > ul,
+.md li > ol {
+  margin: 3px 0 0;
+}
+/* A task: its box in place of the bullet. */
+.md li.md-task {
+  position: relative;
+  list-style: none;
+}
+.md-box {
+  position: absolute;
+  top: calc(0.5lh - 7.5px);
+  left: -21px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+}
+.md-box.done {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
 .md code {
   padding: 1px 4px;
   border-radius: 4px;

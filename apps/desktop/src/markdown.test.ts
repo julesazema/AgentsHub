@@ -1,7 +1,7 @@
 // Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { looksLikeFile, parseBlocks } from "./markdown.ts";
+import { looksLikeFile, parseBlocks, plainMarkdown } from "./markdown.ts";
 
 test("splits an answer into blocks", () => {
   const text = [
@@ -30,8 +30,8 @@ test("splits an answer into blocks", () => {
   assert.deepEqual(parseBlocks(text), [
     { kind: "heading", level: 2, text: "Plan" },
     { kind: "para", text: "First a paragraph\non two lines." },
-    { kind: "list", ordered: true, items: ["one", "two\ncontinued"] },
-    { kind: "list", ordered: false, items: ["a", "b"] },
+    { kind: "list", ordered: true, items: [{ text: "one" }, { text: "two\ncontinued" }] },
+    { kind: "list", ordered: false, items: [{ text: "a" }, { text: "b" }] },
     { kind: "code", lang: "rust", text: "fn main() {}\n" },
     { kind: "quote", text: "quoted" },
     { kind: "table", text: "| A | B |\n| 1 | 2 |" },
@@ -51,4 +51,51 @@ test("file names in the text are recognized, other code is not", () => {
   for (const no of ["useApp.getState", "v0.1.5", "src/", "https://x.dev/a.ts", "npm test", "a/b c", "x", "1.5", "C:"]) {
     assert.ok(!looksLikeFile(no), no);
   }
+});
+
+test("GitHub's Markdown without its HTML, code left as it is", () => {
+  const text = "<h1>Title</h1>\n<!-- `template` -->\n![pic](a.png) `GET ?after=<cursor>` <b>bold</b>\n\n```ts\nconst a: Vec<u8> = <T>x; <!-- kept -->\n```\n<br>end";
+  assert.equal(
+    plainMarkdown(text),
+    "Title\n\n `GET ?after=<cursor>` bold\n\n```ts\nconst a: Vec<u8> = <T>x; <!-- kept -->\n```\nend",
+  );
+});
+
+test("tasks, done or not, nested ones too", () => {
+  const text = "- [x] Tests\n- [ ] Docs\n  on two lines\n  - [X] README\n\t- [ ] Site\n- not a [x] task\n- [link](a)";
+  assert.deepEqual(parseBlocks(text), [
+    {
+      kind: "list",
+      ordered: false,
+      items: [
+        { text: "Tests", done: true },
+        {
+          text: "Docs\non two lines",
+          done: false,
+          sub: [{ kind: "list", ordered: false, items: [{ text: "README", done: true, sub: [{ kind: "list", ordered: false, items: [{ text: "Site", done: false }] }] }] }],
+        },
+        { text: "not a [x] task" },
+        { text: "[link](a)" },
+      ],
+    },
+  ]);
+});
+
+test("a list indented under a text is read (and ends)", () => {
+  assert.deepEqual(parseBlocks("Do:\n  - a\n  - b\nend"), [
+    { kind: "para", text: "Do:" },
+    { kind: "list", ordered: false, items: [{ text: "a" }, { text: "b" }] },
+    { kind: "para", text: "end" },
+  ]);
+});
+
+test("blank lines do not cut a list, nor the code in it", () => {
+  assert.deepEqual(parseBlocks("1. one\n\n   ```sh\n   a\n\n     b\n   ```\n\n2. two\n\nend"), [
+    {
+      kind: "list",
+      ordered: true,
+      items: [{ text: "one", sub: [{ kind: "code", lang: "sh", text: "a\n\n  b" }] }, { text: "two" }],
+    },
+    { kind: "para", text: "end" },
+  ]);
 });

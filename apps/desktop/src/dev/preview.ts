@@ -511,7 +511,7 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
         kind: "github_pull",
         pull: {
           ...p, url: `https://github.com/alex/shop-api/pull/${n}`, state: "OPEN", created_at: ghAgo(60 * 26), commits: 4,
-          body: "Closes #22.\n\nThe list endpoint loaded every order and paginated in memory. It now streams them from a cursor:\n\n- `GET /orders?after=<cursor>&limit=20`\n- the cursor is the last order's `created_at` and id\n- a new index on `(shop_id, created_at)`\n\n```sql\nCREATE INDEX orders_shop_created ON orders (shop_id, created_at);\n```\n\n<!-- template -->\nTested on a copy of production with 40k orders: **30 s → 80 ms**.",
+          body: "Closes #22.\n\nThe list endpoint loaded every order and paginated in memory. It now streams them from a cursor:\n\n- `GET /orders?after=<cursor>&limit=20`\n- the cursor is the last order's `created_at` and id\n- a new index on `(shop_id, created_at)`\n\n```sql\nCREATE INDEX orders_shop_created ON orders (shop_id, created_at);\n```\n\n<!-- template -->\nTested on a copy of production with 40k orders: **30 s → 80 ms**.\n\n- [x] Cursor in the query\n- [x] Index on `(shop_id, created_at)`\n- [ ] Tests\n  - [x] unit\n  - [ ] end to end, with a shop of **40k orders** and the filters of the list, so that the line is long enough to go on the next one\n- [ ] Release note",
           labels: [{ name: "orders", color: "1f6feb" }, { name: "perf", color: "d29922" }],
           assignees: ["alex"], mergeable: n === 25 ? "CONFLICTING" : "MERGEABLE", review_requests: ["kim"],
           checks: [
@@ -527,7 +527,7 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
             { kind: "commit", author: "alex", at: ghAgo(60 * 26), hash: "a1c93e0", subject: "Orders: read the list from a cursor" },
             { kind: "commit", author: "alex", at: ghAgo(60 * 25), hash: "4be2d11", subject: "Add the (shop_id, created_at) index" },
             { kind: "comment", author: "kim", at: ghAgo(60 * 20), body: "Nice. Does the mobile app send `limit`? It used to ask for 500 at once.", url: "https://github.com" },
-            { kind: "comment", author: "alex", at: ghAgo(60 * 19), body: "It does, capped at 100 now.", url: "https://github.com" },
+            { kind: "comment", author: "alex", at: ghAgo(60 * 19), body: "It does, capped at 100 now.\nLeft to do:\n- [x] cap it\n- [ ] tell the mobile team", url: "https://github.com" },
             { kind: "review", author: "sam", at: ghAgo(60 * 3), state: "CHANGES_REQUESTED", body: "Close, a few things on the cursor and the status filter.", url: "https://github.com" },
             { kind: "commit", author: "alex", at: ghAgo(40), hash: "9f0e7b2", subject: "Filter by status in the query" },
           ],
