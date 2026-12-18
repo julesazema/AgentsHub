@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::github::{GhAvatar, GhDates, GhIssueDetail, GhPageData, GhPullDetail, GhRepo, GitHubPage};
+use crate::github::{GhAvatar, GhDates, GhFile, GhIssueDetail, GhPageData, GhPullDetail, GhRepo, GitHubPage};
 use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
@@ -561,6 +561,12 @@ pub enum Request {
         path: PathBuf,
         number: u32,
     },
+    /// The files pull request `number` changes, with their changes.
+    #[serde(rename = "github_diff")]
+    GitHubDiff {
+        path: PathBuf,
+        number: u32,
+    },
     /// Issue `number` of the repository around `path`, read whole.
     #[serde(rename = "github_issue")]
     GitHubIssue {
@@ -839,6 +845,9 @@ pub enum Reply {
     GitHub { repo: GhRepo, data: GhPageData },
     #[serde(rename = "github_pull")]
     GitHubPull { pull: GhPullDetail },
+    /// `more`: the pull request changes more files than these.
+    #[serde(rename = "github_diff")]
+    GitHubDiff { files: Vec<GhFile>, more: bool },
     #[serde(rename = "github_issue")]
     GitHubIssue { issue: GhIssueDetail },
     /// `data:` URLs by login; none for a picture that could not be read.

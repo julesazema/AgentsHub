@@ -235,6 +235,8 @@ export interface GhPullDetail {
   body: string;
   branch: string;
   base: string;
+  /** The commit at its tip (absent from an older daemon): its changes are read again when it moves. */
+  head?: string;
   commits: number;
   additions: number;
   deletions: number;
@@ -286,9 +288,23 @@ export interface GhIssueDetail {
   avatars: Record<string, string>;
 }
 
+/** A file a pull request changes. */
+export interface GhFile {
+  path: string;
+  /** Its path before, when renamed or copied. */
+  from: string | null;
+  status: "added" | "removed" | "modified" | "renamed" | "copied" | "changed" | "unchanged";
+  additions: number;
+  deletions: number;
+  /** Its hunks (none: a binary file, a plain rename, too many changes). */
+  patch: string | null;
+}
+
 export interface GhReviewThread {
   path: string;
   line: number | null;
+  /** `line` is in the file as it was (absent from an older daemon). */
+  old_side?: boolean;
   resolved: boolean;
   outdated: boolean;
   comments: { author: string; at: string; body: string }[];
@@ -479,6 +495,7 @@ export type Request =
   | { method: "session_folders"; params: { session: SessionId } }
   | { method: "github"; params: { path: string; page: GitHubPage } }
   | { method: "github_pull"; params: { path: string; number: number } }
+  | { method: "github_diff"; params: { path: string; number: number } }
   | { method: "github_issue"; params: { path: string; number: number } }
   | { method: "github_avatars"; params: { avatars: GhAvatar[] } }
   | { method: "github_set_dates"; params: { dates: GhDates } }
@@ -548,6 +565,7 @@ export type Reply =
   | { kind: "folders"; folders: SessionFolder[] }
   | { kind: "github"; repo: GhRepo; data: GhPageData }
   | { kind: "github_pull"; pull: GhPullDetail }
+  | { kind: "github_diff"; files: GhFile[]; more: boolean }
   | { kind: "github_issue"; issue: GhIssueDetail }
   | { kind: "github_avatars"; images: Record<string, string> }
   | { kind: "sessions"; sessions: SessionInfo[] }

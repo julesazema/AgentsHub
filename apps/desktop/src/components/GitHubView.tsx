@@ -24,6 +24,7 @@ import {
   CircleX,
   Columns3,
   ExternalLink,
+  FileDiff,
   GitCommitHorizontal,
   GitPullRequest,
   LoaderCircle,
@@ -64,6 +65,7 @@ import { plainMarkdown } from "../markdown";
 import { Markdown, MarkdownFiles } from "./Markdown";
 import { Avatar } from "./Avatar";
 import { kept } from "../kept";
+import { Changes, type ChangeTarget } from "./GitHubChanges";
 import { GitHubTimeline } from "./GitHubTimeline";
 import { GitHubMark } from "./GitHubMark";
 import "./GitHubView.css";
@@ -750,8 +752,8 @@ function useOpenLink(repo: GhRepo) {
   };
 }
 
-/** Back to the page, and the item on GitHub. */
-function ItemNav({ back, onBack, loading, url }: { back: string; onBack: () => void; loading: boolean; url: string }) {
+/** Back to the page. */
+function ItemNav({ back, onBack, loading }: { back: string; onBack: () => void; loading: boolean }) {
   return (
     <div className="gh-pr-nav">
       <button className="gh-back-button" onClick={onBack}>
@@ -760,11 +762,23 @@ function ItemNav({ back, onBack, loading, url }: { back: string; onBack: () => v
       </button>
       <span className="m-spacer" />
       {loading && <LoaderCircle size={14} className="spin gh-muted" aria-label="Reading" />}
-      <button className="gh-open" onClick={() => browse(url)}>
-        <ExternalLink size={13} />
-        Open on GitHub
-      </button>
     </div>
+  );
+}
+
+/** The item's title, and its page on GitHub. */
+function ItemTitle({ title, number, url }: { title: string; number: number; url: string }) {
+  return (
+    <h2 className="gh-pr-title">
+      <span>{title}</span>{" "}
+      {/* Together: the icon never goes to the next line alone. */}
+      <span className="gh-pr-number">
+        <span className="gh-muted">#{number}</span>
+        <button className="icon-button" title="Open on GitHub" aria-label="Open on GitHub" onClick={() => browse(url)}>
+          <ExternalLink size={16} />
+        </button>
+      </span>
+    </h2>
   );
 }
 
@@ -893,7 +907,7 @@ function IssuePage({
   if (!head) {
     return (
       <div className="gh-pr" ref={top}>
-        <ItemNav back={back} onBack={onBack} loading={loading} url={`${repo.url}/issues/${number}`} />
+        <ItemNav back={back} onBack={onBack} loading={loading} />
         {error ? (
           <div className="gh-error">{error}</div>
         ) : (
@@ -913,10 +927,8 @@ function IssuePage({
   const comments = issue?.timeline.filter((e) => e.kind === "comment").length;
   return (
     <div className="gh-pr" ref={top}>
-      <ItemNav back={back} onBack={onBack} loading={loading} url={head.url} />
-      <h2 className="gh-pr-title">
-        {head.title} <span className="gh-muted">#{number}</span>
-      </h2>
+      <ItemNav back={back} onBack={onBack} loading={loading} />
+      <ItemTitle title={head.title} number={number} url={head.url} />
       <div className="gh-pr-sub">
         <span className={`gh-state ${notPlanned ? "draft" : closed ? "done" : "open"}`}>
           {closed ? <CircleCheck size={14} /> : <CircleDot size={14} />}
@@ -1223,7 +1235,14 @@ function PullPage({
   const [pull, setPull] = useState<GhPullDetail | undefined>(() => pullCache.get(key));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Its conversation or its changes; a place to go to in the changes.
+  const [view, setView] = useState<"conversation" | "changes">("conversation");
+  const [target, setTarget] = useState<ChangeTarget | null>(null);
+  // The changes stay once shown: what was folded in them, their place.
+  const [changesShown, setChangesShown] = useState(false);
+  const places = useRef<{ conversation?: number; changes?: number }>({});
   const top = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const load = useCallback(() => {
     setLoading(true);
     githubPull(project, number)
@@ -1236,11 +1255,10 @@ function PullPage({
       .finally(() => setLoading(false));
   }, [key, project, number]);
   useEffect(load, [load]);
-  // Checks still running: followed until they end.
+  // Read again like the pages, more often while checks run.
   const running = pull?.checks.some((c) => c.state === "pending") ?? false;
   useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), CHECKS_MS);
+    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), running ? CHECKS_MS : REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [running, load]);
   // Failed jobs run again: shown running at once, GitHub takes a moment to say so.
@@ -1258,11 +1276,39 @@ function PullPage({
   useEffect(() => {
     top.current?.scrollIntoView({ block: "start" });
   }, []);
+  const show = (next: typeof view, to: ChangeTarget | null = null) => {
+    const scroller = top.current?.closest(".github-view");
+    if (scroller && next !== view) places.current[view] = scroller.scrollTop;
+    if (next === "changes") setChangesShown(true);
+    setTarget(to);
+    setView(next);
+  };
+  // Each view back at its place; one not seen yet from its start.
+  useLayoutEffect(() => {
+    const scroller = top.current?.closest(".github-view");
+    if (!scroller || target) return;
+    const start = top.current!.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    scroller.scrollTop = places.current[view] ?? Math.min(scroller.scrollTop, start);
+  }, [view]);
+  // The head stays in view: the heads of the files changed stop under it.
   const head = summary ?? pull;
+  const known = head !== undefined;
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const measure = () => {
+      const height = el.offsetHeight + (parseFloat(getComputedStyle(el).top) || 0);
+      top.current?.style.setProperty("--pr-head", `${height}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [known, view]);
   if (!head) {
     return (
       <div className="gh-pr" ref={top}>
-        <ItemNav back={back} onBack={onBack} loading={loading} url={`${repo.url}/pull/${number}`} />
+        <ItemNav back={back} onBack={onBack} loading={loading} />
         {error ? (
           <div className="gh-error">{error}</div>
         ) : (
@@ -1284,29 +1330,56 @@ function PullPage({
   const open = pull?.threads.filter((t) => !t.resolved) ?? [];
   const resolved = pull?.threads.filter((t) => t.resolved) ?? [];
   const faces = { ...summary?.avatars, ...pull?.avatars };
+  const facts = (
+    <div className="gh-pr-sub">
+      <span className={`gh-state ${state.toLowerCase()}`}>
+        <GitPullRequest size={14} />
+        {state}
+      </span>
+      <span className="gh-pr-author">
+        <Avatar login={head.author} url={faces[head.author]} size={20} />
+        {/* One piece of text beside the picture, which wraps as text does. */}
+        <span>
+          <strong>{head.author}</strong> wants to merge{" "}
+          {commits !== undefined && `${commits} commit${commits === 1 ? "" : "s"} `}into <code>{head.base}</code> from{" "}
+          <code>{head.branch}</code>
+        </span>
+      </span>
+    </div>
+  );
   return (
-    <div className="gh-pr" ref={top}>
-      <ItemNav back={back} onBack={onBack} loading={loading} url={head.url} />
-      <h2 className="gh-pr-title">
-        {head.title} <span className="gh-muted">#{head.number}</span>
-      </h2>
-      <div className="gh-pr-sub">
-        <span className={`gh-state ${state.toLowerCase()}`}>
-          <GitPullRequest size={14} />
-          {state}
-        </span>
-        <span className="gh-pr-author">
-          <Avatar login={head.author} url={faces[head.author]} size={20} />
-          {/* One piece of text beside the picture, which wraps as text does. */}
-          <span>
-            <strong>{head.author}</strong> wants to merge{" "}
-            {commits !== undefined && `${commits} commit${commits === 1 ? "" : "s"} `}into <code>{head.base}</code> from{" "}
-            <code>{head.branch}</code>
-          </span>
-        </span>
+    <div className={`gh-pr${view === "changes" ? " wide" : ""}`} ref={top}>
+      <div className="gh-pr-head" ref={bar}>
+        <ItemNav back={back} onBack={onBack} loading={loading} />
+        <ItemTitle title={head.title} number={head.number} url={head.url} />
+        {facts}
+        <div className="gh-pr-views gh-segmented" role="tablist" aria-label="Pull request">
+          <button role="tab" aria-selected={view === "conversation"} className={view === "conversation" ? "on" : ""} onClick={() => show("conversation")}>
+            <MessageSquare size={13} />
+            Conversation
+          </button>
+          <button role="tab" aria-selected={view === "changes"} className={view === "changes" ? "on" : ""} onClick={() => show("changes")}>
+            <FileDiff size={13} />
+            Changes
+            <span className="gh-count">{head.changed_files}</span>
+          </button>
+        </div>
       </div>
+      {/* The phone: out of the head, which keeps to the title and the views. */}
+      {view === "conversation" && <div className="gh-pr-facts">{facts}</div>}
       {error && !pull && <div className="gh-error">{error}</div>}
-      <div className="gh-pr-columns">
+      {changesShown && pull && (
+        <Changes
+          project={project}
+          hidden={view !== "changes"}
+          pull={pull}
+          target={target}
+          onReached={() => setTarget(null)}
+          onBrowse={() => browse(`${pull.url}/files`)}
+          renderThread={(t, key) => <ReviewThread key={key} thread={t} faces={faces} placed />}
+        />
+      )}
+      <div className="gh-pr-columns" hidden={view === "changes" && pull !== undefined}>
         <div className="gh-pr-conversation">
           {!pull ? (
             <div className="gh-comment gh-skeleton-lines" aria-label="Reading the pull request">
@@ -1334,7 +1407,7 @@ function PullPage({
                     </span>
                   </h3>
                   {open.map((t, i) => (
-                    <ReviewThread key={i} thread={t} faces={faces} />
+                    <ReviewThread key={i} thread={t} faces={faces} onShow={() => show("changes", { path: t.path, thread: t })} />
                   ))}
                   {resolved.length > 0 && (
                     <details className="gh-resolved">
@@ -1435,7 +1508,7 @@ function PullPage({
               <span className="gh-add">+{head.additions}</span> <span className="gh-del">−{head.deletions}</span> in{" "}
               {head.changed_files} file{head.changed_files === 1 ? "" : "s"}
             </span>
-            <button onClick={() => browse(`${head.url}/files`)}>View the changes</button>
+            <button onClick={() => show("changes")}>View the changes</button>
           </div>
         </aside>
       </div>
@@ -1443,17 +1516,40 @@ function PullPage({
   );
 }
 
-function ReviewThread({ thread, faces }: { thread: GhReviewThread; faces: Record<string, string> }) {
+function ReviewThread({
+  thread,
+  faces,
+  placed = false,
+  onShow,
+}: {
+  thread: GhReviewThread;
+  faces: Record<string, string>;
+  /** Shown among the changes: no need to say where it is. */
+  placed?: boolean;
+  /** Shows its line among the changes. */
+  onShow?: () => void;
+}) {
+  const where = (
+    <code>
+      {thread.path}
+      {thread.line ? `:${thread.line}` : ""}
+    </code>
+  );
   return (
     <div className="gh-review-thread">
-      <header>
-        <code>
-          {thread.path}
-          {thread.line ? `:${thread.line}` : ""}
-        </code>
-        {thread.outdated && <span className="gh-chip">Outdated</span>}
-        {thread.resolved && <span className="gh-chip good">Resolved</span>}
-      </header>
+      {(!placed || thread.outdated) && (
+        <header>
+          {onShow ? (
+            <button className="gh-event-link" title="Show it in the changes" onClick={onShow}>
+              {where}
+            </button>
+          ) : (
+            where
+          )}
+          {thread.outdated && <span className="gh-chip">Outdated</span>}
+          {thread.resolved && <span className="gh-chip good">Resolved</span>}
+        </header>
+      )}
       {thread.comments.map((c, i) => (
         <div key={i} className="gh-thread-comment">
           <span className="gh-thread-author">

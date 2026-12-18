@@ -280,6 +280,58 @@ const ghPull = (o: Record<string, unknown>) => ({
   additions: 120, deletions: 30, changed_files: 4, comments: 0, checks: "passing", failed_checks: [], pending_checks: 0,
   passed_checks: 3, review: "none", review_requested: false, reviews: [], open_threads: [], ...o,
 });
+// What pull request #25 changes.
+const ghFiles = [
+  {
+    path: "src/routes/orders.ts", from: null, status: "modified", additions: 17, deletions: 11,
+    patch: `@@ -78,20 +78,19 @@ export function ordersRouter(db: Database) {
+   const router = new Router();
+ 
+   router.get("/orders", async (req, res) => {
+-    const limit = Number(req.query.limit ?? 500);
+-    const page = Number(req.query.page ?? 0);
++    const limit = Number(req.query.limit ?? 20);
++    const after = req.query.after ? parseCursor(req.query.after) : null;
+     const shop = req.shop.id;
+ 
+-    // Every order, then the page asked for.
+-    const orders = await db.orders.all({ shop });
+-    const slice = orders.slice(page * limit, (page + 1) * limit);
+-    res.json({ orders: slice, total: orders.length });
++    const orders: Order[] = [];
++    for await (const order of db.orders.after(shop, after, limit)) orders.push(order);
++    const cursor = orders.length === limit ? orders[orders.length - 1].id : null;
++    res.json({ orders, cursor });
+   });
+ 
+   router.get("/orders/:id", async (req, res) => {
+     const order = await db.orders.get(req.params.id);
+     if (!order) return res.status(404).end();
+     res.json(order);
+   });
+@@ -104,9 +103,13 @@ export function ordersRouter(db: Database) {
+ 
+ /** Orders with a status, the latest first. */
+ async function byStatus(db: Database, shop: string, status: Status) {
+-  const all = await db.orders.all({ shop });
+-  return all.filter((o) => o.status === status);
++  const found: Order[] = [];
++  for await (const order of db.orders.after(shop, null, Infinity)) {
++    // Filtered here until the query knows about the status.
++    if (order.status === status) found.push(order);
++  }
++  return found;
+ }
+ 
+ export type OrdersRouter = ReturnType<typeof ordersRouter>;`,
+  },
+  {
+    path: "src/db/orders.sql", from: null, status: "added", additions: 6, deletions: 0,
+    patch: "@@ -0,0 +1,6 @@\n+-- One page of a shop's orders, the latest first.\n+SELECT * FROM orders\n+WHERE shop_id = $1\n+  AND ($2::timestamptz IS NULL OR created_at < $2)\n+ORDER BY created_at DESC\n+LIMIT $3;\n\\ No newline at end of file",
+  },
+  { path: "src/db/cursor.ts", from: "src/util/cursor.ts", status: "renamed", additions: 0, deletions: 0, patch: null },
+  { path: "package-lock.json", from: null, status: "modified", additions: 97, deletions: 19, patch: "@@ -1,3 +1,3 @@\n {\n-  \"version\": \"1.3.0\",\n+  \"version\": \"1.4.0\",\n   \"lockfileVersion\": 3" },
+];
 const ghPages: Record<string, unknown> = {
   pulls: {
     page: "pulls",
@@ -536,11 +588,15 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
           threads: [
             ...p.open_threads.map((t) => ({ path: t.path, line: t.line, resolved: false, outdated: false,
               comments: [{ author: t.author, at: ghAgo(60 * 3), body: t.body }] })),
-            { path: "src/routes/orders.ts", line: 40, resolved: true, outdated: true, comments: [
+            { path: "src/routes/orders.ts", line: null, resolved: true, outdated: true, comments: [
               { author: "sam", at: ghAgo(60 * 20), body: "Typo: `ordres`." }, { author: "alex", at: ghAgo(60 * 19), body: "Fixed." }] },
           ],
         },
       };
+    }
+    case "github_diff": {
+      if (params.get("gh") === "slowdiff") return new Promise(() => {});
+      return { kind: "github_diff", files: ghFiles, more: false };
     }
     case "shell":
       return { kind: "shell", chosen: null, login: "/bin/bash", available: ["/bin/bash", "/usr/bin/zsh", "/usr/bin/fish"] };
@@ -769,6 +825,9 @@ if (params.get("github")) {
             b.textContent?.includes(`#${params.get("pr")}`),
           );
           row?.click();
+          // &changes=1: what it changes.
+          if (params.get("changes"))
+            setTimeout(() => document.querySelector<HTMLButtonElement>(".gh-pr-views button:last-child")?.click(), 300);
         }, 300);
     }, 300);
   }, 300);
@@ -801,6 +860,7 @@ if (params.get("mgithub")) {
     );
     tab?.click();
     if (params.get("pick")) setTimeout(() => host.querySelectorAll<HTMLButtonElement>(".gh-row-title.link")[Number(params.get("pick"))]?.click(), 300);
+    if (params.get("changes")) setTimeout(() => host.querySelector<HTMLButtonElement>(".gh-pr-views button:last-child")?.click(), 700);
     if (params.get("calendar"))
       setTimeout(() => [...host.querySelectorAll<HTMLButtonElement>(".gh-segmented button")].find((b) => b.textContent?.includes("Timeline"))?.click(), 300);
   }, 600);

@@ -147,6 +147,9 @@ pub struct GhPullDetail {
     pub body: String,
     pub branch: String,
     pub base: String,
+    /// The commit at its tip (empty from an older daemon): its changes are read again when it moves.
+    #[serde(default)]
+    pub head: String,
     pub commits: u32,
     pub additions: u32,
     pub deletions: u32,
@@ -242,9 +245,27 @@ pub struct GhIssueDetail {
 pub struct GhReviewThread {
     pub path: String,
     pub line: Option<u32>,
+    /// `line` is in the file as it was (on a removed line), not as it becomes.
+    #[serde(default)]
+    pub old_side: bool,
     pub resolved: bool,
     pub outdated: bool,
     pub comments: Vec<GhComment>,
+}
+
+/// A file a pull request changes (`Request::GitHubDiff`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhFile {
+    pub path: String,
+    /// Its path before, when renamed or copied.
+    pub from: Option<String>,
+    /// `added`, `removed`, `modified`, `renamed`, `copied`, `changed`.
+    pub status: String,
+    pub additions: u32,
+    pub deletions: u32,
+    /// Its hunks (`@@ …`), without git's headers. None: GitHub sent none (a binary file, a change
+    /// too large, a plain rename), or the pull request's other files took all the room.
+    pub patch: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

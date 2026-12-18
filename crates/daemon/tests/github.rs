@@ -21,6 +21,8 @@ const RUNS: &str = r#"{"total_count":1,"workflow_runs":[{"id":9,"name":"CI","dis
 
 const INBOX: &str = r#"[{"updated_at":"2026-12-17T10:00:00Z","subject":{"type":"PullRequest","url":"https://api.github.com/repos/acme/app/pulls/7"}}]"#;
 
+const FILES: &str = r#"[{"sha":"1","filename":"src/b.rs","previous_filename":"src/a.rs","status":"renamed","additions":1,"deletions":1,"changes":2,"patch":"@@ -1,2 +1,2 @@\n one\n-two\n+three"},{"sha":"2","filename":"logo.png","status":"added","additions":0,"deletions":0,"changes":0}]"#;
+
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
         .arg("-C")
@@ -43,11 +45,12 @@ async fn reads_a_github_repository_through_gh() {
     std::fs::write(answers.join("releases"), RELEASES).unwrap();
     std::fs::write(answers.join("runs"), RUNS).unwrap();
     std::fs::write(answers.join("inbox"), INBOX).unwrap();
+    std::fs::write(answers.join("files"), FILES).unwrap();
     let gh = dir.path().join("gh");
     std::fs::write(
         &gh,
         format!(
-            "#!/bin/sh\nd={}\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*notifications*) cat $d/inbox ;;\n'api -X POST repos/acme/app/actions/runs/9/rerun-failed-jobs') echo '{{}}' ;;\n*POST*) echo 'This workflow is already running' >&2; exit 1 ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
+            "#!/bin/sh\nd={}\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*notifications*) cat $d/inbox ;;\n*pulls/7/files*page=1) cat $d/files ;;\n'api -X POST repos/acme/app/actions/runs/9/rerun-failed-jobs') echo '{{}}' ;;\n*POST*) echo 'This workflow is already running' >&2; exit 1 ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
             answers.display()
         ),
     )
@@ -91,6 +94,14 @@ async fn reads_a_github_repository_through_gh() {
     let subjects: Vec<_> = unreleased.commits.iter().map(|c| (c.subject.as_str(), c.unpushed)).collect();
     // No upstream: nothing counted as unpushed.
     assert_eq!(subjects, [("after the release", false)]);
+
+    // What a pull request changes; a picture comes without its changes.
+    let reply = client.request(Request::GitHubDiff { path: repo.clone(), number: 7 }).await.unwrap();
+    let Reply::GitHubDiff { files, more } = reply else { panic!("{reply:?}") };
+    assert!(!more);
+    assert_eq!((files[0].path.as_str(), files[0].from.as_deref()), ("src/b.rs", Some("src/a.rs")));
+    assert!(files[0].patch.as_deref().unwrap().ends_with("-two\n+three"));
+    assert_eq!((files[1].status.as_str(), &files[1].patch), ("added", &None));
 
     // A run's failed jobs, again; one GitHub will not run says why.
     let reply = client.request(Request::GitHubRerun { path: repo.clone(), run_id: 9 }).await.unwrap();

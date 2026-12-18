@@ -259,6 +259,7 @@ fn is_slow(request: &Request) -> bool {
         | Request::SessionFolders { .. }
         | Request::GitHub { .. }
         | Request::GitHubPull { .. }
+        | Request::GitHubDiff { .. }
         | Request::GitHubIssue { .. }
         | Request::GitHubSetDates { .. }
         | Request::GitHubRerun { .. }
@@ -369,6 +370,10 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             Reply::GitHub { repo, data }
         }
         Request::GitHubPull { path, number } => Reply::GitHubPull { pull: crate::github::pull(&path, number)? },
+        Request::GitHubDiff { path, number } => {
+            let (files, more) = crate::github::diff(&path, number)?;
+            Reply::GitHubDiff { files, more }
+        }
         Request::GitHubIssue { path, number } => Reply::GitHubIssue { issue: crate::github::issue(&path, number)? },
         Request::GitHubSetDates { dates } => {
             crate::github::set_dates(&dates)?;

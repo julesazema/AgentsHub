@@ -26,6 +26,7 @@ import type {
   SessionFolder,
   GhAvatar,
   GhDates,
+  GhFile,
   GhIssueDetail,
   GhPageData,
   GhPullDetail,
@@ -166,6 +167,14 @@ export async function githubPull(path: string, number: number): Promise<GhPullDe
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "github_pull") throw new Error("this pastred is too old to show a pull request: restart it");
   return reply.pull;
+}
+
+/** The files pull request `number` changes (`more`: it changes others still). */
+export async function githubDiff(path: string, number: number): Promise<{ files: GhFile[]; more: boolean }> {
+  const reply = await request({ method: "github_diff", params: { path, number } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "github_diff") throw new Error("this pastred is too old to show changes: restart it");
+  return { files: reply.files, more: reply.more };
 }
 
 /** Issue `number` of the repository around `path`, read whole. */

@@ -103,6 +103,42 @@ pub fn pull(path: &Path, number: u32) -> Result<GhPullDetail> {
     data.repository.pull_request.ok_or_else(|| anyhow!("pull request #{number} was not found")).map(FullPull::into_detail)
 }
 
+/// Files read of a pull request, in pages of 100.
+const FILE_PAGES: u32 = 3;
+/// The changes sent in all: the files past it come without theirs.
+const MAX_PATCHES: usize = 4 * 1024 * 1024;
+
+/// The files pull request `number` changes, and whether there are more than those read.
+pub fn diff(path: &Path, number: u32) -> Result<(Vec<GhFile>, bool)> {
+    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
+    let url = repo.web_url.as_deref().unwrap_or_default();
+    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let mut files = Vec::new();
+    let mut more = false;
+    for page in 1..=FILE_PAGES {
+        let read: Vec<PullFile> = gh(&["api", &format!("repos/{owner}/{name}/pulls/{number}/files?per_page=100&page={page}")])?;
+        more = read.len() == 100;
+        files.extend(read.into_iter().map(PullFile::into_file));
+        if !more {
+            break;
+        }
+    }
+    cap_patches(&mut files, MAX_PATCHES);
+    Ok((files, more))
+}
+
+/// Keeps patches while they fit in `room` bytes, the small ones after a huge one included.
+fn cap_patches(files: &mut [GhFile], mut room: usize) {
+    for file in files {
+        let size = file.patch.as_ref().map_or(0, String::len);
+        if size > room {
+            file.patch = None;
+        } else {
+            room -= size;
+        }
+    }
+}
+
 /// Issue `number` of the repository around `path`, as its GitHub page shows it.
 pub fn issue(path: &Path, number: u32) -> Result<GhIssueDetail> {
     let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
@@ -292,7 +328,7 @@ fn gh<T: DeserializeOwned>(args: &[&str]) -> Result<T> {
         if let Ok(GraphQl::<serde_json::Value> { errors: Some(errors), .. }) = serde_json::from_slice(&stdout) {
             bail!("{}", errors.into_iter().map(|e| e.message).collect::<Vec<_>>().join("; "));
         }
-        let message = stderr.trim();
+        let message = stderr.trim().trim_start_matches("gh: ");
         if message.contains("gh auth login") || message.contains("not logged") {
             bail!("gh is not signed in to GitHub: run gh auth login in a terminal");
         }
@@ -726,13 +762,13 @@ impl Pull {
 
 const PULL: &str = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
   pullRequest(number: $number) {
-    number title url state isDraft body createdAt author { login avatarUrl(size: 64) } headRefName baseRefName
+    number title url state isDraft body createdAt author { login avatarUrl(size: 64) } headRefName baseRefName headRefOid
     additions deletions changedFiles mergeable reviewDecision
     allCommits: commits { totalCount }
     labels(first: 20) { nodes { name color } } assignees(first: 10) { nodes { login avatarUrl(size: 64) } }
     reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login avatarUrl(size: 64) } ... on Team { login: name } } } }
     latestReviews(first: 20) { nodes { state author { login avatarUrl(size: 64) } } }
-    reviewThreads(first: 50) { nodes { isResolved isOutdated path line
+    reviewThreads(first: 50) { nodes { isResolved isOutdated path line diffSide
       comments(first: 20) { nodes { author { login avatarUrl(size: 64) } body createdAt } } } }
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
       __typename
@@ -773,6 +809,7 @@ struct FullPull {
     author: Option<Login>,
     head_ref_name: String,
     base_ref_name: String,
+    head_ref_oid: String,
     additions: u32,
     deletions: u32,
     changed_files: u32,
@@ -802,7 +839,32 @@ struct FullThread {
     is_outdated: bool,
     path: String,
     line: Option<u32>,
+    diff_side: String,
     comments: Nodes<DatedComment>,
+}
+
+/// A file of a pull request (REST).
+#[derive(Deserialize)]
+struct PullFile {
+    filename: String,
+    previous_filename: Option<String>,
+    status: String,
+    additions: u32,
+    deletions: u32,
+    patch: Option<String>,
+}
+
+impl PullFile {
+    fn into_file(self) -> GhFile {
+        GhFile {
+            path: self.filename,
+            from: self.previous_filename,
+            status: self.status,
+            additions: self.additions,
+            deletions: self.deletions,
+            patch: self.patch,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -969,6 +1031,7 @@ impl FullPull {
             body: shorten(self.body, COMMENT_MAX),
             branch: self.head_ref_name,
             base: self.base_ref_name,
+            head: self.head_ref_oid,
             commits: self.all_commits.total_count,
             additions: self.additions,
             deletions: self.deletions,
@@ -999,6 +1062,7 @@ impl FullPull {
                 .map(|t| GhReviewThread {
                     path: t.path,
                     line: t.line,
+                    old_side: t.diff_side == "LEFT",
                     resolved: t.is_resolved,
                     outdated: t.is_outdated,
                     comments: t
@@ -1850,12 +1914,12 @@ mod tests {
         let json = r#"{"data":{"repository":{"pullRequest":{
           "number":7,"title":"Faster","url":"https://github.com/o/n/pull/7","state":"OPEN","isDraft":false,
           "body":"Makes it **fast**.","createdAt":"2026-12-01T10:00:00Z","author":{"login":"ana"},
-          "headRefName":"fast","baseRefName":"main","additions":10,"deletions":2,"changedFiles":1,
+          "headRefName":"fast","baseRefName":"main","headRefOid":"abc1234def","additions":10,"deletions":2,"changedFiles":1,
           "mergeable":"CONFLICTING","reviewDecision":"CHANGES_REQUESTED","allCommits":{"totalCount":3},
           "labels":{"nodes":[{"name":"perf","color":"ff0000"}]},"assignees":{"nodes":[{"login":"ana"}]},
           "reviewRequests":{"nodes":[{"requestedReviewer":{"login":"bo"}},{"requestedReviewer":null}]},
           "latestReviews":{"nodes":[{"state":"CHANGES_REQUESTED","author":{"login":"cy"}}]},
-          "reviewThreads":{"nodes":[{"isResolved":true,"isOutdated":false,"path":"a.rs","line":4,
+          "reviewThreads":{"nodes":[{"isResolved":true,"isOutdated":false,"path":"a.rs","line":4,"diffSide":"LEFT",
             "comments":{"nodes":[{"author":{"login":"cy"},"body":"Why?","createdAt":"2026-12-02T10:00:00Z"},
                                  {"author":{"login":"ana"},"body":"Speed.","createdAt":"2026-12-02T11:00:00Z"}]}}]},
           "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
@@ -1892,7 +1956,23 @@ mod tests {
         assert!(matches!(&pull.timeline[0], GhEvent::Commit { author, hash, .. } if author == "Ana B" && hash == "abc1234"));
         assert!(matches!(&pull.timeline[1], GhEvent::Review { state, .. } if state == "CHANGES_REQUESTED"));
         assert_eq!(pull.threads[0].comments.len(), 2);
-        assert!(pull.threads[0].resolved);
+        assert!(pull.threads[0].resolved && pull.threads[0].old_side);
+        assert_eq!(pull.head, "abc1234def");
+    }
+
+    #[test]
+    fn a_huge_change_leaves_room_for_the_others() {
+        let file = |patch: Option<&str>| GhFile {
+            path: "a".into(),
+            from: None,
+            status: "modified".into(),
+            additions: 1,
+            deletions: 0,
+            patch: patch.map(Into::into),
+        };
+        let mut files = [file(Some("1234")), file(Some("123456789")), file(None), file(Some("123456"))];
+        cap_patches(&mut files, 10);
+        assert_eq!(files.map(|f| f.patch.is_some()), [true, false, false, true]);
     }
     use super::*;
     use serde_json::json;
