@@ -1216,8 +1216,6 @@ button.gh-check:hover {
   justify-content: center;
   border-radius: 50%;
   object-fit: cover;
-  background: var(--panel-2);
-  box-shadow: 0 0 0 1px var(--border);
   vertical-align: middle;
 }
 .gh-avatar.initial {
@@ -1308,9 +1306,6 @@ button.gh-check:hover {
   align-items: center;
   gap: 7px;
   min-width: 0;
-}
-.gh-card-you > .gh-avatar {
-  box-shadow: 0 0 0 1.5px var(--mine);
 }
 .gh-card-also {
   margin-left: auto;
