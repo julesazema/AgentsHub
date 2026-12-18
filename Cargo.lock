@@ -3580,7 +3580,7 @@ dependencies = [
 
 [[package]]
 name = "pastre"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3596,7 +3596,7 @@ dependencies = [
 
 [[package]]
 name = "pastre-desktop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "notify-rust",
  "pastre-protocol",
@@ -3613,7 +3613,7 @@ dependencies = [
 
 [[package]]
 name = "pastre-install-update"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "base64ct",
@@ -3626,7 +3626,7 @@ dependencies = [
 
 [[package]]
 name = "pastre-protocol"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bytes",
  "libc",
@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "pastred"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "axum",
