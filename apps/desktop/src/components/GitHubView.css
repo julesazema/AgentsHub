@@ -368,27 +368,6 @@ div.gh-row:hover {
 }
 
 /* The selected pull request. */
-.gh-detail {
-  flex: 1 1 320px;
-  min-width: 0;
-  max-width: 520px;
-  box-sizing: border-box;
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-}
-.gh-detail-head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-}
 .gh-kicker {
   font-size: 11px;
   font-weight: 600;
@@ -396,13 +375,7 @@ div.gh-row:hover {
   text-transform: uppercase;
   color: var(--muted);
 }
-.gh-detail h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.gh-detail h3 {
+.gh-detail-part h3 {
   margin: 0;
   font-size: 12px;
   font-weight: 600;
@@ -467,31 +440,6 @@ button.gh-check:hover {
   overflow-wrap: anywhere;
   max-height: 7.5em;
   overflow: hidden;
-}
-.gh-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.gh-actions button.primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 8px 12px;
-}
-.gh-actions .gh-hint {
-  text-align: center;
-}
-.gh-actions-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.gh-actions-row .small-button {
-  flex: 1 0 auto;
-  padding: 4px 10px;
-  white-space: nowrap;
 }
 
 /* Roadmap */
@@ -713,9 +661,7 @@ button.gh-check:hover {
 .github-view.phone .gh-split > * {
   flex-basis: 100%;
 }
-.github-view.phone .gh-detail {
-  position: static;
-  max-width: none;
+.github-view.phone .gh-current {
   scroll-margin-top: 8px;
 }
 .github-view.phone .gh-filters .gh-hint {
@@ -726,7 +672,7 @@ button.gh-check:hover {
 }
 .github-view.phone .gh-start,
 .github-view.phone .gh-chip.filter,
-.github-view.phone .gh-actions button {
+.github-view.phone .gh-current-actions button {
   min-height: 36px;
 }
 
@@ -907,6 +853,38 @@ button.gh-check:hover {
   flex-direction: column;
   gap: 10px;
 }
-.gh-skeleton .gh-detail {
-  position: static;
+
+/* Pull requests: the one in progress (or picked) as a band, every open comment shown. */
+.gh-pull-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 24px;
+  margin-top: 4px;
+}
+.gh-pull .gh-detail-part {
+  align-items: flex-start;
+}
+.gh-pull .gh-pull-facts + .gh-detail-part {
+  margin-top: 8px;
+}
+.gh-pull .gh-detail-part > .gh-check,
+.gh-pull .gh-detail-part > .gh-thread {
+  align-self: stretch;
+}
+.gh-pull .gh-thread {
+  background: var(--panel);
+}
+.gh-pull .gh-thread-body {
+  max-height: none;
+}
+.gh-back {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+.gh-back:hover {
+  background: none;
+  text-decoration: underline;
 }

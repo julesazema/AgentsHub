@@ -274,7 +274,12 @@ const ghPages: Record<string, unknown> = {
       ghPull({
         number: 25, title: "Orders: stream the list instead of loading it", branch: "issue-22-orders-list-times-out",
         updated_at: ghAgo(6), comments: 1, review: "changes_requested", reviews: [{ login: "sam", state: "CHANGES_REQUESTED" }],
-        open_threads: [{ path: "src/routes/orders.ts", line: 88, author: "sam", body: "The cursor should be opaque, not the raw id." }],
+        checks: "failing", failed_checks: [{ name: "test (22)", conclusion: "FAILURE", url: "https://github.com", title: "2 tests failed" }], passed_checks: 3,
+        open_threads: [
+          { path: "src/routes/orders.ts", line: 88, author: "sam", body: "The cursor should be opaque, not the raw id." },
+          { path: "src/routes/orders.ts", line: 112, author: "sam", body: "This still reads the whole table when `status` is set:\nthe filter runs after the query." },
+          { path: "src/db/orders.sql", line: 4, author: "kim", body: "An index on (shop_id, created_at) would make this one cheap." },
+        ],
       }),
       ghPull({
         number: 23, title: "Auth: refresh tokens before they expire", branch: "fix-auth", updated_at: ghAgo(12), comments: 5,

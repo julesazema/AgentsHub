@@ -182,7 +182,7 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
         )}
         {!data && !error && <PageSkeleton page={page} />}
         {data?.page === "pulls" && repo && (
-          <Pulls pulls={data.pulls} total={data.total} repo={repo} links={links} project={project} phone={phone} />
+          <Pulls pulls={data.pulls} total={data.total} repo={repo} links={links} project={project} />
         )}
         {data?.page === "issues" && repo && (
           <Overview issues={data.issues} total={data.total} repo={repo} links={links} project={project} />
@@ -340,31 +340,43 @@ export function feedbackFor(pull: GhPull, repo: GhRepo): string {
   return lines.join("\n");
 }
 
+/** Sessions by use: the project's last used one first, then the latest to change. */
+function byUse(last: string | undefined) {
+  return (a: SessionInfo, b: SessionInfo) =>
+    a.id === last ? -1 : b.id === last ? 1 : b.status_changed_at_ms - a.status_changed_at_ms;
+}
+
+/** The pull request a session works on (its branch's): the last used session's first. */
+function useCurrentPull(project: string, links: SessionLinks, pulls: GhPull[]) {
+  const last = useApp((s) => s.lastInProject[project]);
+  return useMemo(() => {
+    const found = pulls.flatMap((pull) => {
+      const session = links.byBranch.get(pull.branch);
+      return session ? [{ pull, session }] : [];
+    });
+    found.sort((a, b) => byUse(last)(a.session, b.session));
+    return found[0] ?? null;
+  }, [pulls, links, last]);
+}
+
 function Pulls({
   pulls,
   total,
   repo,
   links,
   project,
-  phone,
 }: {
   pulls: GhPull[];
   total: number;
   repo: GhRepo;
   links: SessionLinks;
   project: string;
-  phone: boolean;
 }) {
   const [filter, setFilter] = useState<"open" | "review" | "sessions">("open");
   const [selected, setSelected] = useState<number | null>(null);
-  const shown = pulls.filter((p) =>
-    filter === "review" ? p.review_requested : filter === "sessions" ? links.byBranch.has(p.branch) : true,
-  );
-  // The selected one, else the first that needs something.
-  const pick =
-    shown.find((p) => p.number === selected) ??
-    shown.find((p) => p.checks === "failing" || p.review === "changes_requested") ??
-    shown[0];
+  const current = useCurrentPull(project, links, pulls);
+  // At the top: the one picked in the list, else the one a session works on.
+  const pick = pulls.find((p) => p.number === selected) ?? current?.pull;
   if (pulls.length === 0) {
     return (
       <Empty
@@ -373,86 +385,107 @@ function Pulls({
       />
     );
   }
+  const rest = pulls.filter((p) => p !== pick);
+  const shown = rest.filter((p) =>
+    filter === "review" ? p.review_requested : filter === "sessions" ? links.byBranch.has(p.branch) : true,
+  );
   const filters = [
-    { id: "open" as const, label: "Open", n: total },
-    { id: "review" as const, label: "Review requested", n: pulls.filter((p) => p.review_requested).length },
-    { id: "sessions" as const, label: "From my sessions", n: pulls.filter((p) => links.byBranch.has(p.branch)).length },
+    { id: "open" as const, label: "Open", n: pick ? total - 1 : total },
+    { id: "review" as const, label: "Review requested", n: rest.filter((p) => p.review_requested).length },
+    { id: "sessions" as const, label: "From my sessions", n: rest.filter((p) => links.byBranch.has(p.branch)).length },
   ];
   return (
-    <div className="gh-split">
-      <div className="gh-list">
-        <Filters items={filters} value={filter} onChange={setFilter} />
-        {shown.map((p) => {
-          const session = links.byBranch.get(p.branch);
-          const review = reviewText(p);
-          return (
-            <div
-              key={p.number}
-              className={`gh-row clickable${pick === p ? " selected" : ""}`}
-              onClick={() => setSelected(p.number)}
-              onDoubleClick={() => browse(p.url)}
-            >
-              <GitPullRequest size={16} className={p.draft ? "gh-icon muted" : "gh-icon open"} />
-              <span className="gh-row-main">
-                <button className="gh-row-title link" aria-pressed={pick === p} onClick={() => setSelected(p.number)}>
-                  {p.title} <span className="gh-muted">#{p.number}</span>
-                </button>
-                <span className="gh-row-meta">
-                  <code>{p.branch}</code>
-                  <span>
-                    {p.draft ? "Draft · " : ""}
-                    {p.author} · updated {ago(Date.parse(p.updated_at))}
-                  </span>
-                </span>
-                <span className="gh-chips">
-                  <span className="gh-chip">
-                    <span className="gh-dot" style={{ background: CHECKS[p.checks].color }} />
-                    {CHECKS[p.checks].label(p)}
-                  </span>
-                  <span className={`gh-chip ${review.kind}`}>{review.text}</span>
-                  {session && <SessionChip info={session} />}
-                </span>
-              </span>
-              <span className="gh-comments" title="Comments">
-                <MessageSquare size={13} />
-                {p.comments}
-              </span>
-            </div>
-          );
-        })}
-        {shown.length === 0 && <div className="gh-empty small">None here.</div>}
-        {total > pulls.length && (
-          <button className="gh-more" onClick={() => browse(`${repo.url}/pulls`)}>
-            {total - pulls.length} more on GitHub
-          </button>
-        )}
-      </div>
+    <div className="gh-list wide">
       {pick && (
-        <PullDetail
+        <PullBand
           key={pick.number}
           pull={pick}
+          inProgress={pick === current?.pull}
+          back={current && pick !== current.pull ? () => setSelected(current.pull.number) : undefined}
+          backTo={current?.pull.number}
           repo={repo}
           links={links}
           project={project}
-          // On the phone the detail is below the list: bring it up when one is picked.
-          reveal={phone && selected === pick.number}
+          reveal={selected === pick.number}
         />
+      )}
+      {rest.length > 0 && (
+        <>
+          {pick && <h2 className="gh-overview-title">Other pull requests</h2>}
+          <Filters items={filters} value={filter} onChange={setFilter}>
+            <span className="gh-hint">Pick one to see its checks and comments at the top.</span>
+          </Filters>
+          {shown.map((p) => {
+            const session = links.byBranch.get(p.branch);
+            const review = reviewText(p);
+            return (
+              <div
+                key={p.number}
+                className="gh-row clickable"
+                onClick={() => setSelected(p.number)}
+                onDoubleClick={() => browse(p.url)}
+              >
+                <GitPullRequest size={16} className={p.draft ? "gh-icon muted" : "gh-icon open"} />
+                <span className="gh-row-main">
+                  <button className="gh-row-title link" onClick={() => setSelected(p.number)}>
+                    {p.title} <span className="gh-muted">#{p.number}</span>
+                  </button>
+                  <span className="gh-row-meta">
+                    <code>{p.branch}</code>
+                    <span>
+                      {p.draft ? "Draft · " : ""}
+                      {p.author} · updated {ago(Date.parse(p.updated_at))}
+                    </span>
+                  </span>
+                  <span className="gh-chips">
+                    <span className="gh-chip">
+                      <span className="gh-dot" style={{ background: CHECKS[p.checks].color }} />
+                      {CHECKS[p.checks].label(p)}
+                    </span>
+                    <span className={`gh-chip ${review.kind}`}>{review.text}</span>
+                    {session && <SessionChip info={session} />}
+                  </span>
+                </span>
+                <span className="gh-comments" title="Comments">
+                  <MessageSquare size={13} />
+                  {p.comments}
+                </span>
+              </div>
+            );
+          })}
+          {shown.length === 0 && <div className="gh-empty small">None here.</div>}
+        </>
+      )}
+      {total > pulls.length && (
+        <button className="gh-more" onClick={() => browse(`${repo.url}/pulls`)}>
+          {total - pulls.length} more on GitHub
+        </button>
       )}
     </div>
   );
 }
 
-function PullDetail({
+/** A pull request across the top: its checks, its review and every open comment. */
+function PullBand({
   pull,
+  inProgress,
+  back,
+  backTo,
   repo,
   links,
   project,
   reveal,
 }: {
   pull: GhPull;
+  /** A session works on it, the one used last. */
+  inProgress: boolean;
+  /** Back to the one in progress (when another one was picked). */
+  back?: () => void;
+  backTo?: number;
   repo: GhRepo;
   links: SessionLinks;
   project: string;
+  /** Picked in the list: scroll up to it. */
   reveal: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -462,67 +495,93 @@ function PullDetail({
   const session = links.byBranch.get(pull.branch);
   const feedback = pull.failed_checks.length > 0 || pull.open_threads.length > 0;
   const canStart = !session && links.branches.has(pull.branch);
+  const review = reviewText(pull);
   return (
-    <section ref={ref} className="gh-detail" aria-label={`Pull request #${pull.number}`}>
-      <div className="gh-detail-head">
-        <span className="gh-kicker">Pull request #{pull.number}</span>
-        <h2>{pull.title}</h2>
-        <span className="gh-muted">
-          <code>{pull.branch}</code> into <code>{pull.base}</code> · +{pull.additions} −{pull.deletions} in {pull.changed_files}{" "}
-          file{pull.changed_files === 1 ? "" : "s"}
-        </span>
-      </div>
-      <div className="gh-detail-part">
-        <h3>Checks</h3>
-        {pull.failed_checks.map((c) => (
-          <button key={c.name + c.url} className="gh-check failed" onClick={() => c.url && browse(c.url)}>
-            <CircleX size={15} />
-            <span>
-              <strong>{c.name}</strong> · {CONCLUSION[c.conclusion] ?? c.conclusion.toLowerCase().replace(/_/g, " ")}
-              {c.title && <span className="gh-muted"> · {c.title}</span>}
-            </span>
-          </button>
-        ))}
-        {pull.pending_checks > 0 && (
-          <div className="gh-check">
-            <LoaderCircle size={15} className="spin" />
-            {pull.pending_checks} running
-          </div>
-        )}
-        {pull.passed_checks > 0 && (
-          <div className="gh-check passed">
-            <CircleCheck size={15} />
-            {pull.passed_checks} passed
-          </div>
-        )}
-        {pull.checks === "none" && <div className="gh-muted">No checks ran on its last commit.</div>}
-      </div>
-      <div className="gh-detail-part">
-        <h3>Review{pull.reviews.length > 0 && ` · ${reviewText(pull).text.toLowerCase()}`}</h3>
-        {pull.reviews.length === 0 && <div className="gh-muted">{reviewText(pull).text}.</div>}
-        {pull.reviews.length > 0 && (
-          <div className="gh-muted">
-            {pull.reviews.map((r) => `${r.login}: ${r.state.toLowerCase().replace("_", " ")}`).join(" · ")}
-          </div>
-        )}
-        {pull.open_threads.slice(0, 3).map((t, i) => (
-          <div key={i} className="gh-thread">
-            <span className="gh-muted">
-              {t.author} on <code>{t.path}{t.line ? `:${t.line}` : ""}</code>
-            </span>
-            <span className="gh-thread-body">{t.body}</span>
-          </div>
-        ))}
-        {pull.open_threads.length > 3 && <div className="gh-muted">and {pull.open_threads.length - 3} more open comments</div>}
-      </div>
-      <div className="gh-actions">
-        {session && feedback && (
-          <>
-            <button className="primary" onClick={() => sendTo(session, feedbackFor(pull, repo))}>
-              Send the failures and comments to “{session.name}”
+    <section ref={ref} className="gh-current gh-pull" aria-label={`Pull request #${pull.number}`}>
+      <div className="gh-current-main">
+        <span className="gh-current-kicker">
+          <span className="gh-kicker">{inProgress ? "In progress" : pull.draft ? "Draft" : "Pull request"}</span>
+          {session && <SessionChip info={session} />}
+          {back && (
+            <button className="gh-back link" onClick={back}>
+              Back to #{backTo}, in progress
             </button>
-            <span className="gh-hint">Writes them into the session’s prompt, for you to send.</span>
-          </>
+          )}
+        </span>
+        <h2>
+          <GitPullRequest size={17} className={pull.draft ? "gh-icon muted" : "gh-icon open"} />
+          <span>
+            {pull.title} <span className="gh-muted">#{pull.number}</span>
+          </span>
+        </h2>
+        <span className="gh-row-meta">
+          <span>
+            <code>{pull.branch}</code> into <code>{pull.base}</code> · +{pull.additions} −{pull.deletions} in{" "}
+            {pull.changed_files} file{pull.changed_files === 1 ? "" : "s"} · {pull.author} · updated{" "}
+            {ago(Date.parse(pull.updated_at))}
+          </span>
+        </span>
+        <div className="gh-pull-facts">
+          <div className="gh-detail-part">
+            <h3>Checks</h3>
+            {pull.failed_checks.map((c) => (
+              <button key={c.name + c.url} className="gh-check failed" onClick={() => c.url && browse(c.url)}>
+                <CircleX size={15} />
+                <span>
+                  <strong>{c.name}</strong> · {CONCLUSION[c.conclusion] ?? c.conclusion.toLowerCase().replace(/_/g, " ")}
+                  {c.title && <span className="gh-muted"> · {c.title}</span>}
+                </span>
+              </button>
+            ))}
+            {pull.pending_checks > 0 && (
+              <div className="gh-check">
+                <LoaderCircle size={15} className="spin" />
+                {pull.pending_checks} running
+              </div>
+            )}
+            {pull.passed_checks > 0 && (
+              <div className="gh-check passed">
+                <CircleCheck size={15} />
+                {pull.passed_checks} passed
+              </div>
+            )}
+            {pull.checks === "none" && <div className="gh-muted">No checks ran on its last commit.</div>}
+          </div>
+          <div className="gh-detail-part">
+            <h3>Review</h3>
+            <span className={`gh-chip ${review.kind}`}>{review.text}</span>
+            {pull.reviews.length > 0 && (
+              <div className="gh-muted">
+                {pull.reviews.map((r) => `${r.login}: ${r.state.toLowerCase().replace("_", " ")}`).join(" · ")}
+              </div>
+            )}
+          </div>
+        </div>
+        {pull.open_threads.length > 0 && (
+          <div className="gh-detail-part">
+            <h3>
+              {pull.open_threads.length} open comment{pull.open_threads.length > 1 ? "s" : ""}
+            </h3>
+            {pull.open_threads.map((t, i) => (
+              <div key={i} className="gh-thread">
+                <span className="gh-muted">
+                  {t.author} on{" "}
+                  <code>
+                    {t.path}
+                    {t.line ? `:${t.line}` : ""}
+                  </code>
+                </span>
+                <span className="gh-thread-body">{t.body}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="gh-current-actions">
+        {session && (
+          <button className="primary" onClick={() => useApp.getState().activate(session.id)}>
+            Show the session
+          </button>
         )}
         {canStart && (
           <button
@@ -541,19 +600,23 @@ function PullDetail({
             Start a session on {pull.branch}
           </button>
         )}
-        <div className="gh-actions-row">
-          {session && (
-            <button className="small-button" onClick={() => useApp.getState().activate(session.id)}>
-              Show the session
-            </button>
-          )}
-          <button className="small-button" onClick={() => browse(`${pull.url}/files`)}>
-            View the changes
+        {session && feedback && (
+          <button
+            onClick={() => sendTo(session, feedbackFor(pull, repo))}
+            title={`Writes them into the prompt of “${session.name}”, for you to send`}
+          >
+            {pull.failed_checks.length === 0
+              ? "Send the review comments"
+              : pull.open_threads.length === 0
+                ? "Send the failed checks"
+                : "Send the failures and comments"}
           </button>
-          <button className="small-button" onClick={() => browse(pull.url)}>
-            Open on GitHub
-          </button>
-        </div>
+        )}
+        <button onClick={() => browse(`${pull.url}/files`)}>View the changes</button>
+        <button onClick={() => browse(pull.url)}>
+          <ExternalLink size={13} />
+          Open on GitHub
+        </button>
       </div>
     </section>
   );
@@ -602,9 +665,7 @@ function useCurrentWork(project: string, links: SessionLinks, issues: GhIssue[])
         const m = ISSUE_BRANCH.exec(branch);
         return m ? [{ number: Number(m[1]), branch, session }] : [];
       })
-      .sort((a, b) =>
-        a.session.id === last ? -1 : b.session.id === last ? 1 : b.session.status_changed_at_ms - a.session.status_changed_at_ms,
-      );
+      .sort((a, b) => byUse(last)(a.session, b.session));
     const first = working[0];
     if (!first) return null;
     return {
@@ -1178,22 +1239,23 @@ function PageSkeleton({ page }: { page: GitHubPage }) {
     );
   } else if (page === "pulls") {
     body = (
-      <div className="gh-split">
-        <div className="gh-list">
-          {filters}
-          <Rows n={4} />
-        </div>
-        <section className="gh-detail">
-          <div className="gh-skeleton-lines">
+      <div className="gh-list wide">
+        <section className="gh-current gh-pull">
+          <div className="gh-current-main gh-skeleton-lines">
             <Bone width={110} height={10} />
-            <Bone width="80%" height={18} />
-            <Bone width="55%" />
-            <Bone width="100%" height={40} />
+            <Bone width="60%" height={18} />
             <Bone width="45%" />
+            <Bone width="100%" height={40} />
             <Bone width="100%" height={56} />
-            <Bone width="100%" height={34} />
+          </div>
+          <div className="gh-current-actions">
+            <Bone width="100%" height={30} />
+            <Bone width="100%" height={30} />
+            <Bone width="100%" height={30} />
           </div>
         </section>
+        {filters}
+        <Rows n={3} />
       </div>
     );
   } else if (page === "roadmap") {
