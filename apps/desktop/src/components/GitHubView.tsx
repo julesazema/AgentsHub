@@ -375,8 +375,13 @@ function Pulls({
   const [filter, setFilter] = useState<"open" | "review" | "sessions">("open");
   const [selected, setSelected] = useState<number | null>(null);
   const current = useCurrentPull(project, links, pulls);
-  // At the top: the one picked in the list, else the one a session works on.
-  const pick = pulls.find((p) => p.number === selected) ?? current?.pull;
+  // At the top: the one picked in the list, else the one a session works on, else the
+  // first that needs something (failing, changes requested), else the first.
+  const pick =
+    pulls.find((p) => p.number === selected) ??
+    current?.pull ??
+    pulls.find((p) => p.checks === "failing" || p.review === "changes_requested") ??
+    pulls[0];
   if (pulls.length === 0) {
     return (
       <Empty
