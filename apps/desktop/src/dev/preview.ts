@@ -448,6 +448,34 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       if (params.get("gh") === "error") throw new Error("gh is not signed in to GitHub: run gh auth login in a terminal");
       return { kind: "github", repo: ghRepo, data: ghPages[page] };
     }
+    case "github_issue": {
+      const n = request.params!.number as number;
+      type Summary = { number: number; title: string; url: string; body: string; author: string; created_at: string;
+        labels: { name: string; color: string }[]; assignees: string[]; milestone: string | null };
+      const i = (ghPages.issues as { issues: Summary[] }).issues.find((x) => x.number === n);
+      if (!i) throw new Error(`issue #${n} was not found`);
+      return new Promise((done) =>
+        setTimeout(
+          () =>
+            done({
+              kind: "github_issue",
+              issue: {
+                ...i, state: "OPEN", state_reason: null, avatars: ghFaces,
+                pulls: n === 22 ? [{ kind: "pull", number: 25, title: "Orders: stream the list instead of loading it", url: "https://github.com/alex/shop-api/pull/25", state: "OPEN", assignees: [] }] : [],
+                timeline: [
+                  { kind: "comment", author: "sam", at: ghAgo(60 * 30), body: "Reproduced on staging: 31 s for a shop with 12k orders.", url: "https://github.com" },
+                  { kind: "state", author: "alex", at: ghAgo(60 * 29), state: "closed" },
+                  { kind: "state", author: "sam", at: ghAgo(60 * 28), state: "reopened" },
+                  { kind: "comment", author: "alex", at: ghAgo(60 * 27), body: "Taking it. The fix is to page **in the query**, with a cursor.", url: "https://github.com" },
+                  ...(n === 22 ? [{ kind: "reference", author: "alex", at: ghAgo(60 * 26), pull: true, number: 25, title: "Orders: stream the list instead of loading it", url: "https://github.com/alex/shop-api/pull/25", state: "OPEN" }] : []),
+                ],
+                more_events: 0,
+              },
+            }),
+          300,
+        ),
+      );
+    }
     case "github_avatars": {
       if (params.get("avatars") === "off") return { kind: "github_avatars", images: {} };
       const asked = request.params!.avatars as { login: string }[];
@@ -688,6 +716,14 @@ if (params.get("github")) {
     setTimeout(() => {
       const tab = [...document.querySelectorAll<HTMLButtonElement>(".gh-pages button")].find((b) => label && b.textContent?.startsWith(label));
       tab?.click();
+      // &issue=N: that issue, read whole.
+      if (params.get("issue"))
+        setTimeout(() => {
+          const row = [...document.querySelectorAll<HTMLButtonElement>(".gh-row-title.link, .gh-band-title")].find((b) =>
+            b.textContent?.includes(`#${params.get("issue")}`),
+          );
+          row?.click();
+        }, 300);
       // &pr=N: that pull request, read whole.
       if (params.get("pr"))
         setTimeout(() => {

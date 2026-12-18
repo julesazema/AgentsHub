@@ -246,7 +246,29 @@ export interface GhAvatar {
 export type GhEvent =
   | { kind: "comment"; author: string; at: string; body: string; url: string | null }
   | { kind: "review"; author: string; at: string; body: string; state: string; url: string | null }
-  | { kind: "commit"; author: string; at: string; hash: string; subject: string };
+  | { kind: "commit"; author: string; at: string; hash: string; subject: string }
+  | { kind: "reference"; author: string; at: string; pull: boolean; number: number; title: string; url: string; state: string }
+  | { kind: "state"; author: string; at: string; state: string };
+
+/** One issue read whole: what its GitHub page shows. */
+export interface GhIssueDetail {
+  number: number;
+  title: string;
+  url: string;
+  state: "OPEN" | "CLOSED";
+  state_reason: string | null;
+  author: string;
+  created_at: string;
+  body: string;
+  labels: { name: string; color: string }[];
+  assignees: string[];
+  milestone: string | null;
+  /** Pull requests that close it once merged. */
+  pulls: GhItem[];
+  timeline: GhEvent[];
+  more_events: number;
+  avatars: Record<string, string>;
+}
 
 export interface GhReviewThread {
   path: string;
@@ -412,6 +434,7 @@ export type Request =
   | { method: "session_folders"; params: { session: SessionId } }
   | { method: "github"; params: { path: string; page: GitHubPage } }
   | { method: "github_pull"; params: { path: string; number: number } }
+  | { method: "github_issue"; params: { path: string; number: number } }
   | { method: "github_avatars"; params: { avatars: GhAvatar[] } }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
@@ -478,6 +501,7 @@ export type Reply =
   | { kind: "folders"; folders: SessionFolder[] }
   | { kind: "github"; repo: GhRepo; data: GhPageData }
   | { kind: "github_pull"; pull: GhPullDetail }
+  | { kind: "github_issue"; issue: GhIssueDetail }
   | { kind: "github_avatars"; images: Record<string, string> }
   | { kind: "sessions"; sessions: SessionInfo[] }
   | { kind: "session"; session: SessionInfo }

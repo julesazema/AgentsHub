@@ -259,6 +259,7 @@ fn is_slow(request: &Request) -> bool {
         | Request::SessionFolders { .. }
         | Request::GitHub { .. }
         | Request::GitHubPull { .. }
+        | Request::GitHubIssue { .. }
         | Request::GitHubAvatars { .. }
         | Request::GitChanges { .. }
         | Request::Usage
@@ -366,6 +367,7 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             Reply::GitHub { repo, data }
         }
         Request::GitHubPull { path, number } => Reply::GitHubPull { pull: crate::github::pull(&path, number)? },
+        Request::GitHubIssue { path, number } => Reply::GitHubIssue { issue: crate::github::issue(&path, number)? },
         Request::GitHubAvatars { avatars } => {
             Reply::GitHubAvatars { images: crate::avatars::images(&hub.cfg.state_dir.join("avatars"), avatars) }
         }

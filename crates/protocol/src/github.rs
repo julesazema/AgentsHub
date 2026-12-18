@@ -193,6 +193,36 @@ pub enum GhEvent {
     /// `state`: APPROVED, CHANGES_REQUESTED, COMMENTED or DISMISSED.
     Review { author: String, at: String, body: String, state: String, url: Option<String> },
     Commit { author: String, at: String, hash: String, subject: String },
+    /// Another issue or pull request named this one.
+    Reference { author: String, at: String, pull: bool, number: u32, title: String, url: String, state: String },
+    /// Closed (`closed`, `closed as not planned`) or `reopened`.
+    State { author: String, at: String, state: String },
+}
+
+/// One issue read whole (`Request::GitHubIssue`): what its GitHub page shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhIssueDetail {
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+    /// OPEN or CLOSED.
+    pub state: String,
+    /// COMPLETED, NOT_PLANNED, REOPENED.
+    pub state_reason: Option<String>,
+    pub author: String,
+    pub created_at: String,
+    /// Markdown, cut past a few thousand characters.
+    pub body: String,
+    pub labels: Vec<GhLabel>,
+    pub assignees: Vec<String>,
+    pub milestone: Option<String>,
+    /// Pull requests that close it once merged.
+    pub pulls: Vec<GhItem>,
+    /// Comments, mentions elsewhere, closings, oldest first.
+    pub timeline: Vec<GhEvent>,
+    pub more_events: u32,
+    /// Avatar addresses by login, for everyone it names.
+    pub avatars: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

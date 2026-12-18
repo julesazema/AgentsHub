@@ -25,6 +25,7 @@ import type {
   SessionInfo,
   SessionFolder,
   GhAvatar,
+  GhIssueDetail,
   GhPageData,
   GhPullDetail,
   GhRepo,
@@ -164,6 +165,14 @@ export async function githubPull(path: string, number: number): Promise<GhPullDe
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "github_pull") throw new Error("this pastred is too old to show a pull request: restart it");
   return reply.pull;
+}
+
+/** Issue `number` of the repository around `path`, read whole. */
+export async function githubIssue(path: string, number: number): Promise<GhIssueDetail> {
+  const reply = await request({ method: "github_issue", params: { path, number } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "github_issue") throw new Error("this pastred is too old to show an issue: restart it");
+  return reply.issue;
 }
 
 /** GitHub users' pictures as `data:` URLs by login (the daemon keeps them on disk); none from an older daemon. */

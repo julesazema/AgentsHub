@@ -1312,3 +1312,55 @@ button.gh-check:hover {
 .gh-card-also .gh-avatar {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--mine) 13%, var(--panel-2));
 }
+
+/* The page stays (its filters, its place) while an issue or pull request is open over it. */
+.gh-page {
+  display: contents;
+}
+.gh-page[hidden] {
+  display: none;
+}
+.gh-event-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+.gh-event-link:hover {
+  background: none;
+  text-decoration: underline;
+}
+.gh-event-commit .gh-event-subject strong {
+  font-weight: 600;
+}
+.gh-icon.done {
+  color: #a371f7;
+}
+.gh-state.done {
+  background: #8957e5;
+}
+.gh-state.open {
+  background: #238636;
+}
+.gh-linked {
+  align-self: stretch;
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 7px;
+  padding: 0 !important;
+  border: none;
+  background: none;
+  text-align: left;
+  line-height: 1.4;
+}
+.gh-linked:hover {
+  background: none;
+  text-decoration: underline;
+}
+.gh-linked .gh-icon {
+  margin-top: 2px;
+}

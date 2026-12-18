@@ -78,6 +78,16 @@ pub fn pull(path: &Path, number: u32) -> Result<GhPullDetail> {
     data.repository.pull_request.ok_or_else(|| anyhow!("pull request #{number} was not found")).map(FullPull::into_detail)
 }
 
+/// Issue `number` of the repository around `path`, as its GitHub page shows it.
+pub fn issue(path: &Path, number: u32) -> Result<GhIssueDetail> {
+    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
+    let url = repo.web_url.as_deref().unwrap_or_default();
+    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let number = number.to_string();
+    let data: IssueData = graphql(ISSUE, &[("owner", owner), ("name", name), ("number", &number)])?;
+    data.repository.issue.ok_or_else(|| anyhow!("issue #{number} was not found")).map(FullIssue::into_detail)
+}
+
 /// `owner` and `name` of a github.com page URL.
 fn slug(url: &str) -> Option<(&str, &str)> {
     let rest = url.strip_prefix("https://github.com/").or_else(|| url.strip_prefix("http://github.com/"))?;
@@ -822,6 +832,184 @@ impl FullPull {
     }
 }
 
+const ISSUE: &str = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
+  issue(number: $number) {
+    number title url state stateReason body createdAt author { login avatarUrl(size: 64) }
+    labels(first: 20) { nodes { name color } } assignees(first: 10) { nodes { login avatarUrl(size: 64) } }
+    milestone { title }
+    closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number title url state } }
+    timelineItems(first: 100, itemTypes: [ISSUE_COMMENT, CROSS_REFERENCED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) {
+      filteredCount nodes {
+        __typename
+        ... on IssueComment { author { login avatarUrl(size: 64) } body createdAt url }
+        ... on CrossReferencedEvent { actor { login avatarUrl(size: 64) } createdAt source { __typename
+          ... on Issue { number title url state }
+          ... on PullRequest { number title url state }
+        } }
+        ... on ClosedEvent { actor { login avatarUrl(size: 64) } createdAt stateReason }
+        ... on ReopenedEvent { actor { login avatarUrl(size: 64) } createdAt }
+      }
+    }
+  }
+} }";
+
+#[derive(Deserialize)]
+struct IssueData {
+    repository: IssueRepo,
+}
+
+#[derive(Deserialize)]
+struct IssueRepo {
+    issue: Option<FullIssue>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FullIssue {
+    number: u32,
+    title: String,
+    url: String,
+    state: String,
+    state_reason: Option<String>,
+    body: String,
+    created_at: String,
+    author: Option<Login>,
+    labels: Nodes<Label>,
+    assignees: Nodes<Login>,
+    milestone: Option<MilestoneTitle>,
+    closed_by_pull_requests_references: Nodes<Referenced>,
+    timeline_items: IssueTimeline,
+}
+
+#[derive(Deserialize)]
+struct MilestoneTitle {
+    title: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IssueTimeline {
+    filtered_count: u32,
+    nodes: Vec<IssueEvent>,
+}
+
+/// An issue or pull request another one names.
+#[derive(Deserialize)]
+#[serde(tag = "__typename")]
+enum Source {
+    Issue { number: u32, title: String, url: String, state: String },
+    PullRequest { number: u32, title: String, url: String, state: String },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+struct Referenced {
+    number: u32,
+    title: String,
+    url: String,
+    state: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "__typename")]
+enum IssueEvent {
+    IssueComment {
+        author: Option<Login>,
+        body: String,
+        #[serde(rename = "createdAt")]
+        created_at: String,
+        url: Option<String>,
+    },
+    CrossReferencedEvent {
+        actor: Option<Login>,
+        #[serde(rename = "createdAt")]
+        created_at: String,
+        source: Source,
+    },
+    ClosedEvent {
+        actor: Option<Login>,
+        #[serde(rename = "createdAt")]
+        created_at: String,
+        #[serde(rename = "stateReason")]
+        state_reason: Option<String>,
+    },
+    ReopenedEvent {
+        actor: Option<Login>,
+        #[serde(rename = "createdAt")]
+        created_at: String,
+    },
+    #[serde(other)]
+    Other,
+}
+
+impl FullIssue {
+    fn into_detail(self) -> GhIssueDetail {
+        let mut faces = Faces::default();
+        faces.see(self.author.as_ref());
+        let read = self.timeline_items.nodes.len() as u32;
+        let timeline = self
+            .timeline_items
+            .nodes
+            .into_iter()
+            .filter_map(|event| match event {
+                IssueEvent::IssueComment { author, body, created_at, url } => {
+                    faces.see(author.as_ref());
+                    Some(GhEvent::Comment { author: login(author), at: created_at, body: shorten(body, COMMENT_MAX), url })
+                }
+                IssueEvent::CrossReferencedEvent { actor, created_at, source } => {
+                    let (pull, number, title, url, state) = match source {
+                        Source::Issue { number, title, url, state } => (false, number, title, url, state),
+                        Source::PullRequest { number, title, url, state } => (true, number, title, url, state),
+                        Source::Other => return None,
+                    };
+                    faces.see(actor.as_ref());
+                    Some(GhEvent::Reference { author: login(actor), at: created_at, pull, number, title, url, state })
+                }
+                IssueEvent::ClosedEvent { actor, created_at, state_reason } => {
+                    faces.see(actor.as_ref());
+                    let state = if state_reason.as_deref() == Some("NOT_PLANNED") { "closed as not planned" } else { "closed" };
+                    Some(GhEvent::State { author: login(actor), at: created_at, state: state.into() })
+                }
+                IssueEvent::ReopenedEvent { actor, created_at } => {
+                    faces.see(actor.as_ref());
+                    Some(GhEvent::State { author: login(actor), at: created_at, state: "reopened".into() })
+                }
+                IssueEvent::Other => None,
+            })
+            .collect();
+        GhIssueDetail {
+            number: self.number,
+            title: self.title,
+            url: self.url,
+            state: self.state,
+            state_reason: self.state_reason,
+            author: login(self.author),
+            created_at: self.created_at,
+            body: shorten(self.body, COMMENT_MAX),
+            labels: self.labels.nodes.into_iter().map(|l| GhLabel { name: l.name, color: l.color }).collect(),
+            assignees: logins(self.assignees, &mut faces),
+            milestone: self.milestone.map(|m| m.title),
+            pulls: self
+                .closed_by_pull_requests_references
+                .nodes
+                .into_iter()
+                .map(|p| GhItem {
+                    kind: "pull".into(),
+                    number: Some(p.number),
+                    title: p.title,
+                    url: Some(p.url),
+                    state: Some(p.state),
+                    assignees: Vec::new(),
+                })
+                .collect(),
+            timeline,
+            more_events: self.timeline_items.filtered_count.saturating_sub(read),
+            avatars: faces.0,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct IssuesRepo {
     #[serde(flatten)]
@@ -1150,6 +1338,38 @@ fn epoch(t: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_issue_read_whole() {
+        let json = r#"{"data":{"repository":{"issue":{
+          "number":4,"title":"Slow","url":"https://github.com/o/n/issues/4","state":"OPEN","stateReason":"REOPENED",
+          "body":"It is slow.","createdAt":"2026-12-01T10:00:00Z","author":{"login":"ana","avatarUrl":"https://avatars.githubusercontent.com/u/1"},
+          "labels":{"nodes":[{"name":"bug","color":"d73a4a"}]},"assignees":{"nodes":[{"login":"bo","avatarUrl":"https://avatars.githubusercontent.com/u/2"}]},
+          "milestone":{"title":"1.4"},
+          "closedByPullRequestsReferences":{"nodes":[{"number":7,"title":"Faster","url":"u7","state":"OPEN"}]},
+          "timelineItems":{"filteredCount":6,"nodes":[
+            {"__typename":"IssueComment","author":null,"body":"Same here","createdAt":"2026-12-02T10:00:00Z","url":null},
+            {"__typename":"CrossReferencedEvent","actor":{"login":"bo"},"createdAt":"2026-12-03T10:00:00Z",
+              "source":{"__typename":"PullRequest","number":7,"title":"Faster","url":"u7","state":"OPEN"}},
+            {"__typename":"CrossReferencedEvent","actor":{"login":"bo"},"createdAt":"2026-12-03T10:00:00Z","source":{"__typename":"Discussion"}},
+            {"__typename":"ClosedEvent","actor":{"login":"ana"},"createdAt":"2026-12-04T10:00:00Z","stateReason":"COMPLETED"},
+            {"__typename":"ReopenedEvent","actor":{"login":"ana"},"createdAt":"2026-12-05T10:00:00Z"}
+          ]}
+        }}}}"#;
+        let reply: GraphQl<IssueData> = serde_json::from_str(json).unwrap();
+        let issue = reply.data.unwrap().repository.issue.unwrap().into_detail();
+        assert_eq!(issue.milestone.as_deref(), Some("1.4"));
+        assert_eq!(issue.pulls[0].number, Some(7));
+        assert_eq!(issue.assignees, ["bo"]);
+        // The mention from a discussion is left out; one event past the ones read.
+        assert_eq!(issue.timeline.len(), 4);
+        assert_eq!(issue.more_events, 1);
+        assert!(matches!(&issue.timeline[0], GhEvent::Comment { author, .. } if author == "ghost"));
+        assert!(matches!(&issue.timeline[1], GhEvent::Reference { pull: true, number: 7, .. }));
+        assert!(matches!(&issue.timeline[2], GhEvent::State { state, .. } if state == "closed"));
+        assert!(matches!(&issue.timeline[3], GhEvent::State { state, .. } if state == "reopened"));
+        assert_eq!(issue.avatars.keys().collect::<Vec<_>>(), ["ana", "bo"]);
+    }
 
     #[test]
     fn a_pull_request_read_whole() {

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::github::{GhAvatar, GhPageData, GhPullDetail, GhRepo, GitHubPage};
+use crate::github::{GhAvatar, GhIssueDetail, GhPageData, GhPullDetail, GhRepo, GitHubPage};
 use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
@@ -561,6 +561,12 @@ pub enum Request {
         path: PathBuf,
         number: u32,
     },
+    /// Issue `number` of the repository around `path`, read whole.
+    #[serde(rename = "github_issue")]
+    GitHubIssue {
+        path: PathBuf,
+        number: u32,
+    },
     /// GitHub users' pictures, downloaded once and kept on disk.
     #[serde(rename = "github_avatars")]
     GitHubAvatars {
@@ -822,6 +828,8 @@ pub enum Reply {
     GitHub { repo: GhRepo, data: GhPageData },
     #[serde(rename = "github_pull")]
     GitHubPull { pull: GhPullDetail },
+    #[serde(rename = "github_issue")]
+    GitHubIssue { issue: GhIssueDetail },
     /// `data:` URLs by login; none for a picture that could not be read.
     #[serde(rename = "github_avatars")]
     GitHubAvatars { images: std::collections::BTreeMap<String, String> },
