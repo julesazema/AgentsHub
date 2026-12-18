@@ -226,6 +226,12 @@ struct Nodes<T> {
     nodes: Vec<T>,
 }
 
+impl<T> Default for Nodes<T> {
+    fn default() -> Self {
+        Nodes { nodes: Vec::new() }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Page<T> {
@@ -921,9 +927,27 @@ struct StatusValue {
 #[derive(Deserialize)]
 #[serde(tag = "__typename")]
 enum ItemContent {
-    Issue { number: u32, title: String, url: String, state: String, assignees: Nodes<Login> },
-    PullRequest { number: u32, title: String, url: String, state: String, assignees: Nodes<Login> },
-    DraftIssue { title: String, assignees: Nodes<Login> },
+    Issue {
+        number: u32,
+        title: String,
+        url: String,
+        state: String,
+        #[serde(default)]
+        assignees: Nodes<Login>,
+    },
+    PullRequest {
+        number: u32,
+        title: String,
+        url: String,
+        state: String,
+        #[serde(default)]
+        assignees: Nodes<Login>,
+    },
+    DraftIssue {
+        title: String,
+        #[serde(default)]
+        assignees: Nodes<Login>,
+    },
     #[serde(other)]
     Other,
 }
@@ -1188,7 +1212,8 @@ mod tests {
                 {"isArchived": false, "fieldValueByName": {"name": "Done"}, "content": {"__typename": "Issue", "number": 1, "title": "a", "url": "u1", "state": "CLOSED"}},
                 {"isArchived": false, "fieldValueByName": null, "content": {"__typename": "DraftIssue", "title": "idea"}},
                 {"isArchived": true, "fieldValueByName": {"name": "Todo"}, "content": {"__typename": "Issue", "number": 2, "title": "old", "url": "u2", "state": "OPEN"}},
-                {"isArchived": false, "fieldValueByName": {"name": "Todo"}, "content": {"__typename": "PullRequest", "number": 3, "title": "b", "url": "u3", "state": "OPEN"}},
+                {"isArchived": false, "fieldValueByName": {"name": "Todo"}, "content": {"__typename": "PullRequest", "number": 3, "title": "b", "url": "u3", "state": "OPEN",
+                  "assignees": {"nodes": [{"login": "me"}, {"login": "ann"}]}}},
                 {"isArchived": false, "fieldValueByName": {"name": "Todo"}, "content": null}
             ]}
         }))
@@ -1197,5 +1222,7 @@ mod tests {
         let names: Vec<_> = p.columns.iter().map(|c| (c.name.as_str(), c.items.len())).collect();
         assert_eq!(names, [("Todo", 1), ("Done", 1), ("No status", 1)]);
         assert_eq!(p.columns[0].items[0].kind, "pull");
+        assert_eq!(p.columns[0].items[0].assignees, ["me", "ann"]);
+        assert!(p.columns[1].items[0].assignees.is_empty());
     }
 }
