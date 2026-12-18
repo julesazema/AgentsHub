@@ -257,6 +257,9 @@ pub struct GhItem {
     pub url: Option<String>,
     /// `OPEN`, `CLOSED`, `MERGED`.
     pub state: Option<String>,
+    /// Logins (absent from an older daemon).
+    #[serde(default)]
+    pub assignees: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

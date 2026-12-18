@@ -319,16 +319,16 @@ const ghPages: Record<string, unknown> = {
         url: "https://github.com/users/alex/projects/1",
         columns: [
           { name: "Todo", color: "GRAY", items: [
-            { kind: "issue", number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", state: "OPEN" },
-            { kind: "issue", number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", state: "OPEN" },
+            { kind: "issue", number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", state: "OPEN", assignees: ["alex"] },
+            { kind: "issue", number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", state: "OPEN", assignees: ["sam"] },
             { kind: "draft", number: null, title: "Look at a CDN for product pictures", url: null, state: null },
           ] },
           { name: "In progress", color: "BLUE", items: [
-            { kind: "issue", number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", state: "OPEN" },
+            { kind: "issue", number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", state: "OPEN", assignees: ["alex"] },
           ] },
           { name: "In review", color: "YELLOW", items: [
             { kind: "pull", number: 23, title: "Auth: refresh tokens before they expire", url: "https://github.com/alex/shop-api/pull/23", state: "OPEN" },
-            { kind: "pull", number: 24, title: "Orders: paginate the list endpoint", url: "https://github.com/alex/shop-api/pull/24", state: "OPEN" },
+            { kind: "pull", number: 24, title: "Orders: paginate the list endpoint", url: "https://github.com/alex/shop-api/pull/24", state: "OPEN", assignees: ["alex", "kim"] },
           ] },
           { name: "Done", color: "PURPLE", items: [
             { kind: "issue", number: 12, title: "Health check endpoint", url: "https://github.com/alex/shop-api/issues/12", state: "CLOSED" },

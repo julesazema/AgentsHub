@@ -306,9 +306,9 @@ const PROJECTS: &str = query!(
         isArchived
         fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
         content { __typename
-          ... on Issue { number title url state }
-          ... on PullRequest { number title url state }
-          ... on DraftIssue { title }
+          ... on Issue { number title url state assignees(first: 5) { nodes { login } } }
+          ... on PullRequest { number title url state assignees(first: 5) { nodes { login } } }
+          ... on DraftIssue { title assignees(first: 5) { nodes { login } } }
         }
       } }
     } }"
@@ -921,14 +921,18 @@ struct StatusValue {
 #[derive(Deserialize)]
 #[serde(tag = "__typename")]
 enum ItemContent {
-    Issue { number: u32, title: String, url: String, state: String },
-    PullRequest { number: u32, title: String, url: String, state: String },
-    DraftIssue { title: String },
+    Issue { number: u32, title: String, url: String, state: String, assignees: Nodes<Login> },
+    PullRequest { number: u32, title: String, url: String, state: String, assignees: Nodes<Login> },
+    DraftIssue { title: String, assignees: Nodes<Login> },
     #[serde(other)]
     Other,
 }
 
 const NO_STATUS: &str = "No status";
+
+fn logins(nodes: Nodes<Login>) -> Vec<String> {
+    nodes.nodes.into_iter().map(|l| l.login).collect()
+}
 
 impl Project {
     fn into_project(self) -> GhProject {
@@ -941,15 +945,30 @@ impl Project {
             .collect();
         for item in self.items.nodes.into_iter().filter(|i| !i.is_archived) {
             let item_data = match item.content {
-                Some(ItemContent::Issue { number, title, url, state }) => {
-                    GhItem { kind: "issue".into(), number: Some(number), title, url: Some(url), state: Some(state) }
-                }
-                Some(ItemContent::PullRequest { number, title, url, state }) => {
-                    GhItem { kind: "pull".into(), number: Some(number), title, url: Some(url), state: Some(state) }
-                }
-                Some(ItemContent::DraftIssue { title }) => {
-                    GhItem { kind: "draft".into(), number: None, title, url: None, state: None }
-                }
+                Some(ItemContent::Issue { number, title, url, state, assignees }) => GhItem {
+                    kind: "issue".into(),
+                    number: Some(number),
+                    title,
+                    url: Some(url),
+                    state: Some(state),
+                    assignees: logins(assignees),
+                },
+                Some(ItemContent::PullRequest { number, title, url, state, assignees }) => GhItem {
+                    kind: "pull".into(),
+                    number: Some(number),
+                    title,
+                    url: Some(url),
+                    state: Some(state),
+                    assignees: logins(assignees),
+                },
+                Some(ItemContent::DraftIssue { title, assignees }) => GhItem {
+                    kind: "draft".into(),
+                    number: None,
+                    title,
+                    url: None,
+                    state: None,
+                    assignees: logins(assignees),
+                },
                 Some(ItemContent::Other) | None => continue,
             };
             let status = item.field_value_by_name.and_then(|v| v.name).unwrap_or_else(|| NO_STATUS.into());

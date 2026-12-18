@@ -1174,3 +1174,34 @@ button.gh-check:hover {
 .github-view.phone .gh-pr-side {
   max-width: none;
 }
+
+/* Board cards assigned to the viewer: an accent edge and tint, a "You" mark. */
+.gh-card.mine {
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
+}
+.gh-card.mine.link:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel-2));
+}
+.gh-card-top {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gh-you {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg, #0d0f14);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+}
+.gh-chip.filter.mine {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}

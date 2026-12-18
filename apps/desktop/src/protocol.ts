@@ -284,6 +284,8 @@ export interface GhItem {
   title: string;
   url: string | null;
   state: string | null;
+  /** Logins (absent from an older daemon). */
+  assignees?: string[];
 }
 
 export interface GhRun {

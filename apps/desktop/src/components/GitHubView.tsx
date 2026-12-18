@@ -26,6 +26,7 @@ import { ago, baseName, duration } from "../format";
 import {
   profileSpec,
   type GhIssue,
+  type GhItem,
   type GhPageData,
   type GhPull,
   type GhPullDetail,
@@ -1293,7 +1294,10 @@ function Roadmap({
   project: string;
 }) {
   const [which, setWhich] = useState(0);
+  const [onlyMine, setOnlyMine] = useState(false);
   const board = data.projects[Math.min(which, data.projects.length - 1)];
+  const isMine = (item: GhItem) => item.assignees?.includes(repo.viewer) ?? false;
+  const mine = board?.columns.reduce((n, c) => n + c.items.filter(isMine).length, 0) ?? 0;
   // Pull requests read on their page give their branch, so their session.
   const pulls = cache.get(`${project}|pulls`)?.data;
   const pullBranch = new Map(pulls?.page === "pulls" ? pulls.pulls.map((p) => [p.number, p.branch]) : []);
@@ -1361,39 +1365,58 @@ function Roadmap({
                   {p.title}
                 </button>
               ))}
+            {mine > 0 && (
+              <button
+                className={`gh-chip filter mine${onlyMine ? " on" : ""}`}
+                onClick={() => setOnlyMine(!onlyMine)}
+                title={onlyMine ? "Show every card" : "Show only the cards assigned to you"}
+              >
+                <span className="gh-you">You</span>
+                Assigned to me · {mine}
+              </button>
+            )}
             <button className="small-button" onClick={() => browse(board.url)}>
               <ExternalLink size={13} />
               Open the board
             </button>
           </div>
           <div className="gh-columns">
-            {board.columns.map((c) => (
-              <div key={c.name} className="gh-column">
-                <div className="gh-column-head">
-                  <span className="gh-dot" style={{ background: COLUMN_COLOR[c.color ?? "GRAY"] ?? "var(--muted)" }} />
-                  <strong>{c.name}</strong>
-                  <span className="gh-muted">{c.items.length}</span>
+            {board.columns.map((c) => {
+              const items = onlyMine ? c.items.filter(isMine) : c.items;
+              return (
+                <div key={c.name} className="gh-column">
+                  <div className="gh-column-head">
+                    <span className="gh-dot" style={{ background: COLUMN_COLOR[c.color ?? "GRAY"] ?? "var(--muted)" }} />
+                    <strong>{c.name}</strong>
+                    <span className="gh-muted">{items.length}</span>
+                  </div>
+                  {items.slice(0, 30).map((item, i) => {
+                    const session = sessionOf(item.kind, item.number);
+                    const me = isMine(item);
+                    const others = (item.assignees ?? []).filter((a) => a !== repo.viewer);
+                    return (
+                      <div
+                        key={i}
+                        className={`gh-card${item.url ? " link" : ""}${me ? " mine" : ""}`}
+                        onClick={() => item.url && browse(item.url)}
+                      >
+                        <span className="gh-card-top">
+                          <span className="gh-muted">
+                            {item.kind === "draft" ? "Draft" : `${item.kind === "pull" ? "PR " : ""}#${item.number}`}
+                            {item.state && item.state !== "OPEN" && ` · ${item.state.toLowerCase()}`}
+                          </span>
+                          {me && <span className="gh-you" title="Assigned to you">You</span>}
+                        </span>
+                        <span>{item.title}</span>
+                        {others.length > 0 && <span className="gh-muted">{others.join(", ")}</span>}
+                        {session && <SessionChip info={session} />}
+                      </div>
+                    );
+                  })}
+                  {items.length > 30 && <span className="gh-muted">and {items.length - 30} more</span>}
                 </div>
-                {c.items.slice(0, 30).map((item, i) => {
-                  const session = sessionOf(item.kind, item.number);
-                  return (
-                    <div
-                      key={i}
-                      className={`gh-card${item.url ? " link" : ""}`}
-                      onClick={() => item.url && browse(item.url)}
-                    >
-                      <span className="gh-muted">
-                        {item.kind === "draft" ? "Draft" : `${item.kind === "pull" ? "PR " : ""}#${item.number}`}
-                        {item.state && item.state !== "OPEN" && ` · ${item.state.toLowerCase()}`}
-                      </span>
-                      <span>{item.title}</span>
-                      {session && <SessionChip info={session} />}
-                    </div>
-                  );
-                })}
-                {c.items.length > 30 && <span className="gh-muted">and {c.items.length - 30} more</span>}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}
