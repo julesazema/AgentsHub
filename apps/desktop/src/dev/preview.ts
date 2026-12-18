@@ -259,7 +259,8 @@ Tags \`v*\` deploy to production through the **Deploy** workflow.
 `;
 
 // The GitHub view of shop-api (&github=pulls|issues|roadmap|actions opens it).
-const ghRepo = { name: "alex/shop-api", url: "https://github.com/alex/shop-api", visibility: "PRIVATE", default_branch: "main", viewer: "alex" };
+// &viewer=: someone else signed in (the overview puts other issues forward).
+const ghRepo = { name: "alex/shop-api", url: "https://github.com/alex/shop-api", visibility: "PRIVATE", default_branch: "main", viewer: params.get("viewer") ?? "alex" };
 const ghDay = (n: number) => {
   const d = new Date();
   d.setDate(d.getDate() + n);
@@ -313,10 +314,10 @@ const ghPages: Record<string, unknown> = {
     page: "issues",
     total: 5,
     issues: [
-      { number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", body: "GET /orders takes 30 s and times out once a shop has more than 10k orders. It loads every order, then paginates in memory.\n\nSteps: create 10k orders, call GET /orders?limit=20.", author: "sam", created_at: ghAgo(2900), updated_at: ghAgo(60), comments: 3, labels: [{ name: "bug", color: "d73a4a" }, { name: "orders", color: "1d76db" }], milestone: "1.4", milestone_due_on: "2027-01-15T00:00:00Z", milestone_number: 3, assignees: ["alex"] },
-      { number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", body: "", author: "alex", created_at: ghAgo(5800), updated_at: ghAgo(300), comments: 0, labels: [{ name: "security", color: "e99695" }], milestone: "1.4", milestone_due_on: "2027-01-15T00:00:00Z", milestone_number: 3, assignees: [] },
-      { number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", body: "", author: "alex", created_at: ghAgo(10000), updated_at: ghAgo(900), comments: 1, labels: [{ name: "feature", color: "a2eeef" }], milestone: null, assignees: [] },
-      { number: 17, title: "Webhooks for order status changes", url: "https://github.com/alex/shop-api/issues/17", body: "", author: "sam", created_at: ghAgo(12000), updated_at: ghAgo(2000), comments: 6, labels: [{ name: "feature", color: "a2eeef" }], milestone: "Later", milestone_number: 4, assignees: [] },
+      { number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", body: "GET /orders takes 30 s and times out once a shop has more than 10k orders. It loads every order, then paginates in memory.\n\nSteps: create 10k orders, call GET /orders?limit=20.", author: "sam", created_at: ghAgo(2900), updated_at: ghAgo(60), comments: 3, labels: [{ name: "bug", color: "d73a4a" }, { name: "orders", color: "1d76db" }], milestone: "1.4", milestone_due_on: "2027-01-15T00:00:00Z", milestone_number: 3, assignees: ["alex"], start: ghDay(-6), end: ghDay(1) },
+      { number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", body: "", author: "alex", created_at: ghAgo(5800), updated_at: ghAgo(300), comments: 0, labels: [{ name: "security", color: "e99695" }], milestone: "1.4", milestone_due_on: "2027-01-15T00:00:00Z", milestone_number: 3, assignees: ["alex"], start: ghDay(-2), end: ghDay(3) },
+      { number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", body: "", author: "alex", created_at: ghAgo(10000), updated_at: ghAgo(900), comments: 1, labels: [{ name: "feature", color: "a2eeef" }], milestone: null, assignees: [], start: ghDay(-1), end: ghDay(6) },
+      { number: 17, title: "Webhooks for order status changes", url: "https://github.com/alex/shop-api/issues/17", body: "", author: "sam", created_at: ghAgo(12000), updated_at: ghAgo(2000), comments: 6, labels: [{ name: "feature", color: "a2eeef" }], milestone: "Later", milestone_number: 4, assignees: ["sam"], start: ghDay(-3), end: ghDay(4) },
       { number: 15, title: "README: how to run the tests locally", url: "https://github.com/alex/shop-api/issues/15", body: "", author: "sam", created_at: ghAgo(20000), updated_at: ghAgo(5000), comments: 0, labels: [{ name: "docs", color: "0075ca" }], milestone: null, assignees: [] },
     ],
   },
@@ -727,7 +728,7 @@ if (params.get("github")) {
   setTimeout(() => {
     useApp.getState().activate(sessions[0].id);
     openGitHub(SHOP);
-    const label = { pulls: "Pull requests", issues: "Overview", roadmap: "Roadmap", actions: "Actions" }[params.get("github")!];
+    const label = { overview: "Overview", issues: "Issues", pulls: "Pull requests", roadmap: "Roadmap", actions: "Actions" }[params.get("github")!];
     setTimeout(() => {
       const tab = [...document.querySelectorAll<HTMLButtonElement>(".gh-pages button")].find((b) => label && b.textContent?.startsWith(label));
       tab?.click();

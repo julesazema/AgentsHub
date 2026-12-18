@@ -31,6 +31,7 @@ import {
   Play,
   RefreshCw,
   Tag,
+  TriangleAlert,
 } from "lucide-react";
 import { launch, lastProfileName, showToast } from "../actions";
 import { github, githubIssue, githubPull, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
@@ -53,7 +54,7 @@ import {
 import { projectOf } from "../sessionText";
 import { useApp } from "../store";
 import { pasteWhenReady } from "../terminals";
-import { byMilestone } from "../githubOrder";
+import { byMilestone, focusIssues, inProgress, type Focus } from "../githubOrder";
 import { pullState, recordPulls, useProjectGitHub } from "../githubState";
 import { IS_DESKTOP } from "../platform";
 import { Markdown, MarkdownFiles } from "./Markdown";
@@ -63,9 +64,13 @@ import { GitHubCalendar } from "./GitHubCalendar";
 import { GitHubMark } from "./GitHubMark";
 import "./GitHubView.css";
 
-// The issues page is the first one: the issue in progress, the others, the README.
-const PAGES: { id: GitHubPage; label: string }[] = [
-  { id: "issues", label: "Overview" },
+/** A page of the view: the overview (the issue in progress, what is current, the README)
+ * and the others, each what the daemon reads for it. */
+type View = "overview" | GitHubPage;
+
+const PAGES: { id: View; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "issues", label: "Issues" },
   { id: "pulls", label: "Pull requests" },
   { id: "roadmap", label: "Roadmap" },
   { id: "actions", label: "Actions & releases" },
@@ -78,8 +83,11 @@ type Loaded = { repo: GhRepo; data: GhPageData; at: number };
 
 /** Pages read, by project and page, kept while Pastre runs. */
 const cache = new Map<string, Loaded>();
+/** What a page reads: the overview, the issues. */
+const reads = (view: View): GitHubPage => (view === "overview" ? "issues" : view);
+
 /** The page last shown, by project (kept across restarts). */
-const lastPage = kept<GitHubPage>("pastre.githubPage", ["issues", "pulls", "roadmap", "actions"]);
+const lastPage = kept<View>("pastre.githubView", ["overview", "issues", "pulls", "roadmap", "actions"]);
 
 function errorText(e: unknown): string {
   return String(e).replace(/^Error: /, "");
@@ -97,8 +105,8 @@ export function GitHubView() {
 
 /** A project's GitHub view; `phone`: inside the phone's layer, below its own header. */
 export function ProjectGitHub({ project, phone = false }: { project: string; phone?: boolean }) {
-  const [page, setPage] = useState<GitHubPage>(() => lastPage.get(project) ?? "issues");
-  const [loaded, setLoaded] = useState<Loaded | undefined>(() => cache.get(`${project}|${page}`));
+  const [page, setPage] = useState<View>(() => lastPage.get(project) ?? "overview");
+  const [loaded, setLoaded] = useState<Loaded | undefined>(() => cache.get(`${project}|${reads(page)}`));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, setTick] = useState(0);
@@ -137,13 +145,14 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
 
   useEffect(() => {
     lastPage.set(project, page);
-    setLoaded(cache.get(`${project}|${page}`));
+    const read = reads(page);
+    setLoaded(cache.get(`${project}|${read}`));
     setError(null);
-    load(page);
-    const timer = window.setInterval(() => load(page), REFRESH_MS);
+    load(read);
+    const timer = window.setInterval(() => load(read), REFRESH_MS);
     const onFocus = () => {
-      const at = cache.get(`${project}|${page}`)?.at ?? 0;
-      if (Date.now() - at > 30_000) load(page);
+      const at = cache.get(`${project}|${read}`)?.at ?? 0;
+      if (Date.now() - at > 30_000) load(read);
     };
     window.addEventListener("focus", onFocus);
     // "Updated N min ago" moves on.
@@ -156,10 +165,11 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
   }, [project, page, load]);
 
   const repo = loaded?.repo ?? cache.get(`${project}|pulls`)?.repo;
-  const data = loaded?.data.page === page ? loaded.data : undefined;
-  const count = (p: GitHubPage) => {
-    const d = cache.get(`${project}|${p}`)?.data;
+  const data = loaded?.data.page === reads(page) ? loaded.data : undefined;
+  const count = (p: View) => {
+    const d = cache.get(`${project}|${reads(p)}`)?.data;
     if (d?.page === "pulls") return d.total;
+    if (p === "issues" && d?.page === "issues") return d.total;
     return undefined;
   };
 
@@ -186,7 +196,7 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
                 : <Bone width={320} />}
           </span>
         </div>
-        <button className="icon-button" title="Refresh" aria-label="Refresh" onClick={() => load(page)} disabled={loading}>
+        <button className="icon-button" title="Refresh" aria-label="Refresh" onClick={() => load(reads(page))} disabled={loading}>
           <RefreshCw size={15} className={loading ? "spin" : undefined} />
         </button>
         {repo && (
@@ -226,8 +236,18 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
             {data?.page === "pulls" && repo && (
               <Pulls pulls={data.pulls} total={data.total} repo={repo} links={links} project={project} />
             )}
-            {data?.page === "issues" && repo && (
-              <Overview issues={data.issues} total={data.total} repo={repo} links={links} project={project} />
+            {data?.page === "issues" && repo && page === "overview" && (
+              <Overview
+                issues={data.issues}
+                total={data.total}
+                repo={repo}
+                links={links}
+                project={project}
+                onAll={() => setPage("issues")}
+              />
+            )}
+            {data?.page === "issues" && repo && page === "issues" && (
+              <Issues issues={data.issues} total={data.total} repo={repo} links={links} project={project} />
             )}
             {data?.page === "roadmap" && repo && (
               <Roadmap data={data} repo={repo} links={links} project={project} phone={phone} />
@@ -250,7 +270,7 @@ function OpenedItem({
   onBack,
 }: {
   item: Opened;
-  page: GitHubPage;
+  page: View;
   repo: GhRepo;
   links: SessionLinks;
   project: string;
@@ -1416,6 +1436,7 @@ function IssueMeta({ issue, milestone = true }: { issue: GhIssue; milestone?: bo
       <span>
         {[
           milestone && issue.milestone,
+          issueDates(issue),
           `opened ${ago(Date.parse(issue.created_at))} by ${issue.author}`,
           issue.assignees.length > 0 && `assigned to ${issue.assignees.join(", ")}`,
           issue.comments > 0 && `${issue.comments} comment${issue.comments > 1 ? "s" : ""}`,
@@ -1491,7 +1512,169 @@ function CurrentIssue({ work, repo }: { work: CurrentWork; repo: GhRepo }) {
 }
 
 /** The first page: the issue in progress, the other open issues, the README beside them. */
+/** "Dec 17 → Dec 23", from an issue's own dates. */
+function issueDates(issue: Pick<GhIssue, "start" | "end">): string | null {
+  const day = (d: string) => parseDay(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  if (!issue.start && !issue.end) return null;
+  if (!issue.end) return `from ${day(issue.start!)}`;
+  if (!issue.start) return `due ${day(issue.end)}`;
+  return `${day(issue.start)} → ${day(issue.end)}`;
+}
+
+/** A `YYYY-MM-DD` day, local. */
+function parseDay(day: string): Date {
+  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** An open issue's row: its title, labels and dates; its session or Start a session. */
+function IssueRow({
+  issue,
+  milestone,
+  links,
+  project,
+  repo,
+  unassigned = false,
+}: {
+  issue: GhIssue;
+  milestone: boolean;
+  links: SessionLinks;
+  project: string;
+  repo: GhRepo;
+  /** Marked as nobody's. */
+  unassigned?: boolean;
+}) {
+  const open = useContext(OpenItem);
+  const session = links.forIssue(issue.number);
+  return (
+    <div className="gh-row">
+      <CircleDot size={16} className="gh-icon open" />
+      <span className="gh-row-main">
+        <button className="gh-row-title link" onClick={() => open({ kind: "issue", number: issue.number })}>
+          {issue.title} <span className="gh-muted">#{issue.number}</span>
+        </button>
+        <IssueMeta issue={issue} milestone={milestone} />
+      </span>
+      {unassigned && (
+        <span className="gh-unassigned" title="Nobody is assigned to this issue">
+          <TriangleAlert size={12} />
+          <span className="gh-unassigned-text">Not assigned</span>
+        </span>
+      )}
+      {session ? (
+        <SessionChip info={session} />
+      ) : (
+        <button className="gh-start" onClick={() => startFromIssue(project, issue, repo)}>
+          <Play size={12} />
+          Start a session
+        </button>
+      )}
+    </div>
+  );
+}
+
+const FOCUS_TITLE: Record<Focus, string> = {
+  "now-mine": "In progress, assigned to you",
+  "now-nobody": "In progress, assigned to nobody",
+  now: "In progress",
+  mine: "Assigned to you",
+  nobody: "Assigned to nobody",
+  open: "Open issues",
+};
+
+/** Why these, when they are not the first choice; `dated`: issues here have dates at all. */
+function focusWhy(focus: Focus, dated: boolean): string | null {
+  const notNow = dated ? "Nothing is in progress today (between its start and target dates)" : "Issues here have no start and target dates";
+  switch (focus) {
+    case "now-mine":
+      return null;
+    case "now-nobody":
+      return "Nothing in progress is assigned to you, and nobody is on these: take one, or assign it on GitHub.";
+    case "now":
+      return "Nothing in progress is assigned to you or left to nobody: what the others are on.";
+    case "mine":
+      return `${notNow}: what is yours, the soonest due first.`;
+    case "nobody":
+      return `${notNow}, and nothing is assigned to you: nobody is on these.`;
+    case "open":
+      return `${notNow}, and every issue has someone on it: all of them.`;
+  }
+}
+
+/** The first page: the issue in progress, what is current (see `focusIssues`), the README. */
 function Overview({
+  issues,
+  total,
+  repo,
+  links,
+  project,
+  onAll,
+}: {
+  issues: GhIssue[];
+  total: number;
+  repo: GhRepo;
+  links: SessionLinks;
+  project: string;
+  /** Shows the Issues page. */
+  onAll: () => void;
+}) {
+  const work = useCurrentWork(project, links, issues);
+  const rest = work ? issues.filter((i) => i.number !== work.number) : issues;
+  const focus = focusIssues(rest, repo.viewer, today());
+  const warn = focus?.focus === "now-nobody" || focus?.focus === "nobody";
+  const why = focus && focusWhy(focus.focus, issues.some((i) => i.start || i.end));
+  const milestones = rest.some((i) => i.milestone !== null);
+  return (
+    <div className="gh-split gh-overview">
+      <div className="gh-list">
+        {work && <CurrentIssue work={work} repo={repo} />}
+        {focus ? (
+          <>
+            <h2 className="gh-overview-title">
+              {FOCUS_TITLE[focus.focus]} <span className="gh-muted">{focus.issues.length}</span>
+            </h2>
+            {why &&
+              (warn ? (
+                <p className="gh-focus-why warn">
+                  <TriangleAlert size={14} />
+                  {why}
+                </p>
+              ) : (
+                <p className="gh-focus-why">{why}</p>
+              ))}
+            {focus.issues.map((issue) => (
+              <IssueRow
+                key={issue.number}
+                issue={issue}
+                milestone={milestones}
+                links={links}
+                project={project}
+                repo={repo}
+                unassigned={issue.assignees.length === 0}
+              />
+            ))}
+            {total > focus.issues.length && (
+              <button className="gh-more" onClick={onAll}>
+                All {total} open issues
+              </button>
+            )}
+          </>
+        ) : (
+          !work && <Empty title="No open issues" text="Issues show here, and a session can start from one in a click." />
+        )}
+      </div>
+      <Readme project={project} repo={repo} />
+    </div>
+  );
+}
+
+/** Every open issue, in the project's order, under their milestone. */
+function Issues({
   issues,
   total,
   repo,
@@ -1505,86 +1688,70 @@ function Overview({
   project: string;
 }) {
   const [filter, setFilter] = useState<string>("open");
-  const open = useContext(OpenItem);
-  const work = useCurrentWork(project, links, issues);
-  const rest = work ? issues.filter((i) => i.number !== work.number) : issues;
+  if (issues.length === 0)
+    return (
+      <div className="gh-list wide">
+        <Empty title="No open issues" text="Issues show here, and a session can start from one in a click." />
+      </div>
+    );
   // The most used labels as filters.
   const used = new Map<string, number>();
-  for (const i of rest) for (const l of i.labels) used.set(l.name, (used.get(l.name) ?? 0) + 1);
+  for (const i of issues) for (const l of i.labels) used.set(l.name, (used.get(l.name) ?? 0) + 1);
   const labels = [...used].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const shown = rest.filter((i) =>
-    filter === "open" ? true : filter === "mine" ? i.assignees.includes(repo.viewer) : i.labels.some((l) => l.name === filter),
+  const now = today();
+  const current = (i: GhIssue) => inProgress(i, now);
+  const shown = issues.filter((i) =>
+    filter === "open"
+      ? true
+      : filter === "mine"
+        ? i.assignees.includes(repo.viewer)
+        : filter === "now"
+          ? current(i)
+          : filter === "nobody"
+            ? i.assignees.length === 0
+            : i.labels.some((l) => l.name === filter),
   );
   // In the project's order, under their milestone (when the project uses them).
   const groups = byMilestone(shown);
-  const milestones = rest.some((i) => i.milestone !== null);
+  const milestones = issues.some((i) => i.milestone !== null);
   const filters = [
-    { id: "open", label: "Open", n: work?.issue ? total - 1 : total },
-    { id: "mine", label: "Assigned to me", n: rest.filter((i) => i.assignees.includes(repo.viewer)).length },
+    { id: "open", label: "Open", n: total },
+    { id: "mine", label: "Assigned to me", n: issues.filter((i) => i.assignees.includes(repo.viewer)).length },
+    ...(issues.some((i) => i.start || i.end) ? [{ id: "now", label: "In progress", n: issues.filter(current).length }] : []),
+    { id: "nobody", label: "Not assigned", n: issues.filter((i) => i.assignees.length === 0).length },
     ...labels.map(([name, n]) => ({ id: name, label: name, n })),
   ];
   return (
-    <div className="gh-split gh-overview">
-      <div className="gh-list">
-        {work && <CurrentIssue work={work} repo={repo} />}
-        {rest.length === 0 ? (
-          !work && <Empty title="No open issues" text="Issues show here, and a session can start from one in a click." />
-        ) : (
-          <>
-            <h2 className="gh-overview-title">{work ? "Other issues" : "Issues"}</h2>
-            <Filters items={filters} value={filter} onChange={setFilter}>
-              <span className="gh-hint">Start a session: a new worktree and branch, claude given the issue.</span>
-            </Filters>
-            {groups.map((group) => (
-              <div key={group.title ?? ""} className="gh-group">
-                {milestones && (
-                  <h3 className="gh-group-head">
-                    {group.title ?? "No milestone"}
-                    <span className="gh-muted">
-                      {[
-                        group.due &&
-                          `due ${new Date(group.due).toLocaleDateString(undefined, { day: "numeric", month: "long" })}`,
-                        `${group.issues.length} open`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </h3>
-                )}
-                {group.issues.map((issue) => {
-                  const session = links.forIssue(issue.number);
-                  return (
-                    <div key={issue.number} className="gh-row">
-                      <CircleDot size={16} className="gh-icon open" />
-                      <span className="gh-row-main">
-                        <button className="gh-row-title link" onClick={() => open({ kind: "issue", number: issue.number })}>
-                          {issue.title} <span className="gh-muted">#{issue.number}</span>
-                        </button>
-                        <IssueMeta issue={issue} milestone={!milestones} />
-                      </span>
-                      {session ? (
-                        <SessionChip info={session} />
-                      ) : (
-                        <button className="gh-start" onClick={() => startFromIssue(project, issue, repo)}>
-                          <Play size={12} />
-                          Start a session
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-            {shown.length === 0 && <div className="gh-empty small">None here.</div>}
-            {total > issues.length && (
-              <button className="gh-more" onClick={() => browse(`${repo.url}/issues`)}>
-                {total - issues.length} more on GitHub
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      <Readme project={project} repo={repo} />
+    <div className="gh-list wide">
+      <Filters items={filters} value={filter} onChange={setFilter}>
+        <span className="gh-hint">Start a session: a new worktree and branch, claude given the issue.</span>
+      </Filters>
+      {groups.map((group) => (
+        <div key={group.title ?? ""} className="gh-group">
+          {milestones && (
+            <h3 className="gh-group-head">
+              {group.title ?? "No milestone"}
+              <span className="gh-muted">
+                {[
+                  group.due && `due ${new Date(group.due).toLocaleDateString(undefined, { day: "numeric", month: "long" })}`,
+                  `${group.issues.length} open`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </h3>
+          )}
+          {group.issues.map((issue) => (
+            <IssueRow key={issue.number} issue={issue} milestone={!milestones} links={links} project={project} repo={repo} />
+          ))}
+        </div>
+      ))}
+      {shown.length === 0 && <div className="gh-empty small">None here.</div>}
+      {total > issues.length && (
+        <button className="gh-more" onClick={() => browse(`${repo.url}/issues`)}>
+          {total - issues.length} more on GitHub
+        </button>
+      )}
     </div>
   );
 }
@@ -2022,7 +2189,7 @@ function ReadmeSkeleton() {
 }
 
 /** The shape of `page`, in grey, until its first answer. */
-function PageSkeleton({ page }: { page: GitHubPage }) {
+function PageSkeleton({ page }: { page: View }) {
   const filters = (
     <div className="gh-filters">
       <Bone width={70} height={26} round />
@@ -2032,6 +2199,13 @@ function PageSkeleton({ page }: { page: GitHubPage }) {
   );
   let body: ReactNode;
   if (page === "issues") {
+    body = (
+      <div className="gh-list wide">
+        {filters}
+        <Rows n={6} action />
+      </div>
+    );
+  } else if (page === "overview") {
     body = (
       <div className="gh-split gh-overview">
         <div className="gh-list">

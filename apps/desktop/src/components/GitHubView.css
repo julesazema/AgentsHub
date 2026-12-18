@@ -1658,3 +1658,42 @@ button.gh-check:hover {
 .github-view.phone .gh-cal-group {
   margin-left: auto;
 }
+
+/* Why the overview shows these issues; a warning when nobody is on them. */
+.gh-focus-why {
+  margin: -4px 0 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.gh-focus-why.warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--waiting) 40%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--waiting) 10%, transparent);
+  color: var(--waiting);
+}
+.gh-focus-why.warn svg {
+  flex: none;
+  margin-top: 1px;
+}
+.gh-unassigned {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--waiting) 14%, transparent);
+  color: var(--waiting);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.github-view.phone .gh-unassigned {
+  padding: 3px;
+}
+.github-view.phone .gh-unassigned-text {
+  display: none;
+}

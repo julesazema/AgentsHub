@@ -259,6 +259,11 @@ pub struct GhIssue {
     #[serde(default)]
     pub milestone_number: Option<u32>,
     pub assignees: Vec<String>,
+    /// Its own start and target dates (an organization's issue fields), `YYYY-MM-DD`.
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub end: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

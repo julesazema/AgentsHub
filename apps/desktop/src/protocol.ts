@@ -293,6 +293,9 @@ export interface GhIssue {
   milestone_due_on?: string | null;
   milestone_number?: number | null;
   assignees: string[];
+  /** Its own start and target dates (an organization's issue fields), `YYYY-MM-DD`. */
+  start?: string | null;
+  end?: string | null;
 }
 
 export interface GhMilestone {

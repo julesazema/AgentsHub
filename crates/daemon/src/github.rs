@@ -30,8 +30,9 @@ pub fn page(path: &Path, page: GitHubPage) -> Result<(GhRepo, GhPageData)> {
             Ok((data.repository.repo.into_repo(viewer), GhPageData::Pulls { pulls, total }))
         }
         GitHubPage::Issues => {
-            let data: Data<IssuesRepo> = graphql(ISSUES, &vars)?;
-            let issues = data.repository.issues.nodes.into_iter().map(Issue::into_issue).collect();
+            let data: Data<IssuesRepo> = with_issue_fields(ISSUES, ISSUES_PLAIN, &vars)?;
+            let fields = issue_date_fields(data.repository.issue_fields);
+            let issues = data.repository.issues.nodes.into_iter().map(|i| i.into_issue(&fields)).collect();
             let total = data.repository.issues.total_count;
             Ok((data.repository.repo.into_repo(data.viewer.login), GhPageData::Issues { issues, total }))
         }
@@ -39,30 +40,10 @@ pub fn page(path: &Path, page: GitHubPage) -> Result<(GhRepo, GhPageData)> {
             let data: Data<MilestonesRepo> = graphql(MILESTONES, &vars)?;
             let milestones = data.repository.milestones.nodes.into_iter().map(Milestone::into_milestone).collect();
             // Projects need the `read:project` scope, which `gh auth login` does not ask for.
-            // Issue fields are new (public preview): read without them where GitHub does not know them.
-            let read = graphql::<Data<ProjectsRepo>>(PROJECTS, &vars).or_else(|e| {
-                let text = format!("{e:#}");
-                if text.contains("issueField") || text.contains("IssueField") {
-                    graphql::<Data<ProjectsRepo>>(PROJECTS_PLAIN, &vars)
-                } else {
-                    Err(e)
-                }
-            });
-            let (projects, projects_error) = match read {
+            let (projects, projects_error) = match with_issue_fields::<Data<ProjectsRepo>>(PROJECTS, PROJECTS_PLAIN, &vars) {
                 Ok(p) => {
                     let repo = p.repository;
-                    let fields: Vec<BoardField> = repo
-                        .issue_fields
-                        .nodes
-                        .into_iter()
-                        .filter_map(|f| match f {
-                            IssueFieldDef::IssueFieldDate { id, name } => {
-                                Some(BoardField { id: Some(id), name: Some(name), data_type: Some("DATE".into()) })
-                            }
-                            IssueFieldDef::Other => None,
-                        })
-                        .collect();
-                    let issue_fields = date_fields(&fields);
+                    let issue_fields = issue_date_fields(repo.issue_fields);
                     let projects =
                         repo.projects_v2.nodes.into_iter().filter(|p| !p.closed).map(|p| p.into_project(&issue_fields));
                     (projects.collect(), None)
@@ -421,12 +402,27 @@ const PULLS: &str = query!(
     } }"
 );
 
-const ISSUES: &str = query!(
-    "issues(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes {
+/// The open issues, with their own dates (`$repo` and `$issue`, as in `projects!`).
+macro_rules! issues {
+    ($repo:literal, $issue:literal) => {
+        query!(concat!(
+            $repo,
+            "issues(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes {
       number title url body createdAt updatedAt author { login } comments { totalCount }
-      labels(first: 10) { nodes { name color } } milestone { title number dueOn } assignees(first: 5) { nodes { login } }
-    } }"
+      labels(first: 10) { nodes { name color } } milestone { title number dueOn } assignees(first: 5) { nodes { login } } ",
+            $issue,
+            " } }"
+        ))
+    };
+}
+
+const ISSUES: &str = issues!(
+    "issueFields(first: 25) { nodes { __typename ... on IssueFieldDate { id name } } } ",
+    "issueFieldValues(first: 10) { nodes { __typename
+            ... on IssueFieldDateValue { value field { ... on IssueFieldDate { name } } } } }"
 );
+
+const ISSUES_PLAIN: &str = issues!("", "");
 
 const MILESTONES: &str = query!(
     "milestones(states: OPEN, first: 20, orderBy: {field: DUE_DATE, direction: ASC}) { nodes {
@@ -1138,10 +1134,13 @@ impl FullIssue {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct IssuesRepo {
     #[serde(flatten)]
     repo: RepoFields,
     issues: Page<Issue>,
+    #[serde(default)]
+    issue_fields: Nodes<IssueFieldDef>,
 }
 
 #[derive(Deserialize)]
@@ -1158,6 +1157,8 @@ struct Issue {
     labels: Nodes<Label>,
     milestone: Option<IssueMilestone>,
     assignees: Nodes<Login>,
+    #[serde(default)]
+    issue_field_values: Nodes<IssueFieldValue>,
 }
 
 #[derive(Deserialize)]
@@ -1190,8 +1191,11 @@ struct Label {
 }
 
 impl Issue {
-    fn into_issue(self) -> GhIssue {
+    fn into_issue(self, fields: &(Option<GhField>, Option<GhField>)) -> GhIssue {
+        let (start, end) = own_dates(self.issue_field_values, fields);
         GhIssue {
+            start,
+            end,
             number: self.number,
             title: self.title,
             url: self.url,
@@ -1255,6 +1259,50 @@ enum IssueFieldDef {
     },
     #[serde(other)]
     Other,
+}
+
+/// Reads with `full`, or with `plain` where GitHub does not know issue fields (a public preview).
+fn with_issue_fields<T: DeserializeOwned>(full: &str, plain: &str, vars: &[(&str, &str)]) -> Result<T> {
+    graphql(full, vars).or_else(|e| {
+        let text = format!("{e:#}");
+        if text.contains("issueField") || text.contains("IssueField") {
+            graphql(plain, vars)
+        } else {
+            Err(e)
+        }
+    })
+}
+
+/// The start and target date fields among a repository's issue fields.
+fn issue_date_fields(defs: Nodes<IssueFieldDef>) -> (Option<GhField>, Option<GhField>) {
+    let fields: Vec<BoardField> = defs
+        .nodes
+        .into_iter()
+        .filter_map(|f| match f {
+            IssueFieldDef::IssueFieldDate { id, name } => {
+                Some(BoardField { id: Some(id), name: Some(name), data_type: Some("DATE".into()) })
+            }
+            IssueFieldDef::Other => None,
+        })
+        .collect();
+    date_fields(&fields)
+}
+
+/// An issue's own start and target dates, by the names of `fields`.
+fn own_dates(values: Nodes<IssueFieldValue>, fields: &(Option<GhField>, Option<GhField>)) -> (Option<String>, Option<String>) {
+    let named = |field: &Option<GhField>, name: &str| field.as_ref().is_some_and(|f| f.name == name);
+    let (mut start, mut end) = (None, None);
+    for value in values.nodes {
+        if let IssueFieldValue::IssueFieldDateValue { value: Some(date), field: Some(FieldName { name: Some(name) }) } = value {
+            let date = date.get(..10).unwrap_or(&date).to_string();
+            if named(&fields.0, &name) {
+                start = Some(date);
+            } else if named(&fields.1, &name) {
+                end = Some(date);
+            }
+        }
+    }
+    (start, end)
 }
 
 #[derive(Deserialize)]
@@ -1437,21 +1485,7 @@ impl Project {
             let mut card = match item.content {
                 Some(ItemContent::Issue { id, number, title, url, state, milestone, assignees, issue_field_values }) => {
                     // The issue's own dates rule over the board's.
-                    let (mut own_start, mut own_end) = (None, None);
-                    for value in issue_field_values.nodes {
-                        if let IssueFieldValue::IssueFieldDateValue {
-                            value: Some(date),
-                            field: Some(FieldName { name: Some(name) }),
-                        } = value
-                        {
-                            let date = date.get(..10).unwrap_or(&date).to_string();
-                            if named(&issue_fields.0, &name) {
-                                own_start = Some(date);
-                            } else if named(&issue_fields.1, &name) {
-                                own_end = Some(date);
-                            }
-                        }
-                    }
+                    let (own_start, own_end) = own_dates(issue_field_values, issue_fields);
                     if own_start.is_some() || own_end.is_some() {
                         (start, end) = (own_start, own_end);
                     }
@@ -1609,6 +1643,28 @@ fn epoch(t: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_issue_keeps_its_own_dates() {
+        let issue: Issue = serde_json::from_value(json!({
+            "number": 4, "title": "t", "url": "u", "body": "", "createdAt": "c", "updatedAt": "u",
+            "author": {"login": "ann"}, "comments": {"totalCount": 0}, "labels": {"nodes": []},
+            "milestone": null, "assignees": {"nodes": []},
+            "issueFieldValues": {"nodes": [
+                {"__typename": "IssueFieldDateValue", "value": "2027-01-11T00:00:00Z", "field": {"name": "Start date"}},
+                {"__typename": "IssueFieldDateValue", "value": "2027-01-15", "field": {"name": "Target date"}}
+            ]}
+        }))
+        .unwrap();
+        let defs: Nodes<IssueFieldDef> = serde_json::from_value(json!({"nodes": [
+            {"__typename": "IssueFieldSingleSelect"},
+            {"__typename": "IssueFieldDate", "id": "A", "name": "Start date"},
+            {"__typename": "IssueFieldDate", "id": "B", "name": "Target date"}
+        ]}))
+        .unwrap();
+        let issue = issue.into_issue(&issue_date_fields(defs));
+        assert_eq!((issue.start.as_deref(), issue.end.as_deref()), (Some("2027-01-11"), Some("2027-01-15")));
+    }
 
     #[test]
     fn reads_the_cards_dates() {

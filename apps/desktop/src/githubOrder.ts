@@ -37,3 +37,47 @@ export function byMilestone(issues: GhIssue[]): MilestoneGroup[] {
     )
     .map(({ title, due, issues }) => ({ title, due, issues: [...issues].sort((a, b) => a.number - b.number) }));
 }
+
+// ---- what the overview puts forward ---------------------------------------
+
+/** Why the overview shows the issues it shows: the first of these that has any. */
+export type Focus =
+  | "now-mine" // in progress (today between its start and target dates), assigned to you
+  | "now-nobody" // in progress, assigned to nobody
+  | "now" // in progress, assigned to others
+  | "mine" // assigned to you, whatever their dates
+  | "nobody" // assigned to nobody
+  | "open"; // every open issue
+
+/** In progress on `today` (`YYYY-MM-DD`): within its dates (one of them at least). */
+export function inProgress(issue: Pick<GhIssue, "start" | "end">, today: string): boolean {
+  const start = issue.start?.slice(0, 10);
+  const end = issue.end?.slice(0, 10);
+  if (!start && !end) return false;
+  return (!start || start <= today) && (!end || today <= end);
+}
+
+/** The issues the overview puts forward, the soonest due first, and why those. */
+export function focusIssues(
+  issues: GhIssue[],
+  viewer: string,
+  today: string,
+): { focus: Focus; issues: GhIssue[] } | null {
+  const mine = (i: GhIssue) => i.assignees.includes(viewer);
+  const nobody = (i: GhIssue) => i.assignees.length === 0;
+  const now = issues.filter((i) => inProgress(i, today));
+  const tiers: [Focus, GhIssue[]][] = [
+    ["now-mine", now.filter(mine)],
+    ["now-nobody", now.filter(nobody)],
+    ["now", now],
+    ["mine", issues.filter(mine)],
+    ["nobody", issues.filter(nobody)],
+    ["open", issues],
+  ];
+  const found = tiers.find(([, list]) => list.length > 0);
+  if (!found) return null;
+  // The target date soonest first (none last), then the oldest.
+  const due = (i: GhIssue) => i.end?.slice(0, 10) ?? "9999";
+  const sorted = [...found[1]].sort((a, b) => due(a).localeCompare(due(b)) || a.number - b.number);
+  return { focus: found[0], issues: sorted };
+}
