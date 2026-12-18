@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { copyText, pasteText } from "../clipboard";
+import { IS_DESKTOP } from "../platform";
 import { request, sendInput, setOutputSink } from "../daemon";
 import type { SessionId } from "../protocol";
 import { useApp } from "../store";
@@ -69,11 +70,16 @@ export function TerminalPane({ id, visible }: Props) {
     t.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown" || !e.ctrlKey || !e.shiftKey) return true;
       if (e.code === "KeyC") {
+        e.preventDefault();
         const selection = t.getSelection();
         if (selection) copyText(selection).catch(() => {});
         return false;
       }
       if (e.code === "KeyV") {
+        // The web view pastes on these keys too, and xterm takes that paste: one of the two only.
+        // A browser keeps its own, which needs no permission to read the clipboard.
+        if (!IS_DESKTOP) return false;
+        e.preventDefault();
         pasteText()
           .then((text) => text && t.paste(text))
           .catch(() => {});
