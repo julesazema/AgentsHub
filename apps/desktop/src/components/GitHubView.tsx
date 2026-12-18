@@ -746,9 +746,12 @@ function PullPage({
         </span>
         <span className="gh-pr-author">
           <Avatar login={summary.author} url={faces[summary.author]} size={20} />
-          <strong>{summary.author}</strong> wants to merge{" "}
-          {commits !== undefined && `${commits} commit${commits === 1 ? "" : "s"} `}into <code>{summary.base}</code> from{" "}
-          <code>{summary.branch}</code>
+          {/* One piece of text beside the picture, which wraps as text does. */}
+          <span>
+            <strong>{summary.author}</strong> wants to merge{" "}
+            {commits !== undefined && `${commits} commit${commits === 1 ? "" : "s"} `}into <code>{summary.base}</code> from{" "}
+            <code>{summary.branch}</code>
+          </span>
         </span>
       </div>
       {error && !pull && <div className="gh-error">{error}</div>}

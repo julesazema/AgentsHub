@@ -1253,9 +1253,15 @@ button.gh-check:hover {
   align-items: center;
   gap: 6px;
 }
-.gh-pr-author > .gh-avatar {
-  margin-right: 7px;
-  vertical-align: -5px;
+.gh-pr-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.gh-pr-author > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .gh-thread-author {
   margin-bottom: 2px;
