@@ -286,6 +286,13 @@ pub struct GhProject {
     /// Avatar addresses of the people its cards are assigned to, by login.
     #[serde(default)]
     pub avatars: BTreeMap<String, String>,
+    /// Its id, and the date fields cards are planned with (`Start date`, `Target date`).
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub start_field: Option<GhField>,
+    #[serde(default)]
+    pub end_field: Option<GhField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -308,6 +315,44 @@ pub struct GhItem {
     /// Logins (absent from an older daemon).
     #[serde(default)]
     pub assignees: Vec<String>,
+    /// Its id on the board (to change its dates); none outside a board.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Its start and target dates on the board (`YYYY-MM-DD`).
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub end: Option<String>,
+    /// Its iteration (a sprint), when the board has them.
+    #[serde(default)]
+    pub iteration: Option<GhIteration>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhIteration {
+    pub title: String,
+    /// `YYYY-MM-DD`.
+    pub start: String,
+    /// In days.
+    pub duration: u32,
+}
+
+/// A board's date field.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhField {
+    pub id: String,
+    pub name: String,
+}
+
+/// New dates for a card of a board (`Request::GitHubSetDates`): none clears one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhDates {
+    pub project: String,
+    pub item: String,
+    pub start_field: Option<String>,
+    pub start: Option<String>,
+    pub end_field: Option<String>,
+    pub end: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

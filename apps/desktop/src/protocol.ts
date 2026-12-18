@@ -309,6 +309,10 @@ export interface GhProject {
   columns: { name: string; color: string | null; items: GhItem[] }[];
   /** Avatar addresses of the people its cards are assigned to (absent from an older daemon). */
   avatars?: Record<string, string>;
+  /** Its id and the date fields cards are planned with (absent from an older daemon). */
+  id?: string | null;
+  start_field?: { id: string; name: string } | null;
+  end_field?: { id: string; name: string } | null;
 }
 
 export interface GhItem {
@@ -319,6 +323,21 @@ export interface GhItem {
   state: string | null;
   /** Logins (absent from an older daemon). */
   assignees?: string[];
+  /** On a board: its id there, its start and target dates (`YYYY-MM-DD`), its iteration. */
+  id?: string | null;
+  start?: string | null;
+  end?: string | null;
+  iteration?: { title: string; start: string; duration: number } | null;
+}
+
+/** New dates for a board's card: null clears one. */
+export interface GhDates {
+  project: string;
+  item: string;
+  start_field: string | null;
+  start: string | null;
+  end_field: string | null;
+  end: string | null;
 }
 
 export interface GhRun {
@@ -436,6 +455,7 @@ export type Request =
   | { method: "github_pull"; params: { path: string; number: number } }
   | { method: "github_issue"; params: { path: string; number: number } }
   | { method: "github_avatars"; params: { avatars: GhAvatar[] } }
+  | { method: "github_set_dates"; params: { dates: GhDates } }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
   | { method: "upload"; params: { name: string; data: string } }

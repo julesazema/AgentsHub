@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::github::{GhAvatar, GhIssueDetail, GhPageData, GhPullDetail, GhRepo, GitHubPage};
+use crate::github::{GhAvatar, GhDates, GhIssueDetail, GhPageData, GhPullDetail, GhRepo, GitHubPage};
 use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
@@ -566,6 +566,11 @@ pub enum Request {
     GitHubIssue {
         path: PathBuf,
         number: u32,
+    },
+    /// Sets (or clears) the dates of a card of a GitHub project board.
+    #[serde(rename = "github_set_dates")]
+    GitHubSetDates {
+        dates: GhDates,
     },
     /// GitHub users' pictures, downloaded once and kept on disk.
     #[serde(rename = "github_avatars")]

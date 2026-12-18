@@ -17,10 +17,12 @@ import {
 import {
   ArrowLeft,
   BookOpen,
+  CalendarDays,
   CircleCheck,
   CircleDot,
   CircleSlash,
   CircleX,
+  Columns3,
   ExternalLink,
   GitCommitHorizontal,
   GitPullRequest,
@@ -56,6 +58,7 @@ import { pullState, recordPulls, useProjectGitHub } from "../githubState";
 import { IS_DESKTOP } from "../platform";
 import { Markdown, MarkdownFiles } from "./Markdown";
 import { Avatar } from "./Avatar";
+import { GitHubCalendar } from "./GitHubCalendar";
 import { GitHubMark } from "./GitHubMark";
 import "./GitHubView.css";
 
@@ -225,7 +228,9 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
             {data?.page === "issues" && repo && (
               <Overview issues={data.issues} total={data.total} repo={repo} links={links} project={project} />
             )}
-            {data?.page === "roadmap" && repo && <Roadmap data={data} repo={repo} links={links} project={project} />}
+            {data?.page === "roadmap" && repo && (
+              <Roadmap data={data} repo={repo} links={links} project={project} phone={phone} />
+            )}
             {data?.page === "actions" && <Actions data={data} />}
           </div>
         </OpenItem.Provider>
@@ -1659,17 +1664,27 @@ const COLUMN_COLOR: Record<string, string> = {
   PURPLE: "#bb9af7",
 };
 
+/** The roadmap's board as columns or as a calendar, by project. */
+const boardView = new Map<string, "board" | "calendar">();
+
 function Roadmap({
   data,
   repo,
   links,
   project,
+  phone,
 }: {
   data: Extract<GhPageData, { page: "roadmap" }>;
   repo: GhRepo;
   links: SessionLinks;
   project: string;
+  phone: boolean;
 }) {
+  const [view, setView] = useState(() => boardView.get(project) ?? "board");
+  const chooseView = (v: "board" | "calendar") => {
+    boardView.set(project, v);
+    setView(v);
+  };
   const [which, setWhich] = useState(0);
   const [onlyMine, setOnlyMine] = useState(false);
   const openLink = useOpenLink(repo);
@@ -1753,62 +1768,93 @@ function Roadmap({
                 Assigned to me · {mine}
               </button>
             )}
-            <button className="small-button" onClick={() => browse(board.url)}>
-              <ExternalLink size={13} />
-              Open the board
-            </button>
+            <span className="gh-board-tools">
+              <span className="gh-segmented" role="group" aria-label="Show the board as">
+                <button className={view === "board" ? "on" : ""} aria-pressed={view === "board"} onClick={() => chooseView("board")}>
+                  <Columns3 size={14} />
+                  Board
+                </button>
+                <button
+                  className={view === "calendar" ? "on" : ""}
+                  aria-pressed={view === "calendar"}
+                  onClick={() => chooseView("calendar")}
+                >
+                  <CalendarDays size={14} />
+                  Calendar
+                </button>
+              </span>
+              <button className="small-button" onClick={() => browse(board.url)}>
+                <ExternalLink size={13} />
+                Open the board
+              </button>
+            </span>
           </div>
-          <div className="gh-columns">
-            {board.columns.map((c) => {
-              const items = onlyMine ? c.items.filter(isMine) : c.items;
-              return (
-                <div key={c.name} className="gh-column">
-                  <div className="gh-column-head">
-                    <span className="gh-dot" style={{ background: COLUMN_COLOR[c.color ?? "GRAY"] ?? "var(--muted)" }} />
-                    <strong>{c.name}</strong>
-                    <span className="gh-muted">{items.length}</span>
+          {view === "calendar" ? (
+            <GitHubCalendar
+              board={board}
+              milestones={data.milestones}
+              colors={(column) => {
+                const c = board.columns.find((x) => x.name === column)?.color;
+                return COLUMN_COLOR[c ?? "GRAY"] ?? "var(--muted)";
+              }}
+              viewer={repo.viewer}
+              onlyMine={onlyMine}
+              editable={!phone}
+              onOpen={(item) => item.url && openLink(item.url, item.kind === "pull" ? "pull" : "issue", item.number)}
+            />
+          ) : (
+            <div className="gh-columns">
+              {board.columns.map((c) => {
+                const items = onlyMine ? c.items.filter(isMine) : c.items;
+                return (
+                  <div key={c.name} className="gh-column">
+                    <div className="gh-column-head">
+                      <span className="gh-dot" style={{ background: COLUMN_COLOR[c.color ?? "GRAY"] ?? "var(--muted)" }} />
+                      <strong>{c.name}</strong>
+                      <span className="gh-muted">{items.length}</span>
+                    </div>
+                    {items.slice(0, 30).map((item, i) => {
+                      const session = sessionOf(item.kind, item.number);
+                      const me = isMine(item);
+                      const others = (item.assignees ?? []).filter((a) => a !== repo.viewer);
+                      return (
+                        <div
+                          key={i}
+                          className={`gh-card${item.url ? " link" : ""}`}
+                          onClick={() => item.url && openLink(item.url, item.kind === "pull" ? "pull" : "issue", item.number)}
+                        >
+                          <span className="gh-muted">
+                            {item.kind === "draft" ? "Draft" : `${item.kind === "pull" ? "PR " : ""}#${item.number}`}
+                            {item.state && item.state !== "OPEN" && ` · ${item.state.toLowerCase()}`}
+                          </span>
+                          <span>{item.title}</span>
+                          {session && <SessionChip info={session} />}
+                          {!me && others.length > 0 && (
+                            <span className="gh-card-people">
+                              <Faces logins={others} faces={board.avatars} />
+                              <span className="gh-muted">{others.join(", ")}</span>
+                            </span>
+                          )}
+                          {me && (
+                            <span className="gh-card-you">
+                              <Avatar login={repo.viewer} url={board.avatars?.[repo.viewer]} size={18} />
+                              Assigned to you
+                              {others.length > 0 && (
+                                <span className="gh-card-also" title={`Also ${others.join(", ")}`}>
+                                  <Faces logins={others} faces={board.avatars} />
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {items.length > 30 && <span className="gh-muted">and {items.length - 30} more</span>}
                   </div>
-                  {items.slice(0, 30).map((item, i) => {
-                    const session = sessionOf(item.kind, item.number);
-                    const me = isMine(item);
-                    const others = (item.assignees ?? []).filter((a) => a !== repo.viewer);
-                    return (
-                      <div
-                        key={i}
-                        className={`gh-card${item.url ? " link" : ""}`}
-                        onClick={() => item.url && openLink(item.url, item.kind === "pull" ? "pull" : "issue", item.number)}
-                      >
-                        <span className="gh-muted">
-                          {item.kind === "draft" ? "Draft" : `${item.kind === "pull" ? "PR " : ""}#${item.number}`}
-                          {item.state && item.state !== "OPEN" && ` · ${item.state.toLowerCase()}`}
-                        </span>
-                        <span>{item.title}</span>
-                        {session && <SessionChip info={session} />}
-                        {!me && others.length > 0 && (
-                          <span className="gh-card-people">
-                            <Faces logins={others} faces={board.avatars} />
-                            <span className="gh-muted">{others.join(", ")}</span>
-                          </span>
-                        )}
-                        {me && (
-                          <span className="gh-card-you">
-                            <Avatar login={repo.viewer} url={board.avatars?.[repo.viewer]} size={18} />
-                            Assigned to you
-                            {others.length > 0 && (
-                              <span className="gh-card-also" title={`Also ${others.join(", ")}`}>
-                                <Faces logins={others} faces={board.avatars} />
-                              </span>
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {items.length > 30 && <span className="gh-muted">and {items.length - 30} more</span>}
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </>
       )}
     </div>

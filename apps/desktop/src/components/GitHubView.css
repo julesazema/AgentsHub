@@ -1364,3 +1364,268 @@ button.gh-check:hover {
 .gh-linked .gh-icon {
   margin-top: 2px;
 }
+
+/* The board as columns or as a calendar. */
+.gh-board-tools {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.gh-board-tools .small-button {
+  margin-left: 0;
+}
+.gh-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.gh-segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.gh-segmented button:hover {
+  color: var(--text);
+  background: none;
+}
+.gh-segmented button.on {
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* The calendar: weeks of seven days, cards as bars across them. */
+.gh-cal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gh-cal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.gh-cal-month {
+  min-width: 140px;
+  text-align: center;
+  font-size: 14px;
+  text-transform: capitalize;
+}
+.gh-cal-hint {
+  margin-left: auto;
+  font-size: 12px;
+}
+.gh-cal-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.gh-cal-grid {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.gh-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.gh-cal-weekdays span {
+  padding: 6px 8px;
+}
+.gh-cal-week {
+  position: relative;
+}
+.gh-cal-week + .gh-cal-week {
+  border-top: 1px solid var(--border);
+}
+.gh-cal-days {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+.gh-cal-day {
+  padding: 5px 8px;
+  min-width: 0;
+}
+.gh-cal-day + .gh-cal-day {
+  border-left: 1px solid var(--border);
+}
+.gh-cal-day.weekend {
+  background: color-mix(in srgb, var(--bg) 35%, transparent);
+}
+.gh-cal-day.outside .gh-cal-date {
+  opacity: 0.4;
+}
+.gh-cal-day.over {
+  background: var(--accent-soft);
+}
+.gh-cal-date {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.gh-cal-day.today .gh-cal-date {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 700;
+}
+.gh-cal-bars {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: 22px;
+  row-gap: 3px;
+  padding: 32px 0 8px;
+  pointer-events: none;
+}
+.gh-cal-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 4px;
+  padding: 0 8px 0 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bar, var(--muted)) 24%, var(--panel-2));
+  color: var(--text);
+  font-size: 12px;
+  line-height: 22px;
+  cursor: pointer;
+  position: relative;
+  text-decoration: none;
+}
+.gh-cal-bar:hover {
+  background: color-mix(in srgb, var(--bar, var(--muted)) 34%, var(--panel-2));
+}
+.gh-cal-bar.before {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.gh-cal-bar.after {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.gh-cal-bar.iteration {
+  background: transparent;
+  outline: 1px dashed color-mix(in srgb, var(--bar, var(--muted)) 60%, transparent);
+  outline-offset: -1px;
+}
+.gh-cal-bar.closed .gh-cal-bar-text {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.gh-cal-bar.movable {
+  cursor: grab;
+}
+.gh-cal-bar.milestone {
+  padding-left: 7px;
+  background: color-mix(in srgb, #a371f7 22%, var(--panel-2));
+  color: #c9b1ff;
+  font-weight: 600;
+}
+.gh-cal-bar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gh-cal-bar-number {
+  color: var(--muted);
+}
+.gh-cal-stretch {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  width: 9px;
+  height: 100%;
+  cursor: ew-resize;
+}
+.gh-cal-stretch::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--muted);
+  opacity: 0;
+}
+.gh-cal-bar:hover .gh-cal-stretch::after {
+  opacity: 1;
+}
+/* While a card is dragged, the days under the bars take the drop. */
+.gh-cal.dragging .gh-cal-bar {
+  pointer-events: none;
+}
+.gh-cal.dragging .gh-cal-days {
+  z-index: 1;
+}
+.gh-cal-tray {
+  flex: none;
+  width: 240px;
+  max-height: 640px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+}
+.gh-cal-tray.target {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.gh-cal-tray h3 {
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.gh-cal-card {
+  cursor: grab;
+}
+.gh-cal-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.github-view.phone .gh-cal-hint {
+  display: none;
+}
+.github-view.phone .gh-cal-bar {
+  margin: 0 1px;
+  padding: 0 3px;
+  font-size: 10.5px;
+}
+.github-view.phone .gh-cal-bar .gh-avatar {
+  display: none;
+}
+.github-view.phone .gh-cal-day {
+  padding: 3px;
+}

@@ -25,6 +25,7 @@ import type {
   SessionInfo,
   SessionFolder,
   GhAvatar,
+  GhDates,
   GhIssueDetail,
   GhPageData,
   GhPullDetail,
@@ -173,6 +174,13 @@ export async function githubIssue(path: string, number: number): Promise<GhIssue
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "github_issue") throw new Error("this pastred is too old to show an issue: restart it");
   return reply.issue;
+}
+
+/** Sets (or clears) a board card's dates on GitHub. */
+export async function githubSetDates(dates: GhDates): Promise<void> {
+  const reply = await request({ method: "github_set_dates", params: { dates } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "ok") throw new Error("this pastred is too old to plan cards: restart it");
 }
 
 /** GitHub users' pictures as `data:` URLs by login (the daemon keeps them on disk); none from an older daemon. */

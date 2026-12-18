@@ -260,6 +260,7 @@ fn is_slow(request: &Request) -> bool {
         | Request::GitHub { .. }
         | Request::GitHubPull { .. }
         | Request::GitHubIssue { .. }
+        | Request::GitHubSetDates { .. }
         | Request::GitHubAvatars { .. }
         | Request::GitChanges { .. }
         | Request::Usage
@@ -368,6 +369,10 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
         }
         Request::GitHubPull { path, number } => Reply::GitHubPull { pull: crate::github::pull(&path, number)? },
         Request::GitHubIssue { path, number } => Reply::GitHubIssue { issue: crate::github::issue(&path, number)? },
+        Request::GitHubSetDates { dates } => {
+            crate::github::set_dates(&dates)?;
+            Reply::Ok
+        }
         Request::GitHubAvatars { avatars } => {
             Reply::GitHubAvatars { images: crate::avatars::images(&hub.cfg.state_dir.join("avatars"), avatars) }
         }

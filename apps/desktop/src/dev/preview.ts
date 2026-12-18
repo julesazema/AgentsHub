@@ -260,6 +260,11 @@ Tags \`v*\` deploy to production through the **Deploy** workflow.
 
 // The GitHub view of shop-api (&github=pulls|issues|roadmap|actions opens it).
 const ghRepo = { name: "alex/shop-api", url: "https://github.com/alex/shop-api", visibility: "PRIVATE", default_branch: "main", viewer: "alex" };
+const ghDay = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const ghAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
 // Avatar addresses, and pictures for them (&avatars=off: none, the initials show).
 const ghFaces = Object.fromEntries(["alex", "sam", "kim"].map((l, i) => [l, `https://avatars.githubusercontent.com/u/${i + 1}?s=64&v=4`]));
@@ -318,7 +323,7 @@ const ghPages: Record<string, unknown> = {
   roadmap: {
     page: "roadmap",
     milestones: [
-      { title: "1.4", url: "https://github.com/alex/shop-api/milestone/3", due_on: "2027-01-15T00:00:00Z", open: 5, closed: 4 },
+      { title: "1.4", url: "https://github.com/alex/shop-api/milestone/3", due_on: `${ghDay(8)}T00:00:00Z`, open: 5, closed: 4 },
       { title: "Later", url: "https://github.com/alex/shop-api/milestone/4", due_on: null, open: 5, closed: 0 },
     ],
     projects: [
@@ -326,21 +331,24 @@ const ghPages: Record<string, unknown> = {
         title: "shop-api roadmap",
         url: "https://github.com/users/alex/projects/1",
         avatars: ghFaces,
+        id: "PVT_preview",
+        start_field: { id: "F_start", name: "Start date" },
+        end_field: { id: "F_target", name: "Target date" },
         columns: [
           { name: "Todo", color: "GRAY", items: [
-            { kind: "issue", number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", state: "OPEN", assignees: ["alex"] },
-            { kind: "issue", number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", state: "OPEN", assignees: ["sam"] },
-            { kind: "draft", number: null, title: "Look at a CDN for product pictures", url: null, state: null },
+            { kind: "issue", number: 20, title: "Rate limit the login endpoint", url: "https://github.com/alex/shop-api/issues/20", state: "OPEN", assignees: ["alex"], id: "I20", start: ghDay(-2), end: ghDay(3) },
+            { kind: "issue", number: 18, title: "Search products by name", url: "https://github.com/alex/shop-api/issues/18", state: "OPEN", assignees: ["sam"], id: "I18" },
+            { kind: "draft", number: null, title: "Look at a CDN for product pictures", url: null, state: null, id: "I_cdn" },
           ] },
           { name: "In progress", color: "BLUE", items: [
-            { kind: "issue", number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", state: "OPEN", assignees: ["alex"] },
+            { kind: "issue", number: 22, title: "Orders list times out with more than 10k orders", url: "https://github.com/alex/shop-api/issues/22", state: "OPEN", assignees: ["alex"], id: "I22", start: ghDay(-6), end: ghDay(1) },
           ] },
           { name: "In review", color: "YELLOW", items: [
-            { kind: "pull", number: 23, title: "Auth: refresh tokens before they expire", url: "https://github.com/alex/shop-api/pull/23", state: "OPEN" },
-            { kind: "pull", number: 24, title: "Orders: paginate the list endpoint", url: "https://github.com/alex/shop-api/pull/24", state: "OPEN", assignees: ["alex", "kim"] },
+            { kind: "pull", number: 23, title: "Auth: refresh tokens before they expire", url: "https://github.com/alex/shop-api/pull/23", state: "OPEN", id: "I23", iteration: { title: "Sprint 4", start: ghDay(-1), duration: 14 } },
+            { kind: "pull", number: 24, title: "Orders: paginate the list endpoint", url: "https://github.com/alex/shop-api/pull/24", state: "OPEN", assignees: ["alex", "kim"], id: "I24", start: ghDay(4), end: ghDay(9) },
           ] },
           { name: "Done", color: "PURPLE", items: [
-            { kind: "issue", number: 12, title: "Health check endpoint", url: "https://github.com/alex/shop-api/issues/12", state: "CLOSED" },
+            { kind: "issue", number: 12, title: "Health check endpoint", url: "https://github.com/alex/shop-api/issues/12", state: "CLOSED", id: "I12", end: ghDay(-9) },
           ] },
         ],
       },
@@ -476,6 +484,10 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
         ),
       );
     }
+    case "github_set_dates":
+      // &plan=fail: GitHub refuses (the card goes back).
+      if (params.get("plan") === "fail") throw new Error("Pastre may not change GitHub projects yet: run gh auth refresh -s project in a terminal");
+      return new Promise((done) => setTimeout(() => done({ kind: "ok" }), 300));
     case "github_avatars": {
       if (params.get("avatars") === "off") return { kind: "github_avatars", images: {} };
       const asked = request.params!.avatars as { login: string }[];
@@ -716,6 +728,11 @@ if (params.get("github")) {
     setTimeout(() => {
       const tab = [...document.querySelectorAll<HTMLButtonElement>(".gh-pages button")].find((b) => label && b.textContent?.startsWith(label));
       tab?.click();
+      // &calendar=1: the roadmap's board as a calendar.
+      if (params.get("calendar"))
+        setTimeout(() => {
+          [...document.querySelectorAll<HTMLButtonElement>(".gh-segmented button")].find((b) => b.textContent?.includes("Calendar"))?.click();
+        }, 300);
       // &issue=N: that issue, read whole.
       if (params.get("issue"))
         setTimeout(() => {
@@ -763,6 +780,8 @@ if (params.get("mgithub")) {
     );
     tab?.click();
     if (params.get("pick")) setTimeout(() => host.querySelectorAll<HTMLButtonElement>(".gh-row-title.link")[Number(params.get("pick"))]?.click(), 300);
+    if (params.get("calendar"))
+      setTimeout(() => [...host.querySelectorAll<HTMLButtonElement>(".gh-segmented button")].find((b) => b.textContent?.includes("Calendar"))?.click(), 300);
   }, 600);
 }
 

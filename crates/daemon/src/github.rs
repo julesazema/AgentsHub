@@ -88,6 +88,47 @@ pub fn issue(path: &Path, number: u32) -> Result<GhIssueDetail> {
     data.repository.issue.ok_or_else(|| anyhow!("issue #{number} was not found")).map(FullIssue::into_detail)
 }
 
+const SET_DATE: &str = "mutation($project: ID!, $item: ID!, $field: ID!, $date: Date!) {
+  updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field, value: {date: $date}}) {
+    projectV2Item { id } } }";
+
+const CLEAR_FIELD: &str = "mutation($project: ID!, $item: ID!, $field: ID!) {
+  clearProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field}) { projectV2Item { id } } }";
+
+/// Sets (or clears) a board card's start and target dates on GitHub.
+pub fn set_dates(d: &GhDates) -> Result<()> {
+    for (field, date) in [(&d.start_field, &d.start), (&d.end_field, &d.end)] {
+        let Some(field) = field else { continue };
+        let ids = [("project", d.project.as_str()), ("item", d.item.as_str()), ("field", field.as_str())];
+        match date {
+            Some(date) => {
+                let ok = date.len() == 10
+                    && date.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+                if !ok {
+                    bail!("{date} is not a date (YYYY-MM-DD)");
+                }
+                let mut vars = ids.to_vec();
+                vars.push(("date", date));
+                graphql::<serde_json::Value>(SET_DATE, &vars).map_err(scope_hint)?;
+            }
+            None => {
+                graphql::<serde_json::Value>(CLEAR_FIELD, &ids).map_err(scope_hint)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Changing a board needs the `project` scope, which `gh auth login` does not ask for.
+fn scope_hint(e: anyhow::Error) -> anyhow::Error {
+    let text = format!("{e:#}");
+    if text.contains("project") && (text.contains("scope") || text.contains("permission")) {
+        anyhow!("Pastre may not change GitHub projects yet: run gh auth refresh -s project in a terminal ({text})")
+    } else {
+        e
+    }
+}
+
 /// `owner` and `name` of a github.com page URL.
 fn slug(url: &str) -> Option<(&str, &str)> {
     let rest = url.strip_prefix("https://github.com/").or_else(|| url.strip_prefix("http://github.com/"))?;
@@ -129,7 +170,8 @@ fn program() -> PathBuf {
 fn graphql<T: DeserializeOwned>(query: &str, vars: &[(&str, &str)]) -> Result<T> {
     let mut args = vec!["api".to_string(), "graphql".into(), "-f".into(), format!("query={query}")];
     for (k, v) in vars {
-        args.push("-F".into());
+        // Numbers typed (`-F`), the rest as strings as they are (`-f`: no `@file`, no `true`).
+        args.push(if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) { "-F" } else { "-f" }.into());
         args.push(format!("{k}={v}"));
     }
     let reply: GraphQl<T> = gh(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
@@ -331,11 +373,16 @@ const MILESTONES: &str = query!(
 
 const PROJECTS: &str = query!(
     "projectsV2(first: 5, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {
-      title url closed
+      id title url closed
       field(name: \"Status\") { ... on ProjectV2SingleSelectField { options { name color } } }
+      fields(first: 30) { nodes { ... on ProjectV2Field { id name dataType } } }
       items(first: 100) { nodes {
-        isArchived
+        id isArchived
         fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+        fieldValues(first: 20) { nodes { __typename
+          ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+          ... on ProjectV2ItemFieldIterationValue { title startDate duration }
+        } }
         content { __typename
           ... on Issue { number title url state assignees(first: 5) { nodes { login avatarUrl(size: 64) } } }
           ... on PullRequest { number title url state assignees(first: 5) { nodes { login avatarUrl(size: 64) } } }
@@ -1001,6 +1048,10 @@ impl FullIssue {
                     url: Some(p.url),
                     state: Some(p.state),
                     assignees: Vec::new(),
+                    id: None,
+                    start: None,
+                    end: None,
+                    iteration: None,
                 })
                 .collect(),
             timeline,
@@ -1119,11 +1170,63 @@ struct ProjectsRepo {
 
 #[derive(Deserialize)]
 struct Project {
+    #[serde(default)]
+    id: Option<String>,
     title: String,
     url: String,
     closed: bool,
     field: Option<StatusField>,
+    #[serde(default)]
+    fields: Nodes<BoardField>,
     items: Nodes<ProjectItem>,
+}
+
+/// A board field: only plain ones (dates, text, numbers) carry `id`, `name` and `dataType` here.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BoardField {
+    id: Option<String>,
+    name: Option<String>,
+    data_type: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "__typename")]
+enum FieldValue {
+    ProjectV2ItemFieldDateValue {
+        date: Option<String>,
+        field: Option<FieldName>,
+    },
+    ProjectV2ItemFieldIterationValue {
+        title: String,
+        #[serde(rename = "startDate")]
+        start_date: String,
+        duration: u32,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+struct FieldName {
+    name: Option<String>,
+}
+
+/// The board's date fields cards are planned with: a start (`Start date`) and an
+/// end (`Target date`, else `End date`, `Due date`, `Deadline`); a lone date field is the end.
+fn date_fields(fields: &[BoardField]) -> (Option<GhField>, Option<GhField>) {
+    let dates: Vec<GhField> = fields
+        .iter()
+        .filter(|f| f.data_type.as_deref() == Some("DATE"))
+        .filter_map(|f| Some(GhField { id: f.id.clone()?, name: f.name.clone()? }))
+        .collect();
+    let named = |words: &[&str]| {
+        words.iter().find_map(|w| dates.iter().find(|f| f.name.to_lowercase().contains(w))).cloned()
+    };
+    let start = named(&["start", "begin"]);
+    let end = named(&["target", "end", "due", "deadline", "finish"])
+        .or_else(|| dates.iter().find(|f| Some(&f.id) != start.as_ref().map(|s| &s.id)).cloned());
+    (start, end)
 }
 
 #[derive(Deserialize)]
@@ -1141,8 +1244,12 @@ struct StatusOption {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProjectItem {
+    #[serde(default)]
+    id: Option<String>,
     is_archived: bool,
     field_value_by_name: Option<StatusValue>,
+    #[serde(default)]
+    field_values: Nodes<FieldValue>,
     content: Option<ItemContent>,
 }
 
@@ -1197,8 +1304,25 @@ impl Project {
             .map(|o| GhColumn { name: o.name, color: o.color, items: Vec::new() })
             .collect();
         let mut faces = Faces::default();
+        let (start_field, end_field) = date_fields(&self.fields.nodes);
         for item in self.items.nodes.into_iter().filter(|i| !i.is_archived) {
-            let item_data = match item.content {
+            let (mut start, mut end, mut iteration) = (None, None, None);
+            for value in item.field_values.nodes {
+                match value {
+                    FieldValue::ProjectV2ItemFieldDateValue { date: Some(date), field: Some(FieldName { name: Some(name) }) } => {
+                        if start_field.as_ref().is_some_and(|f| f.name == name) {
+                            start = Some(date);
+                        } else if end_field.as_ref().is_some_and(|f| f.name == name) {
+                            end = Some(date);
+                        }
+                    }
+                    FieldValue::ProjectV2ItemFieldIterationValue { title, start_date, duration } => {
+                        iteration = Some(GhIteration { title, start: start_date, duration });
+                    }
+                    _ => {}
+                }
+            }
+            let mut item_data = match item.content {
                 Some(ItemContent::Issue { number, title, url, state, assignees }) => GhItem {
                     kind: "issue".into(),
                     number: Some(number),
@@ -1206,6 +1330,10 @@ impl Project {
                     url: Some(url),
                     state: Some(state),
                     assignees: logins(assignees, &mut faces),
+                    id: None,
+                    start: None,
+                    end: None,
+                    iteration: None,
                 },
                 Some(ItemContent::PullRequest { number, title, url, state, assignees }) => GhItem {
                     kind: "pull".into(),
@@ -1214,6 +1342,10 @@ impl Project {
                     url: Some(url),
                     state: Some(state),
                     assignees: logins(assignees, &mut faces),
+                    id: None,
+                    start: None,
+                    end: None,
+                    iteration: None,
                 },
                 Some(ItemContent::DraftIssue { title, assignees }) => GhItem {
                     kind: "draft".into(),
@@ -1222,9 +1354,14 @@ impl Project {
                     url: None,
                     state: None,
                     assignees: logins(assignees, &mut faces),
+                    id: None,
+                    start: None,
+                    end: None,
+                    iteration: None,
                 },
                 Some(ItemContent::Other) | None => continue,
             };
+            (item_data.id, item_data.start, item_data.end, item_data.iteration) = (item.id, start, end, iteration);
             let status = item.field_value_by_name.and_then(|v| v.name).unwrap_or_else(|| NO_STATUS.into());
             match columns.iter_mut().find(|c| c.name == status) {
                 Some(column) => column.items.push(item_data),
@@ -1233,7 +1370,7 @@ impl Project {
         }
         // "No status" last.
         columns.sort_by_key(|c| c.name == NO_STATUS);
-        GhProject { title: self.title, url: self.url, columns, avatars: faces.0 }
+        GhProject { title: self.title, url: self.url, columns, avatars: faces.0, id: self.id, start_field, end_field }
     }
 }
 
@@ -1338,6 +1475,46 @@ fn epoch(t: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn reads_the_cards_dates() {
+        let project: Project = serde_json::from_value(json!({
+            "id": "PVT_1", "title": "Plan", "url": "u", "closed": false,
+            "field": {"options": [{"name": "Todo", "color": "GRAY"}]},
+            "fields": {"nodes": [
+                {"id": "F_status"},
+                {"id": "F_target", "name": "Target date", "dataType": "DATE"},
+                {"id": "F_start", "name": "Start date", "dataType": "DATE"},
+                {"id": "F_note", "name": "Note", "dataType": "TEXT"}
+            ]},
+            "items": {"nodes": [
+                {"id": "I_1", "isArchived": false, "fieldValueByName": {"name": "Todo"},
+                 "fieldValues": {"nodes": [
+                    {"__typename": "ProjectV2ItemFieldDateValue", "date": "2027-01-04", "field": {"name": "Start date"}},
+                    {"__typename": "ProjectV2ItemFieldDateValue", "date": "2027-01-08", "field": {"name": "Target date"}},
+                    {"__typename": "ProjectV2ItemFieldIterationValue", "title": "Sprint 3", "startDate": "2027-01-04", "duration": 14},
+                    {"__typename": "ProjectV2ItemFieldTextValue"}
+                 ]},
+                 "content": {"__typename": "Issue", "number": 1, "title": "a", "url": "u1", "state": "OPEN"}},
+                {"id": "I_2", "isArchived": false, "fieldValueByName": {"name": "Todo"},
+                 "content": {"__typename": "DraftIssue", "title": "idea"}}
+            ]}
+        }))
+        .unwrap();
+        let p = project.into_project();
+        assert_eq!(p.id.as_deref(), Some("PVT_1"));
+        assert_eq!(p.start_field.as_ref().map(|f| f.id.as_str()), Some("F_start"));
+        assert_eq!(p.end_field.as_ref().map(|f| f.id.as_str()), Some("F_target"));
+        let a = &p.columns[0].items[0];
+        assert_eq!((a.id.as_deref(), a.start.as_deref(), a.end.as_deref()), (Some("I_1"), Some("2027-01-04"), Some("2027-01-08")));
+        assert_eq!(a.iteration.as_ref().map(|i| (i.title.as_str(), i.duration)), Some(("Sprint 3", 14)));
+        let b = &p.columns[0].items[1];
+        assert_eq!((b.start.as_ref(), b.end.as_ref()), (None, None));
+        // A board with one date field plans with it as the end.
+        let one = [BoardField { id: Some("F".into()), name: Some("Due".into()), data_type: Some("DATE".into()) }];
+        let (start, end) = date_fields(&one);
+        assert_eq!((start, end.map(|f| f.id)), (None, Some("F".into())));
+    }
 
     #[test]
     fn an_issue_read_whole() {
