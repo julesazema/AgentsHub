@@ -1192,10 +1192,6 @@ button.gh-check:hover {
   font-size: 11.5px;
   font-weight: 600;
 }
-.gh-card-you span {
-  font-weight: 400;
-  opacity: 0.8;
-}
 .gh-chip.filter.mine {
   --mine: #73daca;
   display: inline-flex;
@@ -1293,6 +1289,7 @@ button.gh-check:hover {
 /* Board cards: the assignees' pictures, overlapping. */
 .gh-faces {
   display: inline-flex;
+  align-items: center;
   flex: none;
 }
 .gh-faces > .gh-avatar {
@@ -1309,6 +1306,8 @@ button.gh-check:hover {
 }
 .gh-card-also {
   margin-left: auto;
+  display: flex;
+  align-items: center;
 }
 .gh-card-also .gh-avatar {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--mine) 13%, var(--panel-2));
