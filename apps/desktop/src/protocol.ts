@@ -205,6 +205,48 @@ export interface GhThread {
   body: string;
 }
 
+/** One pull request read whole: what its GitHub page shows. */
+export interface GhPullDetail {
+  number: number;
+  title: string;
+  url: string;
+  state: "OPEN" | "CLOSED" | "MERGED";
+  draft: boolean;
+  author: string;
+  created_at: string;
+  body: string;
+  branch: string;
+  base: string;
+  commits: number;
+  additions: number;
+  deletions: number;
+  changed_files: number;
+  labels: { name: string; color: string }[];
+  assignees: string[];
+  mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  review: GhPull["review"];
+  reviews: { login: string; state: string }[];
+  review_requests: string[];
+  checks: { name: string; state: "passed" | "failed" | "pending" | "skipped"; url: string | null; title: string | null }[];
+  /** Comments, reviews and commits, oldest first. */
+  timeline: GhEvent[];
+  more_events: number;
+  threads: GhReviewThread[];
+}
+
+export type GhEvent =
+  | { kind: "comment"; author: string; at: string; body: string; url: string | null }
+  | { kind: "review"; author: string; at: string; body: string; state: string; url: string | null }
+  | { kind: "commit"; author: string; at: string; hash: string; subject: string };
+
+export interface GhReviewThread {
+  path: string;
+  line: number | null;
+  resolved: boolean;
+  outdated: boolean;
+  comments: { author: string; at: string; body: string }[];
+}
+
 export interface GhIssue {
   number: number;
   title: string;
@@ -356,6 +398,7 @@ export type Request =
   | { method: "update"; params: UpdateAction }
   | { method: "session_folders"; params: { session: SessionId } }
   | { method: "github"; params: { path: string; page: GitHubPage } }
+  | { method: "github_pull"; params: { path: string; number: number } }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
   | { method: "upload"; params: { name: string; data: string } }
@@ -420,6 +463,7 @@ export type Reply =
   | { kind: "update"; state: UpdateState }
   | { kind: "folders"; folders: SessionFolder[] }
   | { kind: "github"; repo: GhRepo; data: GhPageData }
+  | { kind: "github_pull"; pull: GhPullDetail }
   | { kind: "sessions"; sessions: SessionInfo[] }
   | { kind: "session"; session: SessionInfo }
   | { kind: "profiles"; profiles: Profile[] }

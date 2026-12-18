@@ -439,6 +439,45 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
       if (params.get("gh") === "error") throw new Error("gh is not signed in to GitHub: run gh auth login in a terminal");
       return { kind: "github", repo: ghRepo, data: ghPages[page] };
     }
+    case "github_pull": {
+      if (params.get("gh") === "slowpull") return new Promise(() => {});
+      const n = request.params!.number as number;
+      type Summary = { number: number; title: string; author: string; branch: string; base: string; draft: boolean; review: string;
+        reviews: { login: string; state: string }[]; open_threads: { path: string; line: number; author: string; body: string }[];
+        failed_checks: { name: string; title: string; url: string }[]; additions: number; deletions: number; changed_files: number };
+      const p = (ghPages.pulls as { pulls: Summary[] }).pulls.find((x) => x.number === n)!;
+      return {
+        kind: "github_pull",
+        pull: {
+          ...p, url: `https://github.com/alex/shop-api/pull/${n}`, state: "OPEN", created_at: ghAgo(60 * 26), commits: 4,
+          body: "Closes #22.\n\nThe list endpoint loaded every order and paginated in memory. It now streams them from a cursor:\n\n- `GET /orders?after=<cursor>&limit=20`\n- the cursor is the last order's `created_at` and id\n- a new index on `(shop_id, created_at)`\n\n```sql\nCREATE INDEX orders_shop_created ON orders (shop_id, created_at);\n```\n\n<!-- template -->\nTested on a copy of production with 40k orders: **30 s → 80 ms**.",
+          labels: [{ name: "orders", color: "1f6feb" }, { name: "perf", color: "d29922" }],
+          assignees: ["alex"], mergeable: n === 25 ? "CONFLICTING" : "MERGEABLE", review_requests: ["kim"],
+          checks: [
+            ...p.failed_checks.map((c) => ({ name: c.name, state: "failed", url: c.url, title: c.title })),
+            { name: "lint", state: "passed", url: "https://github.com", title: null },
+            { name: "build", state: "passed", url: "https://github.com", title: null },
+            { name: "typecheck", state: "passed", url: "https://github.com", title: null },
+            { name: "deploy-preview", state: "skipped", url: null, title: null },
+          ],
+          timeline: [
+            { kind: "commit", author: "alex", at: ghAgo(60 * 26), hash: "a1c93e0", subject: "Orders: read the list from a cursor" },
+            { kind: "commit", author: "alex", at: ghAgo(60 * 25), hash: "4be2d11", subject: "Add the (shop_id, created_at) index" },
+            { kind: "comment", author: "kim", at: ghAgo(60 * 20), body: "Nice. Does the mobile app send `limit`? It used to ask for 500 at once.", url: "https://github.com" },
+            { kind: "comment", author: "alex", at: ghAgo(60 * 19), body: "It does, capped at 100 now.", url: "https://github.com" },
+            { kind: "review", author: "sam", at: ghAgo(60 * 3), state: "CHANGES_REQUESTED", body: "Close, a few things on the cursor and the status filter.", url: "https://github.com" },
+            { kind: "commit", author: "alex", at: ghAgo(40), hash: "9f0e7b2", subject: "Filter by status in the query" },
+          ],
+          more_events: 0,
+          threads: [
+            ...p.open_threads.map((t) => ({ path: t.path, line: t.line, resolved: false, outdated: false,
+              comments: [{ author: t.author, at: ghAgo(60 * 3), body: t.body }] })),
+            { path: "src/routes/orders.ts", line: 40, resolved: true, outdated: true, comments: [
+              { author: "sam", at: ghAgo(60 * 20), body: "Typo: `ordres`." }, { author: "alex", at: ghAgo(60 * 19), body: "Fixed." }] },
+          ],
+        },
+      };
+    }
     case "shell":
       return { kind: "shell", chosen: null, login: "/bin/bash", available: ["/bin/bash", "/usr/bin/zsh", "/usr/bin/fish"] };
     case "remote": {
@@ -632,6 +671,14 @@ if (params.get("github")) {
     setTimeout(() => {
       const tab = [...document.querySelectorAll<HTMLButtonElement>(".gh-pages button")].find((b) => label && b.textContent?.startsWith(label));
       tab?.click();
+      // &pr=N: that pull request, read whole.
+      if (params.get("pr"))
+        setTimeout(() => {
+          const row = [...document.querySelectorAll<HTMLButtonElement>(".gh-row-title.link, .gh-band-title")].find((b) =>
+            b.textContent?.includes(`#${params.get("pr")}`),
+          );
+          row?.click();
+        }, 300);
     }, 300);
   }, 300);
 }

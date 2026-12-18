@@ -25,6 +25,7 @@ import type {
   SessionInfo,
   SessionFolder,
   GhPageData,
+  GhPullDetail,
   GhRepo,
   GitHubPage,
   ShellSetting,
@@ -154,6 +155,14 @@ export async function github(path: string, page: GitHubPage): Promise<{ repo: Gh
   const reply = await request({ method: "github", params: { path, page } });
   if (reply.kind !== "github") throw new Error("this pastred is too old for the GitHub view: restart it");
   return { repo: reply.repo, data: reply.data };
+}
+
+/** Pull request `number` of the repository around `path`, read whole. */
+export async function githubPull(path: string, number: number): Promise<GhPullDetail> {
+  const reply = await request({ method: "github_pull", params: { path, number } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "github_pull") throw new Error("this pastred is too old to show a pull request: restart it");
+  return reply.pull;
 }
 
 /** The folders the agent keeps for `session` (claude: scratchpad, temporary files, memory); none from an older daemon. */

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::github::{GhPageData, GhRepo, GitHubPage};
+use crate::github::{GhPageData, GhPullDetail, GhRepo, GitHubPage};
 use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
@@ -555,6 +555,12 @@ pub enum Request {
         path: PathBuf,
         page: GitHubPage,
     },
+    /// Pull request `number` of the repository around `path`, read whole.
+    #[serde(rename = "github_pull")]
+    GitHubPull {
+        path: PathBuf,
+        number: u32,
+    },
     /// The folders the agent keeps for `session` besides its own (claude: its
     /// scratchpad, the conversation's temporary files, the project's memory).
     SessionFolders {
@@ -809,6 +815,8 @@ pub enum Reply {
     Folders { folders: Vec<SessionFolder> },
     #[serde(rename = "github")]
     GitHub { repo: GhRepo, data: GhPageData },
+    #[serde(rename = "github_pull")]
+    GitHubPull { pull: GhPullDetail },
     Sessions { sessions: Vec<SessionInfo> },
     Session { session: SessionInfo },
     Profiles { profiles: Vec<Profile> },

@@ -125,6 +125,77 @@ pub struct GhThread {
     pub body: String,
 }
 
+/// One pull request read whole (`Request::GitHubPull`): what its GitHub page shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhPullDetail {
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+    /// OPEN, CLOSED or MERGED.
+    pub state: String,
+    pub draft: bool,
+    pub author: String,
+    pub created_at: String,
+    /// Markdown, cut past a few thousand characters.
+    pub body: String,
+    pub branch: String,
+    pub base: String,
+    pub commits: u32,
+    pub additions: u32,
+    pub deletions: u32,
+    pub changed_files: u32,
+    pub labels: Vec<GhLabel>,
+    pub assignees: Vec<String>,
+    /// MERGEABLE, CONFLICTING or UNKNOWN.
+    pub mergeable: String,
+    pub review: GhReview,
+    pub reviews: Vec<GhReviewer>,
+    pub review_requests: Vec<String>,
+    /// Every check of the last commit.
+    pub checks: Vec<GhCheckRow>,
+    /// Comments, reviews and commits, oldest first.
+    pub timeline: Vec<GhEvent>,
+    /// Events past the ones read.
+    pub more_events: u32,
+    /// Review comments on lines, by thread (resolved ones too).
+    pub threads: Vec<GhReviewThread>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhCheckRow {
+    pub name: String,
+    /// passed, failed, pending or skipped.
+    pub state: String,
+    pub url: Option<String>,
+    pub title: Option<String>,
+}
+
+/// An entry of a pull request's conversation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GhEvent {
+    Comment { author: String, at: String, body: String, url: Option<String> },
+    /// `state`: APPROVED, CHANGES_REQUESTED, COMMENTED or DISMISSED.
+    Review { author: String, at: String, body: String, state: String, url: Option<String> },
+    Commit { author: String, at: String, hash: String, subject: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhReviewThread {
+    pub path: String,
+    pub line: Option<u32>,
+    pub resolved: bool,
+    pub outdated: bool,
+    pub comments: Vec<GhComment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhComment {
+    pub author: String,
+    pub at: String,
+    pub body: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GhIssue {
     pub number: u32,

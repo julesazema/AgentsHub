@@ -67,6 +67,16 @@ pub fn page(path: &Path, page: GitHubPage) -> Result<(GhRepo, GhPageData)> {
     }
 }
 
+/// Pull request `number` of the repository around `path`, as its GitHub page shows it.
+pub fn pull(path: &Path, number: u32) -> Result<GhPullDetail> {
+    let repo = worktrees::repo_info(path)?.ok_or_else(|| anyhow!("{} is not in a git repository", path.display()))?;
+    let url = repo.web_url.as_deref().unwrap_or_default();
+    let (owner, name) = slug(url).ok_or_else(|| anyhow!("this project's repository is not on GitHub"))?;
+    let number = number.to_string();
+    let data: PullData = graphql(PULL, &[("owner", owner), ("name", name), ("number", &number)])?;
+    data.repository.pull_request.ok_or_else(|| anyhow!("pull request #{number} was not found")).map(FullPull::into_detail)
+}
+
 /// `owner` and `name` of a github.com page URL.
 fn slug(url: &str) -> Option<(&str, &str)> {
     let rest = url.strip_prefix("https://github.com/").or_else(|| url.strip_prefix("http://github.com/"))?;
@@ -509,6 +519,264 @@ impl Pull {
     }
 }
 
+const PULL: &str = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
+  pullRequest(number: $number) {
+    number title url state isDraft body createdAt author { login } headRefName baseRefName
+    additions deletions changedFiles mergeable reviewDecision
+    allCommits: commits { totalCount }
+    labels(first: 20) { nodes { name color } } assignees(first: 10) { nodes { login } }
+    reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { login: name } } } }
+    latestReviews(first: 20) { nodes { state author { login } } }
+    reviewThreads(first: 50) { nodes { isResolved isOutdated path line
+      comments(first: 20) { nodes { author { login } body createdAt } } } }
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      __typename
+      ... on CheckRun { name status conclusion detailsUrl title }
+      ... on StatusContext { context state targetUrl description }
+    } } } } } }
+    timelineItems(first: 100, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT]) { filteredCount nodes {
+      __typename
+      ... on IssueComment { author { login } body createdAt url }
+      ... on PullRequestReview { author { login } body state submittedAt createdAt url }
+      ... on PullRequestCommit { commit { abbreviatedOid messageHeadline committedDate author { name user { login } } } }
+    } }
+  }
+} }";
+
+#[derive(Deserialize)]
+struct PullData {
+    repository: PullRepo,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PullRepo {
+    pull_request: Option<FullPull>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FullPull {
+    number: u32,
+    title: String,
+    url: String,
+    state: String,
+    is_draft: bool,
+    body: String,
+    created_at: String,
+    author: Option<Login>,
+    head_ref_name: String,
+    base_ref_name: String,
+    additions: u32,
+    deletions: u32,
+    changed_files: u32,
+    mergeable: String,
+    review_decision: Option<String>,
+    all_commits: Count,
+    labels: Nodes<Label>,
+    assignees: Nodes<Login>,
+    review_requests: Nodes<ReviewRequest>,
+    latest_reviews: Nodes<Review>,
+    review_threads: Nodes<FullThread>,
+    commits: Nodes<CommitNode>,
+    timeline_items: Timeline,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Timeline {
+    filtered_count: u32,
+    nodes: Vec<TimelineItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FullThread {
+    is_resolved: bool,
+    is_outdated: bool,
+    path: String,
+    line: Option<u32>,
+    comments: Nodes<DatedComment>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DatedComment {
+    author: Option<Login>,
+    body: String,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "__typename")]
+enum TimelineItem {
+    IssueComment {
+        author: Option<Login>,
+        body: String,
+        #[serde(rename = "createdAt")]
+        created_at: String,
+        url: Option<String>,
+    },
+    PullRequestReview {
+        author: Option<Login>,
+        body: String,
+        state: String,
+        #[serde(rename = "submittedAt")]
+        submitted_at: Option<String>,
+        #[serde(rename = "createdAt")]
+        created_at: String,
+        url: Option<String>,
+    },
+    PullRequestCommit {
+        commit: TimelineCommit,
+    },
+    /// Kinds not asked for.
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TimelineCommit {
+    abbreviated_oid: String,
+    message_headline: String,
+    committed_date: String,
+    author: Option<CommitAuthor>,
+}
+
+#[derive(Deserialize)]
+struct CommitAuthor {
+    name: Option<String>,
+    user: Option<Login>,
+}
+
+/// A comment's length kept for the conversation.
+const COMMENT_MAX: usize = 6000;
+
+impl CheckContext {
+    /// Its line in a pull request's checks.
+    fn row(self) -> GhCheckRow {
+        match self {
+            CheckContext::CheckRun { name, status, conclusion, details_url, title } => {
+                let state = match (status.as_str(), conclusion.as_deref()) {
+                    (s, _) if s != "COMPLETED" => "pending",
+                    (_, Some("SUCCESS")) => "passed",
+                    (_, Some("FAILURE" | "TIMED_OUT" | "STARTUP_FAILURE" | "ACTION_REQUIRED")) => "failed",
+                    _ => "skipped",
+                };
+                GhCheckRow { name, state: state.into(), url: details_url, title }
+            }
+            CheckContext::StatusContext { context, state, target_url, description } => {
+                let state = match state.as_str() {
+                    "SUCCESS" => "passed",
+                    "PENDING" | "EXPECTED" => "pending",
+                    _ => "failed",
+                };
+                GhCheckRow { name: context, state: state.into(), url: target_url, title: description }
+            }
+        }
+    }
+}
+
+impl FullPull {
+    fn into_detail(self) -> GhPullDetail {
+        let review = match self.review_decision.as_deref() {
+            Some("APPROVED") => GhReview::Approved,
+            Some("CHANGES_REQUESTED") => GhReview::ChangesRequested,
+            Some("REVIEW_REQUIRED") => GhReview::Required,
+            _ => GhReview::None,
+        };
+        let contexts = self.commits.nodes.into_iter().next().and_then(|c| c.commit.status_check_rollup);
+        let mut checks: Vec<GhCheckRow> =
+            contexts.map(|r| r.contexts.nodes).unwrap_or_default().into_iter().map(CheckContext::row).collect();
+        // Failed first, then running, passed, skipped.
+        let rank = |s: &str| ["failed", "pending", "passed", "skipped"].iter().position(|x| *x == s).unwrap_or(4);
+        checks.sort_by_key(|c| rank(&c.state));
+        let read = self.timeline_items.nodes.len() as u32;
+        let timeline = self
+            .timeline_items
+            .nodes
+            .into_iter()
+            .filter_map(|item| match item {
+                TimelineItem::IssueComment { author, body, created_at, url } => {
+                    Some(GhEvent::Comment { author: login(author), at: created_at, body: shorten(body, COMMENT_MAX), url })
+                }
+                // A review with no word of its own, only line comments: those show in the threads.
+                TimelineItem::PullRequestReview { body, state, .. } if body.trim().is_empty() && state == "COMMENTED" => None,
+                TimelineItem::PullRequestReview { author, body, state, submitted_at, created_at, url } => Some(GhEvent::Review {
+                    author: login(author),
+                    at: submitted_at.unwrap_or(created_at),
+                    body: shorten(body, COMMENT_MAX),
+                    state,
+                    url,
+                }),
+                TimelineItem::PullRequestCommit { commit } => Some(GhEvent::Commit {
+                    author: commit
+                        .author
+                        .and_then(|a| a.user.map(|u| u.login).or(a.name))
+                        .unwrap_or_else(|| "someone".into()),
+                    at: commit.committed_date,
+                    hash: commit.abbreviated_oid,
+                    subject: commit.message_headline,
+                }),
+                TimelineItem::Other => None,
+            })
+            .collect();
+        GhPullDetail {
+            number: self.number,
+            title: self.title,
+            url: self.url,
+            state: self.state,
+            draft: self.is_draft,
+            author: login(self.author),
+            created_at: self.created_at,
+            body: shorten(self.body, COMMENT_MAX),
+            branch: self.head_ref_name,
+            base: self.base_ref_name,
+            commits: self.all_commits.total_count,
+            additions: self.additions,
+            deletions: self.deletions,
+            changed_files: self.changed_files,
+            labels: self.labels.nodes.into_iter().map(|l| GhLabel { name: l.name, color: l.color }).collect(),
+            assignees: self.assignees.nodes.into_iter().map(|a| a.login).collect(),
+            mergeable: self.mergeable,
+            review,
+            reviews: self
+                .latest_reviews
+                .nodes
+                .into_iter()
+                .map(|r| GhReviewer { login: login(r.author), state: r.state })
+                .collect(),
+            review_requests: self
+                .review_requests
+                .nodes
+                .into_iter()
+                .filter_map(|r| r.requested_reviewer.map(|u| u.login))
+                .collect(),
+            checks,
+            timeline,
+            more_events: self.timeline_items.filtered_count.saturating_sub(read),
+            threads: self
+                .review_threads
+                .nodes
+                .into_iter()
+                .map(|t| GhReviewThread {
+                    path: t.path,
+                    line: t.line,
+                    resolved: t.is_resolved,
+                    outdated: t.is_outdated,
+                    comments: t
+                        .comments
+                        .nodes
+                        .into_iter()
+                        .map(|c| GhComment { author: login(c.author), at: c.created_at, body: shorten(c.body, COMMENT_MAX) })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct IssuesRepo {
     #[serde(flatten)]
@@ -797,6 +1065,50 @@ fn epoch(t: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_pull_request_read_whole() {
+        let json = r#"{"data":{"repository":{"pullRequest":{
+          "number":7,"title":"Faster","url":"https://github.com/o/n/pull/7","state":"OPEN","isDraft":false,
+          "body":"Makes it **fast**.","createdAt":"2026-12-01T10:00:00Z","author":{"login":"ana"},
+          "headRefName":"fast","baseRefName":"main","additions":10,"deletions":2,"changedFiles":1,
+          "mergeable":"CONFLICTING","reviewDecision":"CHANGES_REQUESTED","allCommits":{"totalCount":3},
+          "labels":{"nodes":[{"name":"perf","color":"ff0000"}]},"assignees":{"nodes":[{"login":"ana"}]},
+          "reviewRequests":{"nodes":[{"requestedReviewer":{"login":"bo"}},{"requestedReviewer":null}]},
+          "latestReviews":{"nodes":[{"state":"CHANGES_REQUESTED","author":{"login":"cy"}}]},
+          "reviewThreads":{"nodes":[{"isResolved":true,"isOutdated":false,"path":"a.rs","line":4,
+            "comments":{"nodes":[{"author":{"login":"cy"},"body":"Why?","createdAt":"2026-12-02T10:00:00Z"},
+                                 {"author":{"login":"ana"},"body":"Speed.","createdAt":"2026-12-02T11:00:00Z"}]}}]},
+          "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
+            {"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":null,"title":null},
+            {"__typename":"CheckRun","name":"docs","status":"COMPLETED","conclusion":"SKIPPED","detailsUrl":null,"title":null},
+            {"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"u","title":"1 failed"}
+          ]}}}}]},
+          "timelineItems":{"filteredCount":5,"nodes":[
+            {"__typename":"PullRequestCommit","commit":{"abbreviatedOid":"abc1234","messageHeadline":"Cache it",
+              "committedDate":"2026-12-01T09:00:00Z","author":{"name":"Ana B","user":null}}},
+            {"__typename":"PullRequestReview","author":{"login":"cy"},"body":"","state":"COMMENTED",
+              "submittedAt":"2026-12-02T10:00:00Z","createdAt":"2026-12-02T10:00:00Z","url":null},
+            {"__typename":"PullRequestReview","author":{"login":"cy"},"body":"Not yet.","state":"CHANGES_REQUESTED",
+              "submittedAt":"2026-12-02T12:00:00Z","createdAt":"2026-12-02T12:00:00Z","url":null},
+            {"__typename":"IssueComment","author":null,"body":"Ping","createdAt":"2026-12-03T10:00:00Z","url":null}
+          ]}
+        }}}}"#;
+        let reply: GraphQl<PullData> = serde_json::from_str(json).unwrap();
+        let pull = reply.data.unwrap().repository.pull_request.unwrap().into_detail();
+        assert_eq!(pull.review, GhReview::ChangesRequested);
+        assert_eq!(pull.review_requests, ["bo"]);
+        assert_eq!(pull.commits, 3);
+        // Failed checks first.
+        assert_eq!(pull.checks.iter().map(|c| c.state.as_str()).collect::<Vec<_>>(), ["failed", "passed", "skipped"]);
+        // The empty review that only carried line comments is left out; one event past the ones read.
+        assert_eq!(pull.timeline.len(), 3);
+        assert_eq!(pull.more_events, 1);
+        assert!(matches!(&pull.timeline[0], GhEvent::Commit { author, hash, .. } if author == "Ana B" && hash == "abc1234"));
+        assert!(matches!(&pull.timeline[1], GhEvent::Review { state, .. } if state == "CHANGES_REQUESTED"));
+        assert_eq!(pull.threads[0].comments.len(), 2);
+        assert!(pull.threads[0].resolved);
+    }
     use super::*;
     use serde_json::json;
 

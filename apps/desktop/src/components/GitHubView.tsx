@@ -5,11 +5,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ArrowLeft,
   BookOpen,
   CircleCheck,
   CircleDot,
+  CircleSlash,
   CircleX,
   ExternalLink,
+  GitCommitHorizontal,
   GitPullRequest,
   LoaderCircle,
   MessageSquare,
@@ -18,14 +21,16 @@ import {
   Tag,
 } from "lucide-react";
 import { launch, lastProfileName, showToast } from "../actions";
-import { github, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
+import { github, githubPull, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
 import { ago, baseName, duration } from "../format";
 import {
   profileSpec,
   type GhIssue,
   type GhPageData,
   type GhPull,
+  type GhPullDetail,
   type GhRepo,
+  type GhReviewThread,
   type GitHubPage,
   type LaunchSpec,
   type SessionInfo,
@@ -373,15 +378,13 @@ function Pulls({
   project: string;
 }) {
   const [filter, setFilter] = useState<"open" | "review" | "sessions">("open");
-  const [selected, setSelected] = useState<number | null>(null);
-  const current = useCurrentPull(project, links, pulls);
-  // At the top: the one picked in the list, else the one a session works on, else the
-  // first that needs something (failing, changes requested), else the first.
-  const pick =
-    pulls.find((p) => p.number === selected) ??
-    current?.pull ??
-    pulls.find((p) => p.checks === "failing" || p.review === "changes_requested") ??
-    pulls[0];
+  const [opened, setOpened] = useState<number | null>(null);
+  // At the top, the one a session works on (none when no session does).
+  const pick = useCurrentPull(project, links, pulls)?.pull;
+  const page = pulls.find((p) => p.number === opened);
+  if (page) {
+    return <PullPage key={page.number} summary={page} repo={repo} links={links} project={project} onBack={() => setOpened(null)} />;
+  }
   if (pulls.length === 0) {
     return (
       <Empty
@@ -402,23 +405,13 @@ function Pulls({
   return (
     <div className="gh-list wide">
       {pick && (
-        <PullBand
-          key={pick.number}
-          pull={pick}
-          inProgress={pick === current?.pull}
-          back={current && pick !== current.pull ? () => setSelected(current.pull.number) : undefined}
-          backTo={current?.pull.number}
-          repo={repo}
-          links={links}
-          project={project}
-          reveal={selected === pick.number}
-        />
+        <PullBand pull={pick} repo={repo} links={links} project={project} onOpen={() => setOpened(pick.number)} />
       )}
       {rest.length > 0 && (
         <>
           {pick && <h2 className="gh-overview-title">Other pull requests</h2>}
           <Filters items={filters} value={filter} onChange={setFilter}>
-            <span className="gh-hint">Pick one to see its checks and comments at the top.</span>
+            <span className="gh-hint">Open one to read it here: its conversation, checks and reviewers.</span>
           </Filters>
           {shown.map((p) => {
             const session = links.byBranch.get(p.branch);
@@ -427,12 +420,11 @@ function Pulls({
               <div
                 key={p.number}
                 className="gh-row clickable"
-                onClick={() => setSelected(p.number)}
-                onDoubleClick={() => browse(p.url)}
+                onClick={() => setOpened(p.number)}
               >
                 <GitPullRequest size={16} className={p.draft ? "gh-icon muted" : "gh-icon open"} />
                 <span className="gh-row-main">
-                  <button className="gh-row-title link" onClick={() => setSelected(p.number)}>
+                  <button className="gh-row-title link" onClick={() => setOpened(p.number)}>
                     {p.title} <span className="gh-muted">#{p.number}</span>
                   </button>
                   <span className="gh-row-meta">
@@ -470,54 +462,37 @@ function Pulls({
   );
 }
 
-/** A pull request across the top: its checks, its review and every open comment. */
+/** The pull request in progress across the top: its checks, its review and every open comment. */
 function PullBand({
   pull,
-  inProgress,
-  back,
-  backTo,
   repo,
   links,
   project,
-  reveal,
+  onOpen,
 }: {
   pull: GhPull;
-  /** A session works on it, the one used last. */
-  inProgress: boolean;
-  /** Back to the one in progress (when another one was picked). */
-  back?: () => void;
-  backTo?: number;
   repo: GhRepo;
   links: SessionLinks;
   project: string;
-  /** Picked in the list: scroll up to it. */
-  reveal: boolean;
+  /** Read it whole, here. */
+  onOpen: () => void;
 }) {
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (reveal) ref.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [reveal]);
   const session = links.byBranch.get(pull.branch);
   const feedback = pull.failed_checks.length > 0 || pull.open_threads.length > 0;
   const canStart = !session && links.branches.has(pull.branch);
   const review = reviewText(pull);
   return (
-    <section ref={ref} className="gh-current gh-pull" aria-label={`Pull request #${pull.number}`}>
+    <section className="gh-current gh-pull" aria-label={`Pull request #${pull.number}, in progress`}>
       <div className="gh-current-main">
         <span className="gh-current-kicker">
-          <span className="gh-kicker">{inProgress ? "In progress" : pull.draft ? "Draft" : "Pull request"}</span>
+          <span className="gh-kicker">In progress</span>
           {session && <SessionChip info={session} />}
-          {back && (
-            <button className="gh-back link" onClick={back}>
-              Back to #{backTo}, in progress
-            </button>
-          )}
         </span>
         <h2>
           <GitPullRequest size={17} className={pull.draft ? "gh-icon muted" : "gh-icon open"} />
-          <span>
+          <button className="gh-band-title" onClick={onOpen} title="Read it here">
             {pull.title} <span className="gh-muted">#{pull.number}</span>
-          </span>
+          </button>
         </h2>
         <span className="gh-row-meta">
           <span>
@@ -617,13 +592,365 @@ function PullBand({
                 : "Send the failures and comments"}
           </button>
         )}
-        <button onClick={() => browse(`${pull.url}/files`)}>View the changes</button>
+        <button onClick={onOpen}>Read the conversation</button>
         <button onClick={() => browse(pull.url)}>
           <ExternalLink size={13} />
           Open on GitHub
         </button>
       </div>
     </section>
+  );
+}
+
+// ---- a pull request, read whole -------------------------------------------
+
+/** Pull requests read whole, by `project|number`. */
+const pullCache = new Map<string, GhPullDetail>();
+
+const REVIEW_STATE: Record<string, { word: string; icon: ReactNode }> = {
+  APPROVED: { word: "approved these changes", icon: <CircleCheck size={15} className="gh-icon open" /> },
+  CHANGES_REQUESTED: { word: "requested changes", icon: <CircleX size={15} className="gh-icon bad" /> },
+  COMMENTED: { word: "reviewed", icon: <MessageSquare size={15} className="gh-icon muted" /> },
+  DISMISSED: { word: "left a review, dismissed since", icon: <MessageSquare size={15} className="gh-icon muted" /> },
+};
+
+const CHECK_ICON: Record<string, ReactNode> = {
+  failed: <CircleX size={15} className="gh-icon bad" />,
+  pending: <LoaderCircle size={15} className="gh-icon pending spin" />,
+  passed: <CircleCheck size={15} className="gh-icon open" />,
+  skipped: <CircleSlash size={15} className="gh-icon muted" />,
+};
+
+function when(at: string): string {
+  return ago(Date.parse(at));
+}
+
+/** A comment as GitHub shows it: who, when, the Markdown. */
+function CommentCard({
+  author,
+  at,
+  body,
+  head,
+  verb = "commented",
+  url,
+}: {
+  author: string;
+  at: string;
+  body: string;
+  head?: ReactNode;
+  verb?: string;
+  url?: string | null;
+}) {
+  return (
+    <article className="gh-comment">
+      <header>
+        {head}
+        <strong>{author}</strong>
+        <span className="gh-muted">
+          {verb} {when(at)}
+        </span>
+        <span className="m-spacer" />
+        {url && (
+          <button className="icon-button small" title="Open on GitHub" aria-label="Open the comment on GitHub" onClick={() => browse(url)}>
+            <ExternalLink size={12} />
+          </button>
+        )}
+      </header>
+      {body.trim() ? (
+        <div className="gh-comment-body">
+          <Markdown text={plainMarkdown(body)} />
+        </div>
+      ) : (
+        <div className="gh-comment-body gh-muted">No description provided.</div>
+      )}
+    </article>
+  );
+}
+
+function PullPage({
+  summary,
+  repo,
+  links,
+  project,
+  onBack,
+}: {
+  /** The pull request as the list read it, shown until the whole is read. */
+  summary: GhPull;
+  repo: GhRepo;
+  links: SessionLinks;
+  project: string;
+  onBack: () => void;
+}) {
+  const key = `${project}|${summary.number}`;
+  const [pull, setPull] = useState<GhPullDetail | undefined>(() => pullCache.get(key));
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  const load = useCallback(() => {
+    setLoading(true);
+    githubPull(project, summary.number)
+      .then((p) => {
+        pullCache.set(key, p);
+        setPull(p);
+        setError(null);
+      })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setLoading(false));
+  }, [key, project, summary.number]);
+  useEffect(load, [load]);
+  useEffect(() => top.current?.scrollIntoView({ block: "start" }), []);
+  const session = links.byBranch.get(summary.branch);
+  const feedback = summary.failed_checks.length > 0 || summary.open_threads.length > 0;
+  const canStart = !session && links.branches.has(summary.branch);
+  const state = pull?.state === "MERGED" ? "Merged" : pull?.state === "CLOSED" ? "Closed" : summary.draft ? "Draft" : "Open";
+  const commits = pull?.commits;
+  const open = pull?.threads.filter((t) => !t.resolved) ?? [];
+  const resolved = pull?.threads.filter((t) => t.resolved) ?? [];
+  const failed = pull?.checks.filter((c) => c.state === "failed").length ?? 0;
+  const running = pull?.checks.filter((c) => c.state === "pending").length ?? 0;
+  return (
+    <div className="gh-pr" ref={top}>
+      <div className="gh-pr-nav">
+        <button className="gh-back-button" onClick={onBack}>
+          <ArrowLeft size={14} />
+          Pull requests
+        </button>
+        <span className="m-spacer" />
+        {loading && <LoaderCircle size={14} className="spin gh-muted" aria-label="Reading" />}
+        <button className="gh-open" onClick={() => browse(summary.url)}>
+          <ExternalLink size={13} />
+          Open on GitHub
+        </button>
+      </div>
+      <h2 className="gh-pr-title">
+        {summary.title} <span className="gh-muted">#{summary.number}</span>
+      </h2>
+      <div className="gh-pr-sub">
+        <span className={`gh-state ${state.toLowerCase()}`}>
+          <GitPullRequest size={14} />
+          {state}
+        </span>
+        <span>
+          <strong>{summary.author}</strong> wants to merge{" "}
+          {commits !== undefined && `${commits} commit${commits === 1 ? "" : "s"} `}into <code>{summary.base}</code> from{" "}
+          <code>{summary.branch}</code>
+        </span>
+      </div>
+      {error && !pull && <div className="gh-error">{error}</div>}
+      <div className="gh-pr-columns">
+        <div className="gh-pr-conversation">
+          {!pull ? (
+            <div className="gh-comment gh-skeleton-lines" aria-label="Reading the pull request">
+              <Bone width="30%" />
+              <Bone width="95%" />
+              <Bone width="85%" />
+              <Bone width="60%" />
+            </div>
+          ) : (
+            <>
+              <CommentCard author={pull.author} at={pull.created_at} body={pull.body} />
+              {pull.timeline.map((e, i) =>
+                e.kind === "commit" ? (
+                  <div key={i} className="gh-event-commit">
+                    <GitCommitHorizontal size={15} className="gh-muted" />
+                    <span className="gh-event-subject">{e.subject}</span>
+                    <span className="gh-muted">
+                      {e.author} · {when(e.at)}
+                    </span>
+                    <code className="gh-muted">{e.hash}</code>
+                  </div>
+                ) : e.kind === "review" ? (
+                  <CommentCard
+                    key={i}
+                    author={e.author}
+                    at={e.at}
+                    body={e.body}
+                    url={e.url}
+                    head={REVIEW_STATE[e.state]?.icon}
+                    verb={REVIEW_STATE[e.state]?.word ?? "reviewed"}
+                  />
+                ) : (
+                  <CommentCard key={i} author={e.author} at={e.at} body={e.body} url={e.url} />
+                ),
+              )}
+              {pull.more_events > 0 && (
+                <button className="gh-more" onClick={() => browse(pull.url)}>
+                  {pull.more_events} more on GitHub
+                </button>
+              )}
+              {pull.threads.length > 0 && (
+                <section className="gh-pr-threads">
+                  <h3>
+                    Comments on the code
+                    <span className="gh-muted">
+                      {" "}
+                      · {open.length} open{resolved.length > 0 && `, ${resolved.length} resolved`}
+                    </span>
+                  </h3>
+                  {open.map((t, i) => (
+                    <ReviewThread key={i} thread={t} />
+                  ))}
+                  {resolved.length > 0 && (
+                    <details className="gh-resolved">
+                      <summary>
+                        {resolved.length} resolved conversation{resolved.length > 1 ? "s" : ""}
+                      </summary>
+                      {resolved.map((t, i) => (
+                        <ReviewThread key={i} thread={t} />
+                      ))}
+                    </details>
+                  )}
+                </section>
+              )}
+              <section className="gh-merge-box">
+                <div className={`gh-merge-head ${failed ? "bad" : running ? "pending" : "good"}`}>
+                  {failed ? <CircleX size={17} /> : running ? <LoaderCircle size={17} className="spin" /> : <CircleCheck size={17} />}
+                  <strong>
+                    {pull.checks.length === 0
+                      ? "No checks ran on the last commit"
+                      : failed
+                        ? `${failed} failing check${failed > 1 ? "s" : ""}`
+                        : running
+                          ? `${running} check${running > 1 ? "s" : ""} running`
+                          : "All checks have passed"}
+                  </strong>
+                </div>
+                {pull.checks.map((c) => (
+                  <div key={c.name + (c.url ?? "")} className="gh-merge-check">
+                    {CHECK_ICON[c.state]}
+                    <span className="gh-merge-check-name">
+                      {c.name}
+                      {c.title && <span className="gh-muted"> · {c.title}</span>}
+                    </span>
+                    {c.url && (
+                      <button className="link gh-details" onClick={() => browse(c.url!)}>
+                        Details
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <div className={`gh-merge-head ${pull.mergeable === "CONFLICTING" ? "bad" : pull.mergeable === "MERGEABLE" ? "good" : ""}`}>
+                  {pull.mergeable === "CONFLICTING" ? <CircleX size={17} /> : <CircleCheck size={17} />}
+                  <span>
+                    {pull.mergeable === "CONFLICTING"
+                      ? "This branch has conflicts that must be resolved"
+                      : pull.mergeable === "MERGEABLE"
+                        ? `No conflicts with ${pull.base}`
+                        : "GitHub is still checking for conflicts"}
+                  </span>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+        <aside className="gh-pr-side">
+          <div className="gh-side-part">
+            <h3>Session</h3>
+            {session ? <SessionChip info={session} /> : <span className="gh-muted">None on this branch</span>}
+            {session && (
+              <button className="primary" onClick={() => useApp.getState().activate(session.id)}>
+                Show the session
+              </button>
+            )}
+            {session && feedback && (
+              <button onClick={() => sendTo(session, feedbackFor(summary, repo))} title="Writes them into the session’s prompt, for you to send">
+                Send the failures and comments
+              </button>
+            )}
+            {canStart && (
+              <button
+                className="primary"
+                onClick={() =>
+                  startSession(
+                    project,
+                    `#${summary.number} ${summary.title}`.slice(0, 40),
+                    summary.branch,
+                    null,
+                    feedback ? feedbackFor(summary, repo) : `Continue pull request #${summary.number} (${summary.title}): ${summary.url}`,
+                  )
+                }
+              >
+                <Play size={13} />
+                Start a session
+              </button>
+            )}
+          </div>
+          <div className="gh-side-part">
+            <h3>Reviewers</h3>
+            {(pull?.reviews ?? summary.reviews).map((r) => (
+              <span key={r.login} className="gh-person">
+                {REVIEW_STATE[r.state]?.icon ?? <MessageSquare size={15} className="gh-icon muted" />}
+                {r.login}
+              </span>
+            ))}
+            {pull?.review_requests
+              .filter((login) => !pull.reviews.some((r) => r.login === login))
+              .map((login) => (
+                <span key={login} className="gh-person">
+                  <span className="gh-dot pending" />
+                  {login} <span className="gh-muted">· requested</span>
+                </span>
+              ))}
+            {(pull?.reviews ?? summary.reviews).length === 0 && !pull?.review_requests.length && (
+              <span className="gh-muted">No reviews</span>
+            )}
+          </div>
+          <div className="gh-side-part">
+            <h3>Assignees</h3>
+            {pull && pull.assignees.length === 0 && <span className="gh-muted">No one</span>}
+            {pull?.assignees.map((a) => (
+              <span key={a} className="gh-person">
+                {a}
+              </span>
+            ))}
+          </div>
+          <div className="gh-side-part">
+            <h3>Labels</h3>
+            {pull && pull.labels.length === 0 && <span className="gh-muted">None yet</span>}
+            {pull && pull.labels.length > 0 && (
+              <span className="gh-row-meta">
+                {pull.labels.map((l) => (
+                  <span key={l.name} className="gh-label" style={labelStyle(l.color)}>
+                    {l.name}
+                  </span>
+                ))}
+              </span>
+            )}
+          </div>
+          <div className="gh-side-part">
+            <h3>Changes</h3>
+            <span>
+              <span className="gh-add">+{summary.additions}</span> <span className="gh-del">−{summary.deletions}</span> in{" "}
+              {summary.changed_files} file{summary.changed_files === 1 ? "" : "s"}
+            </span>
+            <button onClick={() => browse(`${summary.url}/files`)}>View the changes</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function ReviewThread({ thread }: { thread: GhReviewThread }) {
+  return (
+    <div className="gh-review-thread">
+      <header>
+        <code>
+          {thread.path}
+          {thread.line ? `:${thread.line}` : ""}
+        </code>
+        {thread.outdated && <span className="gh-chip">Outdated</span>}
+        {thread.resolved && <span className="gh-chip good">Resolved</span>}
+      </header>
+      {thread.comments.map((c, i) => (
+        <div key={i} className="gh-thread-comment">
+          <span>
+            <strong>{c.author}</strong> <span className="gh-muted">{when(c.at)}</span>
+          </span>
+          <Markdown text={plainMarkdown(c.body)} />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -885,8 +1212,8 @@ type ReadmeFile = { path: string; root: string; text: string } | null;
 /** READMEs read, by project (null: none). */
 const readmes = new Map<string, ReadmeFile>();
 
-/** What the Markdown view can show of a README: no pictures (badges), no HTML. */
-export function plainReadme(text: string): string {
+/** What the Markdown view can show of a README or a comment: no pictures (badges), no HTML. */
+export function plainMarkdown(text: string): string {
   return text
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, "") // linked badges
@@ -935,7 +1262,7 @@ function Readme({ project, repo }: { project: string; repo: GhRepo }) {
         </button>
       </div>
       <MarkdownFiles.Provider value={open}>
-        <Markdown text={plainReadme(readme.text)} />
+        <Markdown text={plainMarkdown(readme.text)} />
       </MarkdownFiles.Provider>
     </aside>
   );

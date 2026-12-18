@@ -258,6 +258,7 @@ fn is_slow(request: &Request) -> bool {
         | Request::ListDir { .. }
         | Request::SessionFolders { .. }
         | Request::GitHub { .. }
+        | Request::GitHubPull { .. }
         | Request::GitChanges { .. }
         | Request::Usage
         | Request::Remote { .. }
@@ -363,6 +364,7 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             let (repo, data) = crate::github::page(&path, page)?;
             Reply::GitHub { repo, data }
         }
+        Request::GitHubPull { path, number } => Reply::GitHubPull { pull: crate::github::pull(&path, number)? },
         Request::ListDir { path } => {
             let (entries, truncated) = files::list_dir(&path)?;
             Reply::Dir { entries, truncated }
