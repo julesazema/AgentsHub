@@ -432,10 +432,14 @@ const ghPages: Record<string, unknown> = {
       { id: 4, workflow: "CI", title: "Move the database client to a pool", branch: "db-pool", event: "pull_request", status: "in_progress", conclusion: null, url: "https://github.com/alex/shop-api/actions/runs/4", started_at: ghAgo(3), duration_secs: null },
       { id: 3, workflow: "CI", title: "Orders: paginate the list endpoint", branch: "orders-v2", event: "pull_request", status: "completed", conclusion: "success", url: "https://github.com/alex/shop-api/actions/runs/3", started_at: ghAgo(72), duration_secs: 251 },
       { id: 2, workflow: "Deploy", title: "Release 1.3.0", branch: "v1.3.0", event: "push", status: "completed", conclusion: "success", url: "https://github.com/alex/shop-api/actions/runs/2", started_at: ghAgo(2000), duration_secs: 405 },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        id: 100 + i, workflow: i % 3 ? "CI" : "Dependencies", title: i % 3 ? "Health check reports the database" : "Weekly update", branch: "main", event: "push", status: "completed",
+        conclusion: i === 4 ? "failure" : "success", url: "https://github.com", started_at: ghAgo(3000 + i * 900), duration_secs: 240 - i * 9,
+      })),
     ],
     releases: [
-      { name: "1.3.0", tag: "v1.3.0", url: "https://github.com/alex/shop-api/releases/tag/v1.3.0", latest: true, draft: false, prerelease: false, published_at: ghAgo(1990) },
-      { name: "1.2.1", tag: "v1.2.1", url: "https://github.com/alex/shop-api/releases/tag/v1.2.1", latest: false, draft: false, prerelease: false, published_at: ghAgo(15000) },
+      { name: "1.3.0", tag: "v1.3.0", url: "https://github.com/alex/shop-api/releases/tag/v1.3.0", notes: "Orders you can filter\n\n- **Orders**: filtered by status, in the query.\n- **Webhooks** are signed.\n\n### Fixed\n- Totals were rounded twice.", latest: true, draft: false, prerelease: false, published_at: ghAgo(1990) },
+      { name: "1.2.1", tag: "v1.2.1", url: "https://github.com/alex/shop-api/releases/tag/v1.2.1", notes: "- Login failed with a `+` in the email.", latest: false, draft: false, prerelease: false, published_at: ghAgo(15000) },
     ],
     unreleased: {
       tag: "v1.3.0",
@@ -622,6 +626,24 @@ function reply(request: { method: string; params?: Record<string, unknown> }): u
         }),
       };
     }
+    case "github_run": {
+      const id = request.params!.run_id as number;
+      const run = (ghPages.actions as { runs: { id: number; status: string; conclusion: string | null }[] }).runs.find((r) => r.id === id)!;
+      const job = (n: number, name: string, state: string, secs: number, title: string | null = null) => ({
+        id: id * 10 + n, name, state, title, url: "https://github.com", run_id: id,
+        started_at: secs ? new Date(now - secs * 1000).toISOString() : null, completed_at: state === "pending" ? null : new Date(now).toISOString(),
+      });
+      const last = run.status !== "completed" ? job(2, "build", "pending", 65, "Build the server") : job(2, "build", "passed", 132);
+      const test = run.status !== "completed" ? job(3, "test", "pending", 0) : job(3, "test", run.conclusion === "failure" ? "failed" : "passed", 180, run.conclusion === "failure" ? "Run npm test" : null);
+      return new Promise((done) => setTimeout(() => done({ kind: "github_run", jobs: [job(1, "lint", "passed", 36), last, test, job(4, "deploy-preview", "skipped", 0)] }), 300));
+    }
+    case "github_job_log":
+      return new Promise((done) =>
+        setTimeout(
+          () => done({ kind: "github_job_log", log: "FAIL  tests/auth.test.ts\n  ✕ refresh_wraps (412 ms)\n\n    expect(received).toBe(expected)\n\n    Expected: 200\n    Received: 401\n\nTests: 1 failed, 47 passed, 48 total\nProcess completed with exit code 1." }),
+          500,
+        ),
+      );
     case "github_diff": {
       if (params.get("gh") === "slowdiff") return new Promise(() => {});
       return { kind: "github_diff", files: ghFiles, more: false };

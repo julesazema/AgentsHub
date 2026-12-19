@@ -78,7 +78,7 @@ pub fn page(path: &Path, page: GitHubPage) -> Result<(GhRepo, GhPageData)> {
                 (Some(tag), Some(branch)) => unreleased(&repo.root, &tag, &branch),
                 _ => None,
             };
-            let runs = runs.workflow_runs.into_iter().map(Run::into_run).collect();
+            let runs = runs.workflow_runs.into_iter().map(|r| r.into_run(&format!("{owner}/{name}"))).collect();
             Ok((data.repository.repo.into_repo(data.viewer.login), GhPageData::Actions { runs, releases, unreleased }))
         }
     }
@@ -100,6 +100,92 @@ pub fn rerun(path: &Path, id: u64) -> Result<()> {
     let (owner, name) = repository(path)?;
     let path = format!("repos/{owner}/{name}/actions/runs/{id}/rerun-failed-jobs");
     gh::<serde::de::IgnoredAny>(&["api", "-X", "POST", &path]).map(|_| ())
+}
+
+/// The jobs of workflow run `id` (of its last attempt), in GitHub's order.
+pub fn jobs(path: &Path, id: u64) -> Result<Vec<GhJob>> {
+    let (owner, name) = repository(path)?;
+    let page = |n: usize| -> Result<Jobs> {
+        gh(&["api", &format!("repos/{owner}/{name}/actions/runs/{id}/jobs?per_page={JOBS_PAGE}&page={n}")])
+    };
+    let mut read = page(1)?;
+    let pages = read.total_count.div_ceil(JOBS_PAGE).min(JOBS_PAGES);
+    let others: Vec<Result<Jobs>> = std::thread::scope(|scope| {
+        let page = &page;
+        let reading: Vec<_> = (2..=pages).map(|n| scope.spawn(move || page(n))).collect();
+        reading.into_iter().map(|r| r.join().unwrap_or_else(|_| Err(anyhow!("reading the run's jobs")))).collect()
+    });
+    for other in others {
+        read.jobs.extend(other?.jobs);
+    }
+    Ok(read.jobs.into_iter().map(|j| j.into_job(id)).collect())
+}
+
+/// Jobs asked at once: GitHub fails on a page of 100 when the run is a big one.
+const JOBS_PAGE: usize = 30;
+const JOBS_PAGES: usize = 10;
+
+/// What the log of job `id` says around its error; empty when GitHub has none.
+pub fn job_log(path: &Path, id: u64) -> Result<String> {
+    let (owner, name) = repository(path)?;
+    match gh_output(&["api", &format!("repos/{owner}/{name}/actions/jobs/{id}/logs")]) {
+        Ok(log) => Ok(failure(&String::from_utf8_lossy(&log))),
+        Err(e) if ["HTTP 404", "HTTP 410"].iter().any(|gone| e.to_string().contains(gone)) => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Lines of a log kept, and characters of each.
+const LOG_LINES: usize = 60;
+const LOG_WIDTH: usize = 400;
+
+/// The end of the step that failed, from a whole job's log: its last lines up to its last error.
+/// A log without an error (a job cut short) gives its end.
+fn failure(log: &str) -> String {
+    let lines: Vec<String> = log.trim_start_matches('\u{feff}').lines().map(log_line).collect();
+    let is_error = |l: &String| l.starts_with("##[error]");
+    let first = lines.iter().position(is_error).unwrap_or(lines.len());
+    // What follows the step: the next one, or the cleaning up.
+    let after = lines[first..].iter().position(|l| l.starts_with("##[group]Run ") || l == "Post job cleanup.");
+    let step = &lines[..after.map_or(lines.len(), |n| first + n)];
+    let end = step.iter().rposition(is_error).map_or(step.len(), |n| n + 1);
+    // Its command and settings come first, in a group of their own.
+    let start = step[..first]
+        .iter()
+        .rposition(|l| l.starts_with("##[group]Run "))
+        .map_or(0, |run| step[run..first].iter().position(|l| l == "##[endgroup]").map_or(run, |n| run + n + 1));
+    let mut kept: Vec<String> = step[start.min(end)..end]
+        .iter()
+        .filter(|l| *l != "##[endgroup]")
+        .map(|l| match l.strip_prefix("##[").and_then(|l| l.split_once(']')) {
+            Some((_, text)) => text.to_string(),
+            None => l.clone(),
+        })
+        .map(|l| shorten(l, LOG_WIDTH))
+        .collect();
+    kept.dedup_by(|a, b| a.trim().is_empty() && b.trim().is_empty());
+    kept[kept.len().saturating_sub(LOG_LINES)..].join("\n").trim_matches('\n').to_string()
+}
+
+/// A line of a log without the time GitHub puts before it, nor its colors.
+fn log_line(line: &str) -> String {
+    let text = match line.split_once(' ') {
+        Some((time, text)) if time.len() > 20 && time.ends_with('Z') && time.as_bytes()[10] == b'T' => text,
+        _ => line,
+    };
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // ESC [ … letter; any other sequence is two characters long.
+            if chars.next() == Some('[') {
+                chars.by_ref().find(|c| ('@'..='~').contains(c));
+            }
+        } else if c == '\t' || !c.is_control() {
+            plain.push(c);
+        }
+    }
+    plain
 }
 
 /// Pull request `number` of the repository around `path`, as its GitHub page shows it.
@@ -338,8 +424,13 @@ fn graphql<T: DeserializeOwned>(query: &str, vars: &[(&str, &str)]) -> Result<T>
     }
 }
 
-/// Runs `gh` and reads its JSON output, with a clear word when it is missing or signed out.
+/// Runs `gh` and reads its JSON output.
 fn gh<T: DeserializeOwned>(args: &[&str]) -> Result<T> {
+    serde_json::from_slice(&gh_output(args)?).context("reading GitHub's answer")
+}
+
+/// Runs `gh`, with a clear word when it is missing or signed out.
+fn gh_output(args: &[&str]) -> Result<Vec<u8>> {
     let mut child = Command::new(program())
         .args(args)
         .env("GH_PROMPT_DISABLED", "1")
@@ -392,7 +483,7 @@ fn gh<T: DeserializeOwned>(args: &[&str]) -> Result<T> {
         }
         bail!("gh: {}", if message.is_empty() { "failed" } else { message });
     }
-    serde_json::from_slice(&stdout).context("reading GitHub's answer")
+    Ok(stdout)
 }
 
 // ---- GitHub's answers ---------------------------------------------------
@@ -582,7 +673,7 @@ const PROJECTS_PLAIN: &str = projects!("", "");
 
 const RELEASES: &str = query!(
     "releases(first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes {
-      name tagName url isLatest isDraft isPrerelease publishedAt
+      name tagName url isLatest isDraft isPrerelease publishedAt description
     } }"
 );
 
@@ -1786,6 +1877,7 @@ struct Release {
     is_draft: bool,
     is_prerelease: bool,
     published_at: Option<String>,
+    description: Option<String>,
 }
 
 impl Release {
@@ -1798,6 +1890,7 @@ impl Release {
             draft: self.is_draft,
             prerelease: self.is_prerelease,
             published_at: self.published_at,
+            notes: shorten(self.description.unwrap_or_default(), COMMENT_MAX),
         }
     }
 }
@@ -1848,10 +1941,89 @@ struct Run {
     created_at: String,
     run_started_at: Option<String>,
     updated_at: Option<String>,
+    #[serde(default)]
+    pull_requests: Vec<RunPull>,
+}
+
+#[derive(Deserialize)]
+struct RunPull {
+    number: u32,
+    base: RunPullBase,
+}
+
+#[derive(Deserialize)]
+struct RunPullBase {
+    repo: RunPullRepo,
+}
+
+#[derive(Deserialize)]
+struct RunPullRepo {
+    /// `https://api.github.com/repos/owner/name`
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct Jobs {
+    total_count: usize,
+    jobs: Vec<Job>,
+}
+
+#[derive(Deserialize)]
+struct Job {
+    id: u64,
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+    html_url: Option<String>,
+    started_at: Option<String>,
+    completed_at: Option<String>,
+    #[serde(default)]
+    steps: Vec<JobStep>,
+}
+
+#[derive(Deserialize)]
+struct JobStep {
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+}
+
+impl Job {
+    fn into_job(self, run_id: u64) -> GhJob {
+        let state = job_state(&self.status, self.conclusion.as_deref());
+        let step = self.steps.iter().find(|s| match state {
+            "failed" => job_state(&s.status, s.conclusion.as_deref()) == "failed",
+            _ => s.status == "in_progress",
+        });
+        let check = GhCheckRow {
+            title: step.map(|s| s.name.clone()),
+            name: self.name,
+            state: state.into(),
+            url: self.html_url,
+            workflow: None,
+            run_id: Some(run_id),
+            // GitHub gives a job still waiting the time it was queued.
+            started_at: self.started_at.filter(|_| !matches!(self.status.as_str(), "queued" | "waiting" | "pending")),
+            completed_at: self.completed_at,
+        };
+        GhJob { id: self.id, check }
+    }
+}
+
+/// `GhCheckRow::state`, from the words GitHub's REST answers use.
+fn job_state(status: &str, conclusion: Option<&str>) -> &'static str {
+    match (status, conclusion) {
+        (s, _) if s != "completed" => "pending",
+        (_, Some("success")) => "passed",
+        (_, Some("failure" | "timed_out" | "startup_failure" | "action_required")) => "failed",
+        _ => "skipped",
+    }
 }
 
 impl Run {
-    fn into_run(self) -> GhRun {
+    /// `repo`: `owner/name`. GitHub also lists pull requests between forks, which are not its own.
+    fn into_run(self, repo: &str) -> GhRun {
+        let own = |p: &&RunPull| p.base.repo.url.to_lowercase().ends_with(&format!("/repos/{}", repo.to_lowercase()));
         let started = self.run_started_at.unwrap_or(self.created_at);
         let status = self.status.unwrap_or_else(|| "completed".into());
         let duration_secs = match (status.as_str(), &self.updated_at) {
@@ -1869,6 +2041,7 @@ impl Run {
             url: self.html_url,
             started_at: started,
             duration_secs,
+            pull: self.pull_requests.iter().find(own).map(|p| p.number),
         }
     }
 }
@@ -2171,5 +2344,21 @@ mod tests {
         assert!(p.columns[1].items[0].assignees.is_empty());
         // Only the people whose picture GitHub gave.
         assert_eq!(p.avatars.keys().collect::<Vec<_>>(), ["me"]);
+    }
+
+    #[test]
+    fn a_failed_job_s_log_says_what_went_wrong() {
+        let at = |l: &str| format!("2026-12-17T13:41:49.5000303Z {l}\r\n");
+        let log: String = ["##[group]Run actions/checkout", "##[endgroup]", "fetched", "##[group]Run npm test", "npm test", "shell: bash",
+            "##[endgroup]", "\u{1b}[1m\u{1b}[31mFAIL\u{1b}[0m auth.test.ts", "##[group]Details", "expected 200", "##[endgroup]",
+            "##[error]Process completed with exit code 1.", "Post job cleanup.", "##[error]later"].iter().map(|l| at(l)).collect();
+        let log = format!("\u{feff}{log}");
+        assert_eq!(failure(&log), "FAIL auth.test.ts\nDetails\nexpected 200\nProcess completed with exit code 1.");
+        // A long step: its end.
+        let long = (0..500).map(|n| at(&format!("line {n}"))).collect::<String>() + &at("##[error]bad");
+        let kept = failure(&long);
+        assert_eq!((kept.lines().count(), kept.lines().last()), (LOG_LINES, Some("bad")));
+        // No error in it, nothing at all, a line without a time.
+        assert_eq!((failure(&at("cut short")), failure(""), failure("##[error]é")), ("cut short".into(), String::new(), "é".into()));
     }
 }

@@ -420,6 +420,13 @@ export interface GhRun {
   url: string;
   started_at: string;
   duration_secs: number | null;
+  /** The pull request it checks, when GitHub says so. */
+  pull?: number | null;
+}
+
+/** A job of a workflow run; `title`: the step that failed, or the one running. */
+export interface GhJob extends GhCheckRow {
+  id: number;
 }
 
 export interface GhRelease {
@@ -430,6 +437,8 @@ export interface GhRelease {
   draft: boolean;
   prerelease: boolean;
   published_at: string | null;
+  /** In Markdown (absent from an older daemon). */
+  notes?: string;
 }
 
 export interface GhUnreleased {
@@ -527,6 +536,8 @@ export type Request =
   | { method: "github_act"; params: { path: string; number: number; action: GhAction } }
   | { method: "github_avatars"; params: { avatars: GhAvatar[] } }
   | { method: "github_set_dates"; params: { dates: GhDates } }
+  | { method: "github_run"; params: { path: string; run_id: number } }
+  | { method: "github_job_log"; params: { path: string; job_id: number } }
   | { method: "github_rerun"; params: { path: string; run_id: number } }
   | { method: "push_key" }
   | { method: "push_subscribe"; params: { subscription: string | null } }
@@ -594,6 +605,8 @@ export type Reply =
   | { kind: "github"; repo: GhRepo; data: GhPageData }
   | { kind: "github_pull"; pull: GhPullDetail }
   | { kind: "github_diff"; files: GhFile[]; more: boolean }
+  | { kind: "github_run"; jobs: GhJob[] }
+  | { kind: "github_job_log"; log: string }
   | { kind: "github_issue"; issue: GhIssueDetail }
   | { kind: "github_avatars"; images: Record<string, string> }
   | { kind: "sessions"; sessions: SessionInfo[] }

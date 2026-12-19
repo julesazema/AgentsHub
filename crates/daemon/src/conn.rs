@@ -263,6 +263,8 @@ fn is_slow(request: &Request) -> bool {
         | Request::GitHubIssue { .. }
         | Request::GitHubAct { .. }
         | Request::GitHubSetDates { .. }
+        | Request::GitHubRun { .. }
+        | Request::GitHubJobLog { .. }
         | Request::GitHubRerun { .. }
         | Request::GitHubAvatars { .. }
         | Request::GitChanges { .. }
@@ -384,6 +386,8 @@ fn dispatch(hub: &Arc<Hub>, request: Request) -> Result<Reply> {
             crate::github::set_dates(&dates)?;
             Reply::Ok
         }
+        Request::GitHubRun { path, run_id } => Reply::GitHubRun { jobs: crate::github::jobs(&path, run_id)? },
+        Request::GitHubJobLog { path, job_id } => Reply::GitHubJobLog { log: crate::github::job_log(&path, job_id)? },
         Request::GitHubRerun { path, run_id } => {
             crate::github::rerun(&path, run_id)?;
             Reply::Ok

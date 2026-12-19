@@ -476,6 +476,19 @@ pub struct GhRun {
     pub url: String,
     pub started_at: String,
     pub duration_secs: Option<u64>,
+    /// The pull request it checks, when GitHub says so (not from a fork).
+    #[serde(default)]
+    pub pull: Option<u32>,
+}
+
+/// A job of a workflow run (`Request::GitHubRun`), shown as a pull request's checks are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GhJob {
+    /// For its log (`Request::GitHubJobLog`).
+    pub id: u64,
+    /// `title`: the step that failed, or the one running.
+    #[serde(flatten)]
+    pub check: GhCheckRow,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -487,6 +500,9 @@ pub struct GhRelease {
     pub draft: bool,
     pub prerelease: bool,
     pub published_at: Option<String>,
+    /// In Markdown (empty from an older daemon).
+    #[serde(default)]
+    pub notes: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

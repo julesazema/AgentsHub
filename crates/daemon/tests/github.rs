@@ -17,9 +17,11 @@ const PULLS: &str = r#"{"data":{"viewer":{"login":"me"},"repository":{"nameWithO
 "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://x","title":null}]}}}}]}}]}}}}"#;
 
 const RELEASES: &str = r#"{"data":{"viewer":{"login":"me"},"repository":{"nameWithOwner":"acme/app","url":"https://github.com/acme/app","visibility":"PUBLIC","defaultBranchRef":{"name":"main"},
-"releases":{"nodes":[{"name":"","tagName":"v1.0.0","url":"https://github.com/acme/app/releases/tag/v1.0.0","isLatest":true,"isDraft":false,"isPrerelease":false,"publishedAt":"2026-12-01T00:00:00Z"}]}}}}"#;
+"releases":{"nodes":[{"name":"","tagName":"v1.0.0","url":"https://github.com/acme/app/releases/tag/v1.0.0","isLatest":true,"isDraft":false,"isPrerelease":false,"publishedAt":"2026-12-01T00:00:00Z","description":"- First"}]}}}}"#;
 
-const RUNS: &str = r#"{"total_count":1,"workflow_runs":[{"id":9,"name":"CI","display_title":"Fix it","head_branch":"fix","event":"push","status":"completed","conclusion":"success","html_url":"https://github.com/acme/app/actions/runs/9","created_at":"2026-12-17T10:00:00Z","run_started_at":"2026-12-17T10:00:00Z","updated_at":"2026-12-17T10:02:05Z"}]}"#;
+const RUNS: &str = r#"{"total_count":1,"workflow_runs":[{"id":9,"name":"CI","display_title":"Fix it","head_branch":"fix","event":"push","status":"completed","conclusion":"success","html_url":"https://github.com/acme/app/actions/runs/9","created_at":"2026-12-17T10:00:00Z","run_started_at":"2026-12-17T10:00:00Z","updated_at":"2026-12-17T10:02:05Z","pull_requests":[{"number":1,"base":{"repo":{"url":"https://api.github.com/repos/fork/app"}}},{"number":7,"base":{"repo":{"url":"https://api.github.com/repos/acme/app"}}}]}]}"#;
+
+const JOBS: &str = r#"{"total_count":2,"jobs":[{"id":31,"name":"test","status":"completed","conclusion":"failure","html_url":"https://x/31","started_at":"2026-12-17T10:00:00Z","completed_at":"2026-12-17T10:01:00Z","steps":[{"name":"Set up job","status":"completed","conclusion":"success"},{"name":"Run npm test","status":"completed","conclusion":"failure"}]},{"id":32,"name":"deploy","status":"queued","conclusion":null,"html_url":"https://x/32","started_at":"2026-12-17T10:00:00Z","completed_at":null,"steps":[]}]}"#;
 
 const INBOX: &str = r#"[{"updated_at":"2026-12-17T10:00:00Z","subject":{"type":"PullRequest","url":"https://api.github.com/repos/acme/app/pulls/7"}}]"#;
 
@@ -48,11 +50,12 @@ async fn reads_a_github_repository_through_gh() {
     std::fs::write(answers.join("runs"), RUNS).unwrap();
     std::fs::write(answers.join("inbox"), INBOX).unwrap();
     std::fs::write(answers.join("files"), FILES).unwrap();
+    std::fs::write(answers.join("jobs"), JOBS).unwrap();
     let gh = dir.path().join("gh");
     std::fs::write(
         &gh,
         format!(
-            "#!/bin/sh\nd={}\nprintf '%s|' \"$@\" > $d/asked\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*notifications*) cat $d/inbox ;;\n*pulls/7/files*page=1) cat $d/files ;;\n'api -X POST repos/acme/app/actions/runs/9/rerun-failed-jobs') echo '{{}}' ;;\n*issues/7/comments*|*pulls/7/reviews*|*ReviewThread*) echo '{{\"data\":{{}}}}' ;;\n*pulls/7/merge*sha=good*) echo '{{}}' ;;\n*pulls/7/merge*) echo 'gh: Head branch was modified. Review and try the merge again. (HTTP 409)' >&2; exit 1 ;;\n*POST*) echo 'This workflow is already running' >&2; exit 1 ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
+            "#!/bin/sh\nd={}\nprintf '%s|' \"$@\" > $d/asked\ncase \"$*\" in\n*pullRequests*) cat $d/pulls ;;\n*releases*) cat $d/releases ;;\n*notifications*) cat $d/inbox ;;\n*pulls/7/files*page=1) cat $d/files ;;\n'api -X POST repos/acme/app/actions/runs/9/rerun-failed-jobs') echo '{{}}' ;;\n*issues/7/comments*|*pulls/7/reviews*|*ReviewThread*) echo '{{\"data\":{{}}}}' ;;\n*pulls/7/merge*sha=good*) echo '{{}}' ;;\n*pulls/7/merge*) echo 'gh: Head branch was modified. Review and try the merge again. (HTTP 409)' >&2; exit 1 ;;\n*POST*) echo 'This workflow is already running' >&2; exit 1 ;;\n*runs/9/jobs*) cat $d/jobs ;;\n*jobs/31/logs) echo '2026-12-17T10:00:59.0000000Z ##[error]boom' ;;\n*jobs/32/logs) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;\n*actions/runs*) cat $d/runs ;;\n*) echo 'unknown' >&2; exit 1 ;;\nesac\n",
             answers.display()
         ),
     )
@@ -92,6 +95,7 @@ async fn reads_a_github_repository_through_gh() {
     let reply = client.request(Request::GitHub { path: repo.clone(), page: GitHubPage::Actions }).await.unwrap();
     let Reply::GitHub { data: GhPageData::Actions { runs, releases, unreleased }, .. } = reply else { panic!("{reply:?}") };
     assert_eq!((runs[0].duration_secs, releases[0].name.as_str()), (Some(125), "v1.0.0"));
+    assert_eq!((runs[0].pull, releases[0].notes.as_str()), (Some(7), "- First"));
     let unreleased = unreleased.unwrap();
     let subjects: Vec<_> = unreleased.commits.iter().map(|c| (c.subject.as_str(), c.unpushed)).collect();
     // No upstream: nothing counted as unpushed.
@@ -104,6 +108,16 @@ async fn reads_a_github_repository_through_gh() {
     assert_eq!((files[0].path.as_str(), files[0].from.as_deref()), ("src/b.rs", Some("src/a.rs")));
     assert!(files[0].patch.as_deref().unwrap().ends_with("-two\n+three"));
     assert_eq!((files[1].status.as_str(), &files[1].patch), ("added", &None));
+
+    // A run's jobs, the step that failed, and what its log says.
+    let reply = client.request(Request::GitHubRun { path: repo.clone(), run_id: 9 }).await.unwrap();
+    let Reply::GitHubRun { jobs } = reply else { panic!("{reply:?}") };
+    let said: Vec<_> = jobs.iter().map(|j| (j.id, j.check.state.as_str(), j.check.title.as_deref(), j.check.started_at.is_some())).collect();
+    assert_eq!(said, [(31, "failed", Some("Run npm test"), true), (32, "pending", None, false)]);
+    for (job_id, said) in [(31, "boom"), (32, "")] {
+        let reply = client.request(Request::GitHubJobLog { path: repo.clone(), job_id }).await.unwrap();
+        assert!(matches!(&reply, Reply::GitHubJobLog { log } if log == said), "{reply:?}");
+    }
 
     // A run's failed jobs, again; one GitHub will not run says why.
     let reply = client.request(Request::GitHubRerun { path: repo.clone(), run_id: 9 }).await.unwrap();

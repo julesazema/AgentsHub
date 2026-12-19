@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::github::{GhAction, GhAvatar, GhDates, GhFile, GhIssueDetail, GhPageData, GhPullDetail, GhRepo, GitHubPage};
+use crate::github::{GhAction, GhAvatar, GhDates, GhFile, GhIssueDetail, GhJob, GhPageData, GhPullDetail, GhRepo, GitHubPage};
 use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use uuid::Uuid;
 
@@ -585,6 +585,18 @@ pub enum Request {
     GitHubSetDates {
         dates: GhDates,
     },
+    /// The jobs of a workflow run.
+    #[serde(rename = "github_run")]
+    GitHubRun {
+        path: PathBuf,
+        run_id: u64,
+    },
+    /// Where the log of a failed job says what went wrong.
+    #[serde(rename = "github_job_log")]
+    GitHubJobLog {
+        path: PathBuf,
+        job_id: u64,
+    },
     /// Runs the failed jobs of a workflow run again.
     #[serde(rename = "github_rerun")]
     GitHubRerun {
@@ -855,6 +867,11 @@ pub enum Reply {
     /// `more`: the pull request changes more files than these.
     #[serde(rename = "github_diff")]
     GitHubDiff { files: Vec<GhFile>, more: bool },
+    #[serde(rename = "github_run")]
+    GitHubRun { jobs: Vec<GhJob> },
+    /// Its last lines up to the error; empty when GitHub has no log (it keeps them 90 days).
+    #[serde(rename = "github_job_log")]
+    GitHubJobLog { log: String },
     #[serde(rename = "github_issue")]
     GitHubIssue { issue: GhIssueDetail },
     /// `data:` URLs by login; none for a picture that could not be read.

@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   BookOpen,
   ChartGantt,
+  ChevronRight,
   CircleCheck,
   CircleDot,
   CircleSlash,
@@ -32,11 +33,24 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
-  Tag,
   TriangleAlert,
 } from "lucide-react";
 import { launch, lastProfileName, showToast } from "../actions";
-import { github, githubAct, githubIssue, githubPull, githubRerun, listDir, openFile, openUrl, readFile, repoInfo, sendInput } from "../daemon";
+import {
+  github,
+  githubAct,
+  githubIssue,
+  githubJobLog,
+  githubPull,
+  githubRerun,
+  githubRun,
+  listDir,
+  openFile,
+  openUrl,
+  readFile,
+  repoInfo,
+  sendInput,
+} from "../daemon";
 import { ago, baseName, duration } from "../format";
 import {
   profileSpec,
@@ -46,11 +60,15 @@ import {
   type GhIssue,
   type GhIssueDetail,
   type GhItem,
+  type GhJob,
   type GhPageData,
   type GhPull,
   type GhPullDetail,
+  type GhRelease,
   type GhRepo,
   type GhReviewThread,
+  type GhRun,
+  type GhUnreleased,
   type GitHubPage,
   type LaunchSpec,
   type SessionInfo,
@@ -265,7 +283,9 @@ export function ProjectGitHub({ project, phone = false }: { project: string; pho
             {data?.page === "roadmap" && repo && (
               <Roadmap data={data} repo={repo} links={links} project={project} phone={phone} />
             )}
-            {data?.page === "actions" && <Actions data={data} />}
+            {data?.page === "actions" && repo && (
+              <Actions data={data} repo={repo} links={links} project={project} onChanged={() => load("actions")} />
+            )}
           </div>
         </OpenItem.Provider>
       </div>
@@ -1955,11 +1975,7 @@ function Issues({
 }) {
   const [filter, setFilter] = useState<string>("open");
   if (issues.length === 0)
-    return (
-      <div className="gh-list wide">
-        <Empty title="No open issues" text="Issues show here, and a session can start from one in a click." />
-      </div>
-    );
+    return <Empty title="No open issues" text="Issues show here, and a session can start from one in a click." />;
   // The most used labels as filters.
   const used = new Map<string, number>();
   for (const i of issues) for (const l of i.labels) used.set(l.name, (used.get(l.name) ?? 0) + 1);
@@ -2304,63 +2320,380 @@ function runState(status: string, conclusion: string | null): { icon: ReactNode;
   return { icon: <CircleDot size={15} />, kind: "muted", word: (conclusion ?? status).replace("_", " ") };
 }
 
-function Actions({ data }: { data: Extract<GhPageData, { page: "actions" }> }) {
-  const unpushed = data.unreleased?.commits.filter((c) => c.unpushed).length ?? 0;
-  return (
-    <div className="gh-split">
-      <section className="gh-list" aria-label="Workflow runs">
-        <h2>Workflow runs</h2>
-        {data.runs.length === 0 && <div className="gh-empty small">No workflow has run yet.</div>}
-        {data.runs.map((r) => {
-          const state = runState(r.status, r.conclusion);
-          return (
-            <button key={r.id} className="gh-row compact" onClick={() => browse(r.url)}>
+/** Runs listed before "more". */
+const RUNS_SHOWN = 8;
+/** Jobs of a run shown before "more", in this order when there are more. */
+const JOBS_SHOWN = 12;
+const JOB_ORDER = ["failed", "pending", "passed", "skipped"];
+/** A run still going is read again this often. */
+const RUN_MS = 30_000;
+/** Narrower, the run chosen opens under its line rather than beside the list. */
+const BESIDE_PX = 760;
+
+/** The workflow runs, the one chosen read beside them; what is not released yet, and the releases. */
+function Actions({
+  data,
+  repo,
+  links,
+  project,
+  onChanged,
+}: {
+  data: Extract<GhPageData, { page: "actions" }>;
+  repo: GhRepo;
+  links: SessionLinks;
+  project: string;
+  onChanged: () => void;
+}) {
+  const { runs, releases, unreleased } = data;
+  const [filter, setFilter] = useState("all");
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [all, setAll] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    // Hidden under an item opened over the page, it has no width: kept as it was.
+    const measure = () => el.offsetWidth > 0 && setNarrow(el.offsetWidth < BESIDE_PX);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const failed = (r: GhRun) => runState(r.status, r.conclusion).kind === "failed";
+  const workflows = [...new Set(runs.map((r) => r.workflow))];
+  const filters = [
+    { id: "all", label: "All", n: runs.length },
+    { id: "failed", label: "Failed", n: runs.filter(failed).length },
+    ...(workflows.length > 1
+      ? workflows.slice(0, 6).map((w) => ({ id: `w:${w}`, label: w, n: runs.filter((r) => r.workflow === w).length }))
+      : []),
+  ];
+  const matching = runs.filter((r) => filter === "all" || (filter === "failed" ? failed(r) : filter === `w:${r.workflow}`));
+  const shown = all ? matching : matching.slice(0, RUNS_SHOWN);
+  const open = matching.find((r) => r.id === chosen) ?? (narrow ? undefined : matching[0]);
+  const detail = open && (
+    <RunDetail key={open.id} run={open} repo={repo} session={links.byBranch.get(open.branch ?? "")} project={project} onChanged={onChanged} />
+  );
+  const list = (
+    <section className="gh-runs" aria-label="Workflow runs">
+      <h2>Workflow runs</h2>
+      {runs.length === 0 && <div className="gh-empty small">No workflow has run yet.</div>}
+      {runs.length > 0 && <Filters items={filters} value={filter} onChange={setFilter} />}
+      {runs.length > 0 && matching.length === 0 && <div className="gh-empty small">None here.</div>}
+      {shown.map((r) => {
+        const state = runState(r.status, r.conclusion);
+        const on = r.id === open?.id;
+        return (
+          <div key={r.id}>
+            <button
+              className={`gh-run-row${on ? " on" : ""}`}
+              aria-expanded={on}
+              onClick={() => setChosen(narrow && on ? null : r.id)}
+            >
               <span className={`gh-run ${state.kind}`}>{state.icon}</span>
               <span className="gh-row-main">
                 <span className="gh-row-title one-line">{r.title || r.workflow}</span>
-                <span className="gh-row-meta">
-                  {[r.workflow, r.branch, r.duration_secs !== null && duration(r.duration_secs * 1000), state.word]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
+                <RunFacts run={r} />
               </span>
-              <span className="gh-muted gh-when">{ago(Date.parse(r.started_at))}</span>
+              <span className="gh-muted gh-when">{when(r.started_at)}</span>
             </button>
-          );
-        })}
-      </section>
-      <section className="gh-list gh-side" aria-label="Releases">
-        <h2>Releases</h2>
-        {data.unreleased && data.unreleased.commits.length > 0 && (
-          <div className="gh-unreleased">
-            <strong>
-              Since {data.unreleased.tag} · {data.unreleased.commits.length}
-              {data.unreleased.more ? "+" : ""} commit{data.unreleased.commits.length > 1 ? "s" : ""} on{" "}
-              {data.unreleased.branch}
-              {unpushed > 0 && `, ${unpushed} not pushed yet`}
-            </strong>
-            {data.unreleased.commits.slice(0, 8).map((c) => (
-              <code key={c.hash} className={c.unpushed ? "unpushed" : undefined} title={c.unpushed ? "Not pushed yet" : undefined}>
-                {c.hash} {c.subject}
-              </code>
-            ))}
+            {narrow && on && detail}
           </div>
-        )}
-        {data.releases.length === 0 && <div className="gh-empty small">No release yet.</div>}
-        {data.releases.map((r) => (
-          <button key={r.tag} className="gh-row compact" onClick={() => browse(r.url)}>
-            <Tag size={15} className="gh-icon muted" />
-            <span className="gh-row-main">
-              <span className="gh-row-title one-line">{r.name}</span>
-            </span>
-            {r.latest && <span className="gh-chip good">Latest</span>}
-            {r.draft && <span className="gh-chip muted">Draft</span>}
-            {r.prerelease && <span className="gh-chip warn">Pre-release</span>}
-            <span className="gh-muted gh-when">{r.published_at ? ago(Date.parse(r.published_at)) : ""}</span>
-          </button>
-        ))}
-      </section>
+        );
+      })}
+      {matching.length > shown.length && (
+        <button className="gh-more" onClick={() => setAll(true)}>
+          {matching.length - shown.length} more
+        </button>
+      )}
+    </section>
+  );
+  const next = unreleased && unreleased.commits.length > 0 && <Unreleased since={unreleased} />;
+  const published = <Releases releases={releases} />;
+  return (
+    <div className={`gh-actions${narrow ? " narrow" : ""}`} ref={box}>
+      {narrow ? (
+        <>
+          {list}
+          {next}
+          {published}
+        </>
+      ) : (
+        <>
+          <div className="gh-actions-column">
+            {list}
+            {published}
+          </div>
+          <div className="gh-actions-column">
+            {detail}
+            {next}
+          </div>
+        </>
+      )}
     </div>
+  );
+}
+
+/** Its workflow, branch, time and how it went, in a line. */
+function RunFacts({ run }: { run: GhRun }) {
+  const state = runState(run.status, run.conclusion);
+  const facts = [run.workflow, run.branch, run.duration_secs !== null && duration(run.duration_secs * 1000)];
+  return (
+    <span className="gh-run-facts">
+      {facts.filter(Boolean).join(" · ")}
+      {state.word && (
+        <>
+          {" · "}
+          <span className={`gh-run-word ${state.kind}`}>{state.word}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** Jobs read, by `project|run`, and the logs of failed ones by job (a job run again is another). */
+const jobsCache = new Map<string, GhJob[]>();
+const logCache = new Map<number, string>();
+
+/** What a session needs to hear of a run that failed. */
+function runFeedback(run: GhRun, repo: GhRepo, failed: GhJob[]): string {
+  const lines = [`The workflow run “${run.workflow}” failed on ${run.branch ?? "this repository"} of ${repo.name} (${run.title}): ${run.url}`];
+  for (const job of failed) {
+    lines.push("", `Job ${job.name}${job.title ? `, at “${job.title}”` : ""}:`);
+    const log = logCache.get(job.id);
+    if (log) lines.push("```", log, "```");
+  }
+  lines.push("", `The whole log: gh run view ${run.id} --log-failed`);
+  return lines.join("\n");
+}
+
+/** A workflow run, read here: its jobs, what the failed ones say, and what can be done about it. */
+function RunDetail({
+  run,
+  repo,
+  session,
+  project,
+  onChanged,
+}: {
+  run: GhRun;
+  repo: GhRepo;
+  /** The session working on its branch. */
+  session?: SessionInfo;
+  project: string;
+  onChanged: () => void;
+}) {
+  const key = `${project}|${run.id}`;
+  const [jobs, setJobs] = useState<GhJob[] | undefined>(() => jobsCache.get(key));
+  const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [all, setAll] = useState(false);
+  const openItem = useContext(OpenItem);
+  const watched = useProjectGitHub(project);
+  const state = runState(run.status, run.conclusion);
+  const reading = useRef(false);
+  const load = useCallback(() => {
+    // A big run takes a while to read: one reading at a time.
+    if (reading.current) return;
+    reading.current = true;
+    githubRun(project, run.id)
+      .then((read) => {
+        jobsCache.set(key, read);
+        setJobs(read);
+        setError(null);
+      })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => (reading.current = false));
+  }, [key, project, run.id]);
+  // Read again when the page says it moved, and regularly while it runs.
+  useEffect(load, [load, run.status, run.conclusion]);
+  const going = run.status !== "completed" || (jobs?.some((j) => j.state === "pending") ?? false);
+  useEffect(() => {
+    if (!going) return;
+    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), RUN_MS);
+    return () => window.clearInterval(timer);
+  }, [going, load]);
+  // Its jobs and its line in the list disagree on whether it ended: the list is read again.
+  const ended = jobs !== undefined && jobs.length > 0 && jobs.every((j) => j.state !== "pending");
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+  useEffect(() => {
+    if (jobs?.length && ended === (run.status !== "completed")) changed.current();
+  }, [jobs, ended, run.status]);
+
+  const failed = jobs?.filter((j) => j.state === "failed") ?? [];
+  // GitHub does not name a fork's pull request: the one of that branch (a fork's may be called like the default one).
+  const byBranch = run.branch !== repo.default_branch ? watched.pulls?.find((p) => p.branch === run.branch) : undefined;
+  const pull = run.pull ?? byBranch?.number;
+  // Of many jobs, those to look at first; a few are in GitHub's order.
+  const shown =
+    !jobs || all || jobs.length <= JOBS_SHOWN + 2
+      ? (jobs ?? [])
+      : [...jobs].sort((a, b) => JOB_ORDER.indexOf(a.state) - JOB_ORDER.indexOf(b.state)).slice(0, JOBS_SHOWN);
+  const rerun = () => {
+    setAsking(true);
+    githubRerun(project, run.id)
+      .then(() => {
+        // Shown running at once, GitHub takes a moment to say so.
+        setJobs((before) =>
+          before?.map((j) => (j.state === "failed" ? { ...j, state: "pending", title: null, started_at: null, completed_at: null } : j)),
+        );
+      })
+      .catch((e) => showToast(errorText(e)))
+      .finally(() => setAsking(false));
+  };
+  return (
+    <section className="gh-run-detail" aria-label={run.title || run.workflow}>
+      <header>
+        <h2>
+          <span className={`gh-run ${state.kind}`}>{state.icon}</span>
+          {run.title || run.workflow}
+        </h2>
+        <RunFacts run={run} />
+      </header>
+      {error && <div className="gh-error">{error}</div>}
+      {!jobs && !error && <Bone width="100%" height={56} />}
+      {jobs && jobs.length > 0 && (
+        <div className="gh-steps">
+          {shown.map((j) => (
+            <Step key={j.id} step={{ ...j, runs: 1 }} />
+          ))}
+        </div>
+      )}
+      {jobs && jobs.length > shown.length && (
+        <button className="gh-more" onClick={() => setAll(true)}>
+          {jobs.length - shown.length} more jobs
+        </button>
+      )}
+      {jobs?.length === 0 && (
+        <div className="gh-muted">
+          {state.kind === "failed" ? "No job ran: GitHub could not start this workflow. Its file may have an error." : "No job yet."}
+        </div>
+      )}
+      {failed.slice(0, 3).map((j) => (
+        <JobLog key={j.id} job={j} project={project} />
+      ))}
+      {failed.length > 3 && <div className="gh-muted">{failed.length - 3} more failed jobs: their logs are on GitHub.</div>}
+      <div className="gh-act-row">
+        {failed.length > 0 && !going && (
+          <button className="primary" onClick={rerun} disabled={asking}>
+            <RotateCcw size={13} className={asking ? "spin" : undefined} />
+            Re-run failed jobs
+          </button>
+        )}
+        {failed.length > 0 && session && (
+          <button
+            onClick={() => sendTo(session, runFeedback(run, repo, failed.slice(0, 3)))}
+            title="Writes what failed into its prompt, for you to send"
+          >
+            Send to “{session.name}”
+          </button>
+        )}
+        {pull !== undefined && pull !== null && <button onClick={() => openItem({ kind: "pull", number: pull })}>Open #{pull}</button>}
+        <button onClick={() => browse(run.url)}>
+          <ExternalLink size={13} />
+          Open on GitHub
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** What the log of a failed job says, at its end. */
+function JobLog({ job, project }: { job: GhJob; project: string }) {
+  const [log, setLog] = useState(() => logCache.get(job.id));
+  const [error, setError] = useState<string | null>(null);
+  const pre = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    if (logCache.has(job.id)) return;
+    let gone = false;
+    githubJobLog(project, job.id)
+      .then((read) => {
+        logCache.set(job.id, read);
+        if (!gone) setLog(read);
+      })
+      .catch((e) => !gone && setError(errorText(e)));
+    return () => void (gone = true);
+  }, [job.id, project]);
+  // The error is at the end.
+  useLayoutEffect(() => {
+    if (pre.current) pre.current.scrollTop = pre.current.scrollHeight;
+  }, [log]);
+  return (
+    <div className="gh-job-log">
+      <div>
+        <strong>{job.name}</strong>
+        {job.title && <span className="gh-muted"> · {job.title}</span>}
+      </div>
+      {log ? (
+        <pre ref={pre} tabIndex={0}>
+          {log}
+        </pre>
+      ) : error || log === "" ? (
+        <div className="gh-muted">{error ?? "GitHub has no log for this job."}</div>
+      ) : (
+        <Bone width="100%" height={80} />
+      )}
+    </div>
+  );
+}
+
+/** The commits of the default branch since the last release. */
+function Unreleased({ since }: { since: GhUnreleased }) {
+  const { commits, more, tag, branch } = since;
+  return (
+    <section className="gh-since" aria-label={`Since ${tag}`}>
+      <h2>
+        Since {tag}
+        <span className="gh-muted">
+          {" "}
+          · {commits.length}
+          {more ? "+" : ""} commit{commits.length > 1 ? "s" : ""} on {branch}
+        </span>
+      </h2>
+      {commits.map((c) => (
+        <div key={c.hash} className="gh-since-commit">
+          <code>{c.hash}</code>
+          <span title={c.subject}>{c.subject}</span>
+          {c.unpushed && <span className="gh-unpushed">not pushed</span>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** The releases, each with its notes; the latest open. */
+function Releases({ releases }: { releases: GhRelease[] }) {
+  const [open, setOpen] = useState<string | null>(() => (releases.find((r) => r.latest) ?? releases[0])?.tag ?? null);
+  return (
+    <section className="gh-runs" aria-label="Releases">
+      <h2>Releases</h2>
+      {releases.length === 0 && <div className="gh-empty small">No release yet.</div>}
+      {releases.map((r) => {
+        const on = open === r.tag;
+        return (
+          <div key={r.tag}>
+            <button className="gh-run-row" aria-expanded={on} onClick={() => setOpen(on ? null : r.tag)}>
+              <ChevronRight size={14} className={`gh-fold${on ? " open" : ""}`} />
+              <span className="gh-row-main">
+                <span className="gh-row-title one-line">{r.name}</span>
+              </span>
+              {r.latest && <span className="gh-chip good">Latest</span>}
+              {r.draft && <span className="gh-chip muted">Draft</span>}
+              {r.prerelease && <span className="gh-chip warn">Pre-release</span>}
+              <span className="gh-muted gh-when">{r.published_at ? when(r.published_at) : ""}</span>
+            </button>
+            {on && (
+              <div className="gh-release-notes">
+                {r.notes?.trim() ? <Markdown text={plainMarkdown(r.notes)} /> : <span className="gh-muted">No notes.</span>}
+                <button className="link" onClick={() => browse(r.url)}>
+                  {r.tag} on GitHub
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -2522,11 +2855,11 @@ function PageSkeleton({ page }: { page: View }) {
       <div className="gh-split">
         <div className="gh-list">
           <Bone width={130} height={14} />
+          {filters}
           <Rows n={5} />
         </div>
-        <div className="gh-list gh-side">
-          <Bone width={80} height={14} />
-          <Rows n={3} />
+        <div className="gh-list">
+          <Bone width="100%" height={220} />
         </div>
       </div>
     );

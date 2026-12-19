@@ -29,6 +29,7 @@ import type {
   GhDates,
   GhFile,
   GhIssueDetail,
+  GhJob,
   GhPageData,
   GhPullDetail,
   GhRepo,
@@ -205,6 +206,22 @@ export async function githubRerun(path: string, runId: number): Promise<void> {
   const reply = await request({ method: "github_rerun", params: { path, run_id: runId } });
   if (reply.kind === "error") throw new Error(reply.message);
   if (reply.kind !== "ok") throw new Error("this pastred is too old to run checks again: restart it");
+}
+
+/** The jobs of a workflow run. */
+export async function githubRun(path: string, runId: number): Promise<GhJob[]> {
+  const reply = await request({ method: "github_run", params: { path, run_id: runId } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "github_run") throw new Error("this pastred is too old to show a run: restart it");
+  return reply.jobs;
+}
+
+/** What the log of a failed job says around its error; empty when GitHub has none. */
+export async function githubJobLog(path: string, jobId: number): Promise<string> {
+  const reply = await request({ method: "github_job_log", params: { path, job_id: jobId } });
+  if (reply.kind === "error") throw new Error(reply.message);
+  if (reply.kind !== "github_job_log") throw new Error("this pastred is too old to show a log: restart it");
+  return reply.log;
 }
 
 /** GitHub users' pictures as `data:` URLs by login (the daemon keeps them on disk); none from an older daemon. */
