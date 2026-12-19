@@ -374,7 +374,7 @@ export function Settings() {
               <>
                 <CheckRow
                   label="Check for new versions"
-                  hint="every 6 hours, from the GitHub releases"
+                  hint="when Pastre opens and every hour, from the GitHub releases"
                   checked={update.check}
                   onChange={(check) => updateSettings({ check })}
                 />

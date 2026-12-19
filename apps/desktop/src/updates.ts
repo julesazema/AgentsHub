@@ -1,6 +1,6 @@
 // Pastre's updates. The daemon looks for new versions, downloads them, checks
 // their signature and installs them (crates/daemon/src/updates.rs), so that a
-// phone can follow and start them too. The app offers them (UpdateDialog),
+// phone can follow and start them too. The app offers each once (UpdateDialog),
 // installs a downloaded one when it starts (automatic updates), restarts into
 // the new version, and shows what's new once.
 
@@ -15,6 +15,8 @@ import { useApp, type AppState } from "./store";
 
 /** The last version whose "What's new" this device showed. */
 const SEEN_KEY = "pastre.seenVersion";
+/** The last version this device offered: "Later" is not asked again. */
+const OFFERED_KEY = "pastre.offeredVersion";
 /** Automatic updates install when the app starts: a ready update found this soon after launch. */
 const LAUNCH_MS = 60_000;
 
@@ -76,11 +78,15 @@ function follow(s: AppState, prev: AppState) {
   if (IS_DESKTOP && !launchDecided) {
     launchDecided = true;
     if (update.auto && phase.phase === "ready" && update.available && performance.now() < LAUNCH_MS) {
+      // Nothing to offer: the next states may still say it is ready.
+      localStorage.setItem(OFFERED_KEY, update.available.version);
       useApp.setState({ toast: `Updating Pastre to ${update.available.version}…` });
       installUpdate();
       return;
     }
   }
+
+  offerOnce(update);
 
   const installed = update.last_installed;
   if (installed && installed.version === update.current && localStorage.getItem(SEEN_KEY) !== installed.version) {
@@ -91,6 +97,22 @@ function follow(s: AppState, prev: AppState) {
   if (IS_DESKTOP && phase.phase === "failed" && was === "installing" && update.kind === "aur" && update.available) {
     offerTerminal(update.available.version, phase.message);
   }
+}
+
+/**
+ * A new version found while the app runs, offered once (the status bar keeps its
+ * button): in its dialog when the app just opened, else in a message at the bottom,
+ * which takes nothing from what is being typed.
+ */
+function offerOnce({ available, phase, auto, kind }: UpdateState) {
+  if (!IS_DESKTOP || !available || !kind || kind === "dev") return;
+  if (phase.phase !== "ready" && (auto || phase.phase !== "idle")) return;
+  if (localStorage.getItem(OFFERED_KEY) === available.version) return;
+  localStorage.setItem(OFFERED_KEY, available.version);
+  const { updateDialog, confirm, settingsOpen } = useApp.getState();
+  if (updateDialog === "offer") return;
+  if (performance.now() < LAUNCH_MS && !updateDialog && !confirm && !settingsOpen) return offerUpdate();
+  useApp.setState({ toast: { text: `Pastre ${available.version} is available`, action: { label: "See and install", run: offerUpdate } } });
 }
 
 /**

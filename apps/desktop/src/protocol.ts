@@ -475,7 +475,7 @@ export interface UpdateState {
   kind: InstallKind | null;
   available: Release | null;
   phase: UpdatePhase;
-  /** Look for new versions every few hours. */
+  /** Look for new versions when the app opens, then every hour. */
   check: boolean;
   /** Download them in the background, install at the app's next launch. */
   auto: boolean;

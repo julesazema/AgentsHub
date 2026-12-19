@@ -444,7 +444,7 @@ pub struct UpdateState {
     #[serde(default)]
     pub available: Option<Release>,
     pub phase: UpdatePhase,
-    /// Look for new versions (every few hours).
+    /// Look for new versions (when the app opens, then every hour).
     pub check: bool,
     /// Download them in the background and install at the app's next launch.
     pub auto: bool,

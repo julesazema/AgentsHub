@@ -94,7 +94,7 @@ export function StatusBar() {
       {info && !home && <SessionMeta info={info} />}
       <span className="spacer" />
       {update?.available && (
-        <button className="small-button" title={`You have ${update.current}`} onClick={offerUpdate}>
+        <button className="small-button primary" title={`You have ${update.current}`} onClick={offerUpdate}>
           {updateLabel(update.available.version, update.phase)}
         </button>
       )}

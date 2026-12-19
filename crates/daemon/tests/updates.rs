@@ -92,8 +92,7 @@ async fn a_signed_release_downloads_installs_and_restarts_the_daemon() {
     let state = update(&client, UpdateAction::Installation { installation }).await;
     assert_eq!((state.current.as_str(), state.kind, state.auto), ("0.9.0", Some(InstallKind::Deb), true));
 
-    // Automatic updates: the check downloads it and checks its signature.
-    update(&client, UpdateAction::Check).await;
+    // Automatic updates: the app opening is enough to find it, download it and check its signature.
     let state = wait_for(&client, "download", |s| s.phase == UpdatePhase::Ready).await;
     let release = state.available.unwrap();
     assert_eq!(release.version, "0.9.1");

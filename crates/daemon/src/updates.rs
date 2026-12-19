@@ -1,6 +1,6 @@
 //! Pastre's own updates. The daemon runs them, so that a phone can follow and
 //! start them, and so that they happen while the app is closed:
-//! - it reads the release manifest (`latest.json`) every few hours;
+//! - it reads the release manifest (`latest.json`) when the app opens, then every hour;
 //! - it downloads the release for how Pastre was installed (the desktop app says
 //!   how: `UpdateAction::Installation`) and checks its signature; with automatic
 //!   updates on, it does so by itself and the app installs it at its next launch;
@@ -25,7 +25,7 @@ use tracing::{info, warn};
 pub const MANIFEST: &str = "https://github.com/julesazema/pastre/releases/latest/download/latest.json";
 pub const HELPER: &str = "/usr/lib/pastre/pastre-install-update";
 const FIRST_CHECK: Duration = Duration::from_secs(60);
-const EVERY: Duration = Duration::from_secs(6 * 3600);
+const EVERY: Duration = Duration::from_secs(3600);
 const FILE: &str = "updates.json";
 
 /// What is kept in `<state>/updates.json`.
@@ -86,6 +86,8 @@ pub struct Updates {
     inner: Mutex<Inner>,
     /// One check, download or install at a time.
     busy: tokio::sync::Mutex<()>,
+    /// The app opened: look for a new version now.
+    opened: tokio::sync::Notify,
 }
 
 struct Inner {
@@ -102,7 +104,7 @@ impl Updates {
             .unwrap_or_else(|| serde_json::from_str("{}").unwrap());
         let phase = if saved.ready.as_ref().is_some_and(|r| r.file.is_file()) { UpdatePhase::Ready } else { UpdatePhase::Idle };
         let available = saved.ready.as_ref().map(|r| (r.release.clone(), None));
-        Self { inner: Mutex::new(Inner { saved, available, phase }), busy: tokio::sync::Mutex::new(()) }
+        Self { inner: Mutex::new(Inner { saved, available, phase }), busy: tokio::sync::Mutex::new(()), opened: tokio::sync::Notify::new() }
     }
 
     pub fn state(&self) -> UpdateState {
@@ -173,17 +175,20 @@ pub fn show_whats_new(state_dir: &Path) {
     }
 }
 
-/// Looks for a new version every few hours, and downloads it when updates are automatic.
+/// Looks for a new version when the app opens and every hour, and downloads it when updates are automatic.
 pub async fn run(hub: Arc<Hub>) {
     if hub.cfg.update_manifest.is_empty() {
         return;
     }
     // What's new is wanted now, once the app said which version it is.
     let soon = hub.updates.inner.lock().unwrap().saved.whats_new;
-    tokio::time::sleep(if soon { Duration::from_secs(5) } else { FIRST_CHECK }).await;
-    let mut interval = tokio::time::interval(EVERY);
+    let mut wait = if soon { Duration::from_secs(5) } else { FIRST_CHECK };
     loop {
-        interval.tick().await;
+        tokio::select! {
+            _ = tokio::time::sleep(wait) => {}
+            _ = hub.updates.opened.notified() => {}
+        }
+        wait = EVERY;
         if hub.updates.inner.lock().unwrap().saved.check {
             if let Err(e) = check(&hub).await {
                 info!("update check failed: {e:#}");
@@ -202,7 +207,10 @@ pub async fn check(hub: &Arc<Hub>) -> Result<()> {
         }
     }
     let was = hub.updates.inner.lock().unwrap().phase.clone();
-    set_phase(hub, UpdatePhase::Checking);
+    // A release ready to install stays so meanwhile: an app that starts installs it.
+    if !matches!(was, UpdatePhase::Ready) {
+        set_phase(hub, UpdatePhase::Checking);
+    }
     let found = fetch_manifest(hub).await;
     let auto = {
         let mut inner = hub.updates.inner.lock().unwrap();
@@ -441,6 +449,10 @@ pub fn configure(hub: &Hub, check: Option<bool>, auto: Option<bool>, installatio
         // After an update the phase stays "installed" until the new app connects.
         if matches!(inner.phase, UpdatePhase::Installed) {
             inner.phase = UpdatePhase::Idle;
+        }
+        // Told each time the app opens. Development builds are not updated.
+        if installation.kind != InstallKind::Dev {
+            hub.updates.opened.notify_one();
         }
         inner.saved.installation = Some(installation);
     }
