@@ -17,9 +17,9 @@ import {
 import { closeSession, openContextMenu, openGitHub, openPort, portItems, revealFolder, selectProject, showToast, startRename } from "../actions";
 import { openUrl, recentDirs } from "../daemon";
 import { needsAttention, pullOf, pullState, sessionBranch, useProjectGitHub } from "../githubState";
-import { baseName, tildePath, useNow } from "../format";
+import { baseName, duration, tildePath, useNow } from "../format";
 import type { RecentDir, SessionInfo } from "../protocol";
-import { byProject, needsYou, projectOf, stateLine } from "../sessionText";
+import { byProject, needsYou, projectOf, stateFor, stateLine, stateText } from "../sessionText";
 import { IS_DESKTOP, setLayout } from "../platform";
 import { moveProject } from "../projectOrder";
 import { currentProject, mainView, sessionInView, useApp } from "../store";
@@ -257,8 +257,8 @@ export function Sidebar() {
 }
 
 /**
- * The accented mark of the session in view: one bar that slides to the session
- * selected (along the tree guide), rather than one drawn on each row.
+ * The tint behind the session in view: one, which slides to the session selected,
+ * rather than one drawn on each row.
  */
 function SelectionMark({ container }: { container: React.RefObject<HTMLDivElement | null> }) {
   const mark = useRef<HTMLDivElement>(null);
@@ -277,11 +277,12 @@ function SelectionMark({ container }: { container: React.RefObject<HTMLDivElemen
         return;
       }
       const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-      const left = row.getBoundingClientRect().left - box.getBoundingClientRect().left + 5;
+      const left = row.getBoundingClientRect().left - box.getBoundingClientRect().left;
       // Appearing (from Home, or a folded project): in place at once, then fading in.
       const slide = el.classList.contains("shown");
       el.classList.toggle("no-slide", !slide);
       el.style.transform = `translate(${left}px, ${top}px)`;
+      el.style.width = `${row.offsetWidth}px`;
       el.style.height = `${row.offsetHeight}px`;
       if (!slide) void el.offsetHeight; // apply the position before the transition comes back
       el.classList.remove("no-slide");
@@ -318,13 +319,16 @@ function SessionRow({ info }: { info: SessionInfo }) {
     .filter(Boolean)
     .join(" ");
   const open = () => useApp.getState().activate(info.id);
+  const state = stateText(info);
+  const ports = (info.status !== "exited" && info.ports) || [];
+  const tip = [info.name, state, info.last_turn_ms && `Last turn: ${duration(info.last_turn_ms)}`, info.cwd];
   // A div rather than a button: a button cannot hold the rename field.
   return (
     <div
       className={classes}
       role="button"
       tabIndex={0}
-      title={info.cwd}
+      title={tip.filter(Boolean).join("\n")}
       onClick={open}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -343,25 +347,36 @@ function SessionRow({ info }: { info: SessionInfo }) {
     >
       <StatusDot status={info.status} attention={info.attention} />
       <span className="session-row-text">
-        <span className="session-row-name">
-          {renaming ? <RenameInput info={info} className="session-rename" /> : info.name}
-          {info.worktree && !renaming && <span className="branch-chip">⎇ {info.worktree.branch}</span>}
-          {!renaming && <PullChip info={info} />}
-          {!renaming &&
-            info.status !== "exited" &&
-            info.ports?.map((port) => (
-              <button
-                key={port}
-                className="port-chip"
-                title={`Open localhost:${port} in the browser`}
-                onClick={(e) => (e.stopPropagation(), void openPort(port))}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                :{port}
-              </button>
-            ))}
+        {renaming ? (
+          <RenameInput info={info} className="session-rename" />
+        ) : (
+          <span className="session-row-head">
+            <span className="session-row-name">{info.name}</span>
+            <span className="session-row-time">{stateFor(info, now)}</span>
+          </span>
+        )}
+        <span className="session-row-state">{state}</span>
+        {/* Its branch, pull request and ports: no line at all without any. */}
+        <span className="session-row-meta">
+          {info.worktree && (
+            <span className="session-row-branch" title={info.worktree.branch}>
+              <GitBranch size={11} />
+              <span>{info.worktree.branch}</span>
+            </span>
+          )}
+          <PullChip info={info} />
+          {ports.map((port) => (
+            <button
+              key={port}
+              className="port-chip"
+              title={`Open localhost:${port} in the browser`}
+              onClick={(e) => (e.stopPropagation(), void openPort(port))}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              {ports.length > 1 || info.worktree ? `:${port}` : `localhost:${port}`}
+            </button>
+          ))}
         </span>
-        <span className="session-row-state">{stateLine(info, now)}</span>
       </span>
     </div>
   );

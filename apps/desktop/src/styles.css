@@ -1483,21 +1483,10 @@ button svg {
 .nav-item:hover {
   background: var(--panel-2);
 }
-/* Like the session in view (Gradient + contrast): an accent tint fading to the right. */
-/* Home when it is in view: the accented mark of the session in view. */
+/* Home when it is in view: tinted as the session in view. */
 .nav-item.selected {
-  position: relative;
+  background: var(--accent-soft);
   font-weight: 600;
-}
-.nav-item.selected::before {
-  content: "";
-  position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: 0;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--accent);
 }
 .nav-item.selected svg {
   color: var(--accent);
@@ -1674,24 +1663,20 @@ button svg {
 .recent-row:hover {
   background: var(--panel-2);
 }
-/* The session in view: a line along the project's sessions (a tree guide), accented at that one. */
+/* A session: its state as a dot, its name and for how long, what it does, then its branch,
+   pull request and ports. */
 .session-row {
   position: relative;
-  border-radius: 0 6px 6px 0;
+  z-index: 1;
+  gap: 10px;
+  padding: 7px 10px;
+  cursor: pointer;
+  user-select: none;
 }
-.session-row.selected .session-row-name {
-  font-weight: 600;
+.session-row.selected:hover {
+  background: none;
 }
-.session-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 6px;
-  width: 1px;
-  background: var(--border-strong);
-}
-/* The accent at the session in view: one bar (Sidebar.tsx SelectionMark) sliding from row to row. */
+/* The session in view: one tint behind it (Sidebar.tsx SelectionMark), sliding from row to row. */
 .sidebar-scroll {
   position: relative;
 }
@@ -1699,10 +1684,8 @@ button svg {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 1;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -1725,9 +1708,10 @@ button svg {
   margin-top: 5px;
   flex-shrink: 0;
 }
-.session-row {
-  cursor: pointer;
-  user-select: none;
+/* Finished, not seen yet: the color of what waits for you. */
+.session-row .status-dot.attention {
+  background: var(--waiting);
+  box-shadow: none;
 }
 .session-row:focus-visible {
   outline: 2px solid var(--accent);
@@ -1746,10 +1730,26 @@ button svg {
   padding: 0 4px;
   font-size: inherit;
 }
+.session-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
 .session-row-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 500;
+}
+.session-row.selected .session-row-name {
+  font-weight: 600;
+}
+.session-row-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 .session-row-state {
   overflow: hidden;
@@ -1759,10 +1759,57 @@ button svg {
   color: var(--muted);
 }
 .session-row.needs-you .session-row-state {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--waiting);
 }
 .session-row.exited {
   opacity: 0.6;
+}
+.session-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.session-row-meta:empty {
+  display: none;
+}
+.session-row-branch {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: calc(100% - 52px); /* room for the pull request beside a long one */
+}
+.session-row-branch svg {
+  flex: none;
+}
+.session-row-branch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* There, plain links rather than pills. */
+.session-row-meta > .pr-chip,
+.session-row-meta > .port-chip {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 11.5px;
+  line-height: 16px;
+}
+.session-row-meta > .pr-chip:hover,
+.session-row-meta > .port-chip:hover {
+  background: none;
+  text-decoration: underline;
 }
 .branch-chip {
   margin-left: 6px;
